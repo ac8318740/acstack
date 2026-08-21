@@ -218,7 +218,7 @@ Use `Read /tmp/verify-after.png` to view it.
 
 ## Step 5: Review Screenshots
 
-Use the Read tool to view ALL screenshots (before, after, any intermediate ones). Confirm:
+View ALL screenshots (before, after, any intermediate ones). Confirm:
 
 - Before screenshot shows the starting state
 - After screenshot shows the expected result

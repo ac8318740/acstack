@@ -36,7 +36,7 @@ Note: requirements, test strategy, acceptance criteria.
 ### 2. Code Exists
 
 - Required files created/modified
-- Use Grep/Glob to verify code exists at expected locations
+- Search the codebase to verify code exists at expected locations
 - Never trust documentation – verify against actual code
 
 ### 3. Code Compiles

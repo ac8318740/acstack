@@ -51,7 +51,7 @@ Rules:
 ## Workflow
 
 1. Read requirements and acceptance criteria
-2. Discover existing interfaces using Grep/Glob and code search
+2. Discover existing interfaces using code search
 3. Write tests that encode the requirements as assertions
 4. Run test command to verify ALL tests FAIL (feature not yet implemented)
 5. Report: list of test files, test names, confirmation all fail, requirements coverage

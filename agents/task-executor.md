@@ -22,7 +22,7 @@ Read `spechub/project.yaml` for project-specific settings:
 
 1. **Task Analysis**: Review the task requirements to understand requirements, dependencies, and acceptance criteria.
 
-2. **Codebase Discovery**: Use Grep, Glob, and Explore agents to understand existing code patterns. Follow up with detailed file reads when needed.
+2. **Codebase Discovery**: Search the codebase and delegate exploration to read-only subagents to understand existing patterns. Follow up with detailed file reads when needed.
 
 3. **Implementation Planning**: Before coding, briefly outline your approach:
    - Identify files to create or modify
