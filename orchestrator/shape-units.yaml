@@ -1,0 +1,67 @@
+# A regex cannot wrap, so the line-length rule is off for this file.
+# yamllint disable rule:line-length
+# The units `acstack shape` counts. One row per pattern; rows may share a kind.
+#
+#   kind   the name the report uses
+#   path   regex on a repository-relative path: the files this row reads
+#   skip   regex on the same path: files this row ignores. The rows below skip
+#          test files, whose tables and routes are fixtures
+#   match  regex on file content (flags g, i, m). Each match is one unit, named
+#          by its capture groups. Without it, each matching path is one unit
+#   drop   regex on file content. Each match removes one unit of that name in
+#          the same directory
+#   unit   `directory` counts the directory holding the file, not the file
+#   gate   true when adding one needs a recorded ruling before commit
+#
+# A project adds rows in <project folder>/shape-units.yaml. They are appended
+# to these, so a project can count more and cannot count less.
+
+- kind: table
+  gate: true
+  path: '(?<!\.down)\.sql$'
+  skip: &tests '(?:^|/)(?:tests?|__tests__|fixtures?)/|[._](?:test|spec)\.[^/]*$|(?:^|/)(?:test_[^/]*|conftest\.py)$'
+  match: '^\s*create\s+(?:unlogged\s+)?table\s+(?:if\s+not\s+exists\s+)?(?:[\w"]+\.)?"?(\w+)'
+  drop: '^\s*drop\s+table\s+(?:if\s+exists\s+)?(?:[\w"]+\.)?"?(\w+)'
+
+- kind: table
+  gate: true
+  path: '\.py$'
+  skip: *tests
+  match: '^\s*__tablename__\s*=\s*["''](\w+)["'']'
+
+- kind: table
+  gate: true
+  path: '\.py$'
+  skip: *tests
+  match: '^class\s+(\w+)\([^)]*\bmodels\.Model\b'
+
+- kind: table
+  gate: true
+  path: '\.prisma$'
+  skip: *tests
+  match: '^\s*model\s+(\w+)\s*\{'
+
+- kind: endpoint
+  gate: true
+  path: '\.py$'
+  skip: *tests
+  match: '^\s*@\w+(?:\.\w+)*\.(get|post|put|patch|delete|websocket|route|api_route)\(\s*["''](/[^"'']*)?["'']'
+
+- kind: endpoint
+  gate: true
+  path: '\.[cm]?[jt]sx?$'
+  skip: *tests
+  match: '\b\w*(?:app|router|server|fastify)\.(get|post|put|patch|delete|all)\(\s*["''`](/[^"''`]*)["''`]'
+
+- kind: package
+  gate: true
+  unit: directory
+  path: '(?:^|/)(?:pyproject\.toml|package\.json|Cargo\.toml|go\.mod)$'
+  skip: *tests
+
+- kind: directory
+  unit: directory
+  path: '.'
+
+- kind: file
+  path: '.'

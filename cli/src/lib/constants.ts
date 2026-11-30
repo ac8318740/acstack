@@ -89,6 +89,10 @@ export const ACSTACK_OUTPUT_STYLE = 'acstack:ac-writing-style';
  */
 export const VOCABULARY_PATH = join('skills', 'writing', 'vocabulary.md');
 
+/** The unit kinds `acstack shape` counts, relative to the plugin root; a project appends rows from a file of the same name in its project folder. */
+export const SHAPE_UNITS_FILE = 'shape-units.yaml';
+export const SHAPE_UNITS_PATH = join('orchestrator', SHAPE_UNITS_FILE);
+
 /**
  * The one root for machine-wide settings and every project's records.
  * `ACSTACK_HOME` moves it; an empty value leaves HOME deciding.
