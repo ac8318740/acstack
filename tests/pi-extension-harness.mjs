@@ -763,4 +763,12 @@ for (const [variable, value] of [['PI_SUBAGENT_CHILD', '1'], ['PI_SUBAGENTS_HERD
     check(`read guard: ${variable}=${value} at load turns the guard off`,
       (await fire(child, 'tool_call', call({ path: big }), ctxFor({ sessionId: `rg-${variable}` }))) === undefined);
   }
+
+  // The shape gate's Pi handler. A session with no file is a delegated one, and it is gated too.
+  fs.mkdirSync(path.join(cwd, 'db'));
+  fs.writeFileSync(path.join(cwd, 'db', '0001.sql'), 'create table notes (id int);\n');
+  const memory = ctxFor({ sessionId: 'sg-memory', file: null });
+  const commit = await fire(reg, 'tool_call', call({ command: 'git commit -m x' }, 'bash'), memory);
+  check('shape gate: a commit that adds an unruled table is blocked', commit?.block === true && /table:db#notes/.test(commit.reason));
+  check('shape gate: another git command passes', (await fire(reg, 'tool_call', call({ command: 'git status' }, 'bash'), memory)) === undefined);
 }

@@ -24,17 +24,19 @@ $ARGUMENTS
 ```bash
 git diff HEAD
 git status --short
+~/.claude/acstack/bin/acstack shape
 ```
 
 Include untracked files the change adds. Gather the requirements: the user's request, the map node or task acceptance criteria, and any brief you worked from.
 
-If the change is trivial (typos, formatting, other nonbehavioral edits), say so and stop.
+If the change is trivial (typos, formatting, other nonbehavioral edits), say so and stop. A change that adds a table, endpoint, or package is never trivial.
 
 ## Step 2: Launch the reviewer
 
 Launch the `reviewer` agent (see `docs/host-tools.md` in the plugin root). Give it only:
 
 - The diff and the list of changed paths
+- The `acstack shape` output
 - The requirements, quoted as written
 - Known risks and any check results you already have, with the command and revision
 
@@ -49,6 +51,12 @@ You know what the user asked; the reviewer does not. For each finding:
 - **Keep** it when it is a real defect or affects what the user asked for
 - **Decline** it with a one-line reason when it is wrong or outside the request
 - **Ask** the user when keeping it would change what they asked for
+
+A REJECT ruling on an added table, endpoint, or package is not yours to decline. Move the behavior into the unit the reviewer named, or ask the user. Record each unit the reviewer or the user accepted, with the reason they gave:
+
+```bash
+~/.claude/acstack/bin/acstack shape accept "<unit>" --by reviewer|user --reason "<their reason>"
+```
 
 Adjacent cleanup stays advisory and needs the user's approval before any edit, in both modes.
 

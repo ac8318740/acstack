@@ -20,7 +20,9 @@
  *                        restart the nudge ladder   (hooks/session-start-handoff.sh,
  *                                                    hooks/context-pressure.sh)
  *   tool_call            block a main agent's first whole read of a large
- *                        file                       (hooks/read-guard.mjs)
+ *                        file                       (hooks/read-guard.mjs),
+ *                        and a `git commit` that adds a table, endpoint,
+ *                        or package nobody ruled on (hooks/shape-gate.mjs)
  *
  * It also registers /acstack <skill>, a /acstack:<skill> command per skill,
  * and /acstack-writing-style for the bundled/default/custom style choice.
@@ -39,6 +41,8 @@ import { spawn, spawnSync } from "node:child_process";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 // @ts-ignore -- plain ESM shared with hooks/read-guard.mjs, no type declarations
 import { decide, envSaysNotMain, readGuardSettings } from "../hooks/lib/read-guard.mjs";
+// @ts-ignore -- plain ESM that is also the Claude Code and Codex hook, no type declarations
+import { shapeGate } from "../hooks/shape-gate.mjs";
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const troubleshoot = path.join(packageRoot, "docs", "troubleshooting.md");
@@ -975,6 +979,9 @@ export default function acstack(pi: ExtensionAPI): void {
 	const readGuardOff = delegated || envSaysNotMain();
 	const readLedgers = new Map<string, Set<string>>();
 	pi.on("tool_call", async (event, ctx) => {
+		// The shape gate watches every agent, delegated ones included: any of them can commit.
+		const gate = shapeGate(event.toolName, event.input, ctx.cwd);
+		if (gate.block) return { block: true, reason: gate.message };
 		if (readGuardOff || (event.toolName !== "read" && event.toolName !== "bash")) return;
 		const sessions = ctx.sessionManager;
 		const sessionId = sessions.getSessionId();
