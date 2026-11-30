@@ -116,6 +116,9 @@ export function createReviewServer(options: {
 }
 
 export function listenForReview(server: Server, port: number, label: string, onListening?: (url: string) => void): Promise<void> {
+  // A signal with no listener ends the process inside a synchronous write and leaves the design review's writer lock behind.
+  // A listener runs after that write returns. `once` has removed it by then, so sending the signal again ends the process as before.
+  for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM'] as const) process.once(signal, () => process.kill(process.pid, signal));
   return new Promise((resolve, reject) => {
     server.on('error', (error: NodeJS.ErrnoException) => reject(error.code === 'EADDRINUSE' ? new Error(`Port ${port} is busy. Close the other review, or choose another port.`) : error));
     server.on('close', resolve);
