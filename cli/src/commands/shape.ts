@@ -1,5 +1,6 @@
 // `acstack shape`: count the structural units a change adds and removes, and
 // gate a commit on a recorded ruling for each added unit of a gated kind.
+// `acstack shape totals` counts the units a directory already holds.
 //
 // What a unit is comes from data, never from this file: the rows of
 // shape-units.yaml that ships with the plugin (SHAPE_UNITS_PATH), then the rows
@@ -11,8 +12,8 @@
 // Whether the reason is good is the reviewer's or the user's ruling.
 import { Command, Option } from 'commander';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
-import { join, posix } from 'node:path';
+import { existsSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { isAbsolute, join, posix, relative, sep } from 'node:path';
 import { replaceFileAtomically } from '../lib/atomic-file.js';
 import { PROJECT_FILE, SHAPE_UNITS_FILE, SHAPE_UNITS_PATH } from '../lib/constants.js';
 import { getProjectKey } from '../lib/project-config.js';
@@ -28,6 +29,7 @@ export interface UnitKind {
   drop?: string;
   unit?: 'directory';
   gate?: boolean;
+  fallback?: boolean;
 }
 
 /** The rows of every file in `files` that exists, in order. Throws naming the file and row on a bad one. */
@@ -53,11 +55,17 @@ export function loadUnitKinds(files: readonly string[]): UnitKind[] {
  *
  * A path unit's id is its path. A content unit's id is `<directory>#<name>`,
  * so moving one between files of a directory changes nothing, and a `drop` in
- * one file cancels a `match` in another. `read` returns null to skip a file.
+ * one file cancels a `match` in another. A `fallback` row counts a name only
+ * when no other row of its kind found it anywhere in `files`, whatever the
+ * letter case, so pass every file of the checkout when a row has `fallback`.
+ * `read` returns null to skip a file.
  */
 export function scan(kinds: readonly UnitKind[], files: readonly string[], read: (file: string) => string | null): Map<string, number> {
   const counts = new Map<string, number>();
-  for (const kind of kinds) {
+  // Per `kind:name`, the creates less the drops that rows other than fallback rows found. Fallback rows run last, so the counts are complete for them.
+  // shortcut: two tables that share a name count once when a fallback row declares one of them; key the name by package if a repository needs both.
+  const found = new Map<string, number>();
+  for (const kind of [...kinds].sort((a, b) => Number(a.fallback ?? false) - Number(b.fallback ?? false))) {
     const path = new RegExp(kind.path);
     const skip = kind.skip ? new RegExp(kind.skip) : null;
     for (const file of files) {
@@ -71,8 +79,11 @@ export function scan(kinds: readonly UnitKind[], files: readonly string[], read:
       if (text === null) continue;
       for (const [pattern, by] of [[kind.match, 1], [kind.drop, -1]] as const) {
         if (!pattern) continue;
-        for (const found of text.matchAll(new RegExp(pattern, 'gim'))) {
-          const name = found.slice(1).filter(Boolean).join(' ') || found[0].trim();
+        for (const match of text.matchAll(new RegExp(pattern, 'gim'))) {
+          const name = match.slice(1).filter(Boolean).join(' ') || match[0].trim();
+          const named = `${kind.kind}:${name.toLowerCase()}`;
+          if (!kind.fallback) found.set(named, (found.get(named) ?? 0) + by);
+          else if ((found.get(named) ?? 0) > 0) continue;
           const key = `${kind.kind}:${directory}#${name}`;
           counts.set(key, (counts.get(key) ?? 0) + by);
         }
@@ -125,6 +136,19 @@ function paths(root: string, args: string[]): string[] {
   return (git(root, [...args, '-z']) ?? '').split('\0').filter(Boolean);
 }
 
+function onDisk(root: string, file: string): string | null {
+  try { return readFileSync(join(root, file), 'utf8'); } catch { return null; }
+}
+
+/** `read`, remembering each file: several rows read one file, so each file is read once. */
+function once(read: (file: string) => string | null): (file: string) => string | null {
+  const seen = new Map<string, string | null>();
+  return file => {
+    if (!seen.has(file)) seen.set(file, read(file));
+    return seen.get(file) ?? null;
+  };
+}
+
 /**
  * The change between the tree at `base` and the working tree of the checkout
  * at `root`, untracked files included.
@@ -138,24 +162,56 @@ export function measure(root: string, kinds: readonly UnitKind[], base: string):
   // --no-renames lists both names of a renamed file, so its old content is read from `base`.
   const changed = new Set([...paths(root, ['diff', '--name-only', '--no-renames', base]), ...untracked]);
   const touched = new Set([...changed].map(file => posix.dirname(file)));
-  const disk = (file: string): string | null => {
-    try { return readFileSync(join(root, file), 'utf8'); } catch { return null; }
-  };
-  // Several rows read one file, so each file is read once.
-  const once = (read: (file: string) => string | null) => {
-    const seen = new Map<string, string | null>();
-    return (file: string) => {
-      if (!seen.has(file)) seen.set(file, read(file));
-      return seen.get(file) ?? null;
-    };
-  };
+  const disk = (file: string) => onDisk(root, file);
   // shortcut: one `git show` per changed file a content row reads, so a change of thousands of files outlasts the hook's timeout and the commit passes unchecked; batch through `git cat-file --batch` if that happens.
   const atBase = (file: string) => touched.has(posix.dirname(file)) ? (changed.has(file) ? git(root, ['show', `${base}:${file}`]) : disk(file)) : null;
   const atNow = (file: string) => touched.has(posix.dirname(file)) ? disk(file) : null;
+  // Only touched directories are read, and a fallback row needs the whole checkout, so a change is charged for every declaration it adds.
+  const every = kinds.map(kind => ({ ...kind, fallback: false }));
   return compare(
-    scan(kinds, paths(root, ['ls-tree', '-r', '--name-only', base]), once(atBase)),
-    scan(kinds, [...paths(root, ['ls-files', '-c']), ...untracked].filter(file => !deleted.has(file)), once(atNow)),
+    scan(every, paths(root, ['ls-tree', '-r', '--name-only', base]), once(atBase)),
+    scan(every, [...paths(root, ['ls-files', '-c']), ...untracked].filter(file => !deleted.has(file)), once(atNow)),
   );
+}
+
+/**
+ * The row a unit falls in when `scope` is totalled: '.' when it sits directly
+ * in `scope`, else the subdirectory of `scope` that holds it. Null outside
+ * `scope`. A unit of a kind in `own` is a directory and falls in its own row.
+ */
+function rowOf(key: string, scope: string, own: ReadonlySet<string>): string | null {
+  const home = own.has(kindOf(key)) ? key.slice(key.indexOf(':') + 1) : areaOf(key);
+  if (home === scope) return '.';
+  if (scope !== '.' && !home.startsWith(`${scope}/`)) return null;
+  const inside = scope === '.' ? home : home.slice(scope.length + 1);
+  return `${inside.split('/')[0]}/`;
+}
+
+/** The kinds whose unit is a directory. */
+const directoryKinds = (kinds: readonly UnitKind[]) => new Set(kinds.filter(kind => kind.unit === 'directory').map(kind => kind.kind));
+
+/**
+ * The units of a scan that sit in or under `scope`, a directory relative to the
+ * checkout root ('.' is the root): each row's count per kind. A row's counts
+ * are the totals of that subdirectory, the subdirectory itself included.
+ */
+export function totals(counts: ReadonlyMap<string, number>, scope: string, own: ReadonlySet<string>): Map<string, Record<string, number>> {
+  const rows = new Map<string, Record<string, number>>();
+  for (const [key, count] of counts) {
+    const row = rowOf(key, scope, own);
+    if (row === null) continue;
+    const kinds = rows.get(row) ?? {};
+    kinds[kindOf(key)] = (kinds[kindOf(key)] ?? 0) + count;
+    rows.set(row, kinds);
+  }
+  return rows;
+}
+
+/** The units in the working tree of the checkout at `root`, untracked files included. */
+function unitsNow(root: string, kinds: readonly UnitKind[]): Map<string, number> {
+  const deleted = new Set(paths(root, ['ls-files', '-d']));
+  const files = paths(root, ['ls-files', '-c', '-o', '--exclude-standard']).filter(file => !deleted.has(file));
+  return scan(kinds, files, once(file => onDisk(root, file)));
 }
 
 /** A recorded ruling: who accepted the unit and why. */
@@ -202,7 +258,8 @@ interface Shape {
   save(): void;
 }
 
-function shapeOf(ref?: string): Shape {
+/** The checkout at the working directory, its project folder, and the unit kinds that apply to it. */
+function checkout(): { root: string; folder: string; kinds: UnitKind[] } {
   const root = checkoutRoot();
   const location = locateProject();
   if (!root || !location) throw new Error('Not in a Git repository.');
@@ -213,7 +270,11 @@ function shapeOf(ref?: string): Shape {
   if (moved.length > 0) throw new Error(moved.join('\n'));
   const plugin = findPluginRoot();
   if (!plugin) throw new Error(`Cannot read ${SHAPE_UNITS_PATH}: no plugin root found above ${import.meta.dirname}.`);
-  const kinds = loadUnitKinds([join(plugin, SHAPE_UNITS_PATH), join(folder, SHAPE_UNITS_FILE)]);
+  return { root, folder, kinds: loadUnitKinds([join(plugin, SHAPE_UNITS_PATH), join(folder, SHAPE_UNITS_FILE)]) };
+}
+
+function shapeOf(ref?: string): Shape {
+  const { root, folder, kinds } = checkout();
   // A repository with no commit yet is compared with the empty tree, which `git mktree` names on empty input.
   const base = ref ? git(root, ['merge-base', ref, 'HEAD'])?.trim() : git(root, ['rev-parse', '--verify', '-q', 'HEAD']) ? 'HEAD' : git(root, ['mktree'])?.trim();
   if (!base) throw new Error(ref ? `No merge base between ${ref} and HEAD.` : 'Cannot resolve HEAD.');
@@ -251,6 +312,34 @@ function printReport(shape: Shape, ref?: string): void {
     const ruling = rulings[key];
     console.log(`  ${key}  ${ruling ? `accepted by ${ruling.by}: ${ruling.reason}` : 'no ruling'}`);
   }
+}
+
+/** `directory` as a path from the checkout root, '.' for the root. Throws when it is not a directory of the checkout. */
+function scopeOf(root: string, directory: string): string {
+  let scope: string | null = null;
+  try {
+    const real = realpathSync(directory);
+    if (statSync(real).isDirectory()) scope = relative(root, real);
+  } catch { /* reported below */ }
+  if (scope === null || scope === '..' || scope.startsWith(`..${sep}`) || isAbsolute(scope)) throw new Error(`Not a directory of this checkout: ${directory}`);
+  return scope.split(sep).join('/') || '.';
+}
+
+function printTotals(rows: ReadonlyMap<string, Record<string, number>>, kinds: readonly string[], scope: string): void {
+  if (rows.size === 0) {
+    console.log(`No units in ${scope}.`);
+    return;
+  }
+  const sorted = [...rows].sort(([a], [b]) => Number(b === '.') - Number(a === '.') || a.localeCompare(b));
+  const total = kinds.map(kind => sorted.reduce((sum, [, counts]) => sum + (counts[kind] ?? 0), 0));
+  const table = [
+    ['', ...kinds],
+    ...sorted.map(([row, counts]) => [row, ...kinds.map(kind => String(counts[kind] ?? 0))]),
+    ['total', ...total.map(String)],
+  ];
+  const width = (column: number) => Math.max(...table.map(line => line[column].length));
+  console.log(`Units in ${scope}, one row per subdirectory ('.' is the directory itself and what sits directly in it):\n`);
+  for (const line of table) console.log(line.map((cell, column) => column === 0 ? cell.padEnd(width(0)) : cell.padStart(width(column))).join('  ').trimEnd());
 }
 
 /** True when project.yaml switches the commit gate off. */
@@ -294,6 +383,25 @@ export function register(program: Command): void {
         console.error(`acstack: shape check could not run: ${(error as Error).message}`);
         process.exitCode = 2;
       }
+    });
+
+  command.command('totals [directory]').description('Count the units a directory of the working tree holds: a row per subdirectory, a column per kind')
+    .option('--units', 'also name each unit of a kind that needs a ruling when added')
+    .action((directory: string | undefined, options: { units?: boolean }) => {
+      try {
+        const { root, kinds } = checkout();
+        const scope = scopeOf(root, directory ?? '.');
+        // The whole checkout is scanned whatever the directory, so a row holds the same counts in every table that shows it.
+        const counts = unitsNow(root, kinds);
+        const own = directoryKinds(kinds);
+        printTotals(totals(counts, scope, own), [...new Set(kinds.map(kind => kind.kind))], scope);
+        if (!options.units) return;
+        const gated = [...new Set(kinds.filter(kind => kind.gate).map(kind => kind.kind))];
+        const named = [...counts.keys()].filter(key => gated.includes(kindOf(key)) && rowOf(key, scope, own) !== null).sort();
+        if (named.length === 0) return;
+        console.log(`\nEach ${gated.join(', ')}:\n`);
+        for (const key of named) console.log(`  ${key}${counts.get(key) === 1 ? '' : `  (${counts.get(key)})`}`);
+      } catch (error) { fail((error as Error).message); }
     });
 
   command.command('accept <units...>').description('Record that the reviewer or the user accepted each added unit, with the reason')
