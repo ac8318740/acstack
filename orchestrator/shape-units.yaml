@@ -12,9 +12,15 @@
 #          the same directory
 #   unit   `directory` counts the directory holding the file, not the file
 #   gate   true when adding one needs a recorded ruling before commit
+#   fallback  true when the row finds a second declaration of a unit, such as
+#          a model class beside the migration that creates its table.
+#          `acstack shape totals` counts such a name only when no other row of
+#          its kind found it anywhere in the checkout. The commit gate counts
+#          every declaration a change adds
 #
 # A project adds rows in <project folder>/shape-units.yaml. They are appended
-# to these, so a project can count more and cannot count less.
+# to these, so the commit gate can count more for a project and cannot count
+# less.
 
 - kind: table
   gate: true
@@ -25,18 +31,21 @@
 
 - kind: table
   gate: true
+  fallback: true
   path: '\.py$'
   skip: *tests
   match: '^\s*__tablename__\s*=\s*["''](\w+)["'']'
 
 - kind: table
   gate: true
+  fallback: true
   path: '\.py$'
   skip: *tests
   match: '^class\s+(\w+)\([^)]*\bmodels\.Model\b'
 
 - kind: table
   gate: true
+  fallback: true
   path: '\.prisma$'
   skip: *tests
   match: '^\s*model\s+(\w+)\s*\{'

@@ -6,7 +6,7 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SHAPE_UNITS_FILE, SHAPE_UNITS_PATH } from '../lib/constants.js';
 import { findPluginRoot } from '../lib/project.js';
-import { compare, loadUnitKinds, scan } from './shape.js';
+import { compare, loadUnitKinds, scan, totals } from './shape.js';
 
 const CLI_BIN = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'acstack.js');
 const shipped = loadUnitKinds([join(findPluginRoot()!, SHAPE_UNITS_PATH)]);
@@ -76,6 +76,30 @@ describe('scan', () => {
     expect(compare(before, after)).toEqual({ added: [], removed: [], areas: [] });
   });
 
+  it('counts a table once when a model class declares what a migration creates', () => {
+    expect(units({
+      'app/models.py': 'class User(Base):\n    __tablename__ = "Users"\nclass Draft(Base):\n    __tablename__ = "drafts"\n',
+      'db/0001.sql': 'create table users (id int);\n',
+    })).toEqual(['table:app#drafts', 'table:db#users']);
+  });
+
+  it('still counts a model class whose table a later migration dropped', () => {
+    expect(units({
+      'app/models.py': 'class User(Base):\n    __tablename__ = "users"\n',
+      'db/0001.sql': 'create table users (id int);\n',
+      'db/0002.sql': 'drop table users;\n',
+    })).toEqual(['table:app#users']);
+  });
+
+  it('lets a fallback row count a name only when no other row found it, whatever the order of rows and files', () => {
+    const kinds = [
+      { kind: 'table', path: '\\.py$', match: 'tablename = "(\\w+)"', fallback: true },
+      { kind: 'table', path: '\\.sql$', match: 'create table (\\w+)' },
+    ];
+    expect(units({ 'a/models.py': 'tablename = "users"\ntablename = "drafts"\n', 'z/0001.sql': 'create table users\n' }, kinds))
+      .toEqual(['table:a#drafts', 'table:z#users']);
+  });
+
   it('skips a file whose content cannot be read', () => {
     expect(units({ 'db/0001.sql': 'create table a (id int);' }, shipped).length).toBe(1);
     expect([...scan(shipped, ['db/0001.sql'], () => null).keys()]).toEqual(['directory:db', 'file:db/0001.sql']);
@@ -107,6 +131,38 @@ describe('compare', () => {
     expect(compare(new Map(), new Map([['package:libs/a', 1], ['package:.', 1]])).areas).toEqual([
       { kind: 'package', area: '.', before: 0, after: 1 }, { kind: 'package', area: 'libs', before: 0, after: 1 },
     ]);
+  });
+});
+
+describe('totals', () => {
+  const counts = new Map([
+    ['file:app/main.py', 1], ['directory:app', 1], ['package:app', 1],
+    ['file:app/api/users.py', 1], ['directory:app/api', 1], ['endpoint:app/api#get /users', 2],
+    ['file:app/api/v1/orders.py', 1], ['directory:app/api/v1', 1], ['table:app/db#users', 1], ['package:app/libs/mail', 1],
+    ['file:application/x.py', 1], ['file:README.md', 1],
+  ]);
+  const own = new Set(['directory', 'package']);
+
+  it('gives a directory one row per subdirectory, and one for itself and what sits directly in it', () => {
+    expect(totals(counts, 'app', own)).toEqual(new Map([
+      ['.', { file: 1, directory: 1, package: 1 }],
+      ['api/', { file: 2, directory: 2, endpoint: 2 }],
+      ['db/', { table: 1 }],
+      ['libs/', { package: 1 }],
+    ]));
+  });
+
+  it('gives a subdirectory the same counts in its parent row as when it is totalled alone', () => {
+    const sum = (rows: Map<string, Record<string, number>>) => [...rows.values()].reduce((all, row) => {
+      for (const [kind, count] of Object.entries(row)) all[kind] = (all[kind] ?? 0) + count;
+      return all;
+    }, {} as Record<string, number>);
+    expect(sum(totals(counts, 'app', own))).toEqual(totals(counts, '.', own).get('app/'));
+    expect(sum(totals(counts, 'app/api', own))).toEqual(totals(counts, 'app', own).get('api/'));
+  });
+
+  it('leaves out a sibling whose name starts the same', () => {
+    expect(totals(counts, '.', own).get('application/')).toEqual({ file: 1 });
   });
 });
 
@@ -268,6 +324,51 @@ describe('the command', { timeout: 20_000 }, () => {
     rmSync(join(repo, 'db/0002.sql'));
     git('mv', 'db/0001.sql', 'db/0001_init.sql');
     expect(run(['shape', 'check']).status).toBe(0);
+  });
+
+  it('totals the units a directory already holds, committed or not, and names the gated ones on request', () => {
+    write('db/old/0000.sql', 'create table logs (id int);\n');
+    write('api/app.py', '@router.get("/users")\ndef users(): ...\n');
+    const whole = run(['shape', 'totals']);
+    expect(whole.status).toBe(0);
+    expect(whole.stdout).toMatch(/^\s+table\s+endpoint\s+package\s+directory\s+file$/m);
+    expect(whole.stdout).toMatch(/^api\/\s+0\s+1\s+0\s+1\s+1$/m);
+    expect(whole.stdout).toMatch(/^db\/\s+3\s+0\s+0\s+2\s+3$/m);
+    expect(whole.stdout).toMatch(/^total\s+3\s+1\s+0\s+3\s+4$/m);
+    expect(whole.stdout).not.toContain('table:');
+
+    const scoped = run(['shape', 'totals', '.', '--units'], join(repo, 'db'));
+    expect(scoped.stdout).toMatch(/^\.\s+2\s+0\s+0\s+1\s+2$/m);
+    expect(scoped.stdout).toMatch(/^old\/\s+1\s+0\s+0\s+1\s+1$/m);
+    expect(scoped.stdout).toMatch(/table:db#notes\n\s+table:db#users\n\s+table:db\/old#logs/);
+    expect(scoped.stdout).not.toContain('endpoint:');
+  });
+
+  it('counts a table a model and a migration both declare once, in every table that shows the row', () => {
+    write('app/models.py', 'class User(Base):\n    __tablename__ = "users"\nclass Draft(Base):\n    __tablename__ = "drafts"\n');
+    expect(run(['shape', 'totals']).stdout).toMatch(/^app\/\s+1\s/m);
+    const alone = run(['shape', 'totals', 'app', '--units']);
+    expect(alone.stdout).toMatch(/^\.\s+1\s/m);
+    expect(alone.stdout).toContain('table:app#drafts');
+    expect(alone.stdout).not.toContain('table:app#users');
+  });
+
+  it('asks the commit gate for a ruling on a model table even when a migration elsewhere creates one of that name', () => {
+    write('billing/models.py', 'class Account(Base):\n    __tablename__ = "users"\n');
+    const blocked = run(['shape', 'check']);
+    expect(blocked.status).toBe(1);
+    expect(blocked.stdout).toContain('table:billing#users');
+    expect(blocked.stdout).toContain('table:db#notes');
+  });
+
+  it('refuses to total a path that is not a directory of the checkout', () => {
+    for (const path of ['..', 'db/0001.sql', 'missing']) {
+      const refused = run(['shape', 'totals', path]);
+      expect(refused.status).toBe(1);
+      expect(refused.stderr).toContain('Not a directory of this checkout');
+    }
+    write('..x/a.sql', 'create table a (id int);\n');
+    expect(run(['shape', 'totals', '..x']).stdout).toMatch(/^total\s+1\b/m);
   });
 
   it('gates the first commit of a repository', () => {
