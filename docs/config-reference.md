@@ -403,6 +403,9 @@ How a boolean reads:
     - It counts the units a change adds and removes, with each directory's total before and after
     - With no option it compares the working tree, untracked files included, with `HEAD`
     - `--base <ref>` compares with the merge base of that ref, which covers a whole branch
+- `acstack shape totals [directory]` counts the units that already exist, and the gate does not use it
+    - It prints a row per subdirectory and a column per kind; `--units` names each unit of a kind with `gate: true`
+    - `/acstack:cleanup` starts from it
 - A ruling clears a unit
     - The clean-context reviewer or the user gives the ruling
     - `acstack shape accept "<unit>" --by reviewer|user --reason "<text>"` records it in `<project folder>/shape-accepted.json`
@@ -419,6 +422,9 @@ How a boolean reads:
 - What counts as a unit is data
     - `orchestrator/shape-units.yaml` in the plugin root lists each kind, the files it lives in, and the pattern that finds it
     - A project adds rows in `<project folder>/shape-units.yaml`; a row with `gate: true` needs a ruling
+    - `acstack shape totals` counts a table that a model class and a migration both declare once, under the migration
+        - Two tables that share a name count once when only a model class declares one of them
+        - The gate counts each declaration, so a new table with a model class and a migration needs a ruling for both
     - The counts come from patterns, so the gate misses a table or route written in a form no row describes
 - Any error inside the gate lets the commit through, and so does a check that runs longer than 20 seconds
 

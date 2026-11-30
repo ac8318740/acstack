@@ -13,6 +13,7 @@ Skills you run start with `/acstack:`. The agent invokes the others itself when 
 | `/acstack:implement` | Build a clear request, or the ready nodes of a map |
 | `/acstack:fix` | Find the root cause of a bug, then route the fix |
 | `/acstack:map` | Settle open questions first, charting a map on the first run and working through it after |
+| `/acstack:cleanup` | Audit an existing directory against the implementation rules, propose a shape with fewer units, and implement it once you approve |
 | `/acstack:explore` | Thinking-partner mode that reads and discusses but writes no code |
 | `/acstack:design-doc` | Write a design doc on a map and review it through a live local or SSH connection |
 | `grilling` | The interview itself: each round asks every question that can be answered next, each with a recommended answer |
