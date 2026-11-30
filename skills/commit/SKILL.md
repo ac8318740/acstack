@@ -19,6 +19,7 @@ Scope argument: "all" commits everything (staged + unstaged + untracked), or des
 3. Run `git log --oneline -5` to see recent commit style
 4. Determine scope from `$ARGUMENTS`
 5. If the change is nontrivial and has not been reviewed since its last edit, run `/acstack:pre-commit-review` first (Review before commit in `orchestrator/AGENTS.md`)
+6. Run `~/.claude/acstack/bin/acstack shape check`. Exit 1 means the change adds a table, endpoint, or package with no ruling: run `/acstack:pre-commit-review` and stop if a unit stays rejected. A hook blocks `git commit` on the same check
 
 ## Step 2: Plan Commits
 

@@ -64,6 +64,15 @@
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/read-guard.mjs\""
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/shape-gate.mjs\""
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [

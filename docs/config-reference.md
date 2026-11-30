@@ -332,7 +332,7 @@ Three refusals protect a file neither command can handle.
 
 ## workflow: the switches
 
-*Three booleans sit in the block. Each one changes how much discipline ACStack applies. A byte count tunes the large-read guard, and one more key decides how the agent asks you a question.*
+*Four booleans sit in the block. Each one changes how much discipline ACStack applies. A byte count tunes the large-read guard, and one more key decides how the agent asks you a question.*
 
 | Key | Values | Default | What changes |
 | --- | --- | --- | --- |
@@ -340,6 +340,7 @@ Three refusals protect a file neither command can handle.
 | `workflow.design_review` | `true`, `false` | `false` | a design review runs on a UI change only when this is `true`; it needs the impeccable plugin installed and switched on, which `acstack config check` reports on |
 | `workflow.read_guard` | `true`, `false` | `true` | `false` turns off [the large-read guard](#the-large-read-guard) |
 | `workflow.read_guard_bytes` | a whole number, 1 or more | `32768` | the smallest file, in bytes, the large-read guard stops |
+| `workflow.shape_gate` | `true`, `false` | `true` | `false` turns off [the shape gate](#the-shape-gate) |
 
 How a boolean reads:
 
@@ -389,6 +390,37 @@ How a boolean reads:
     - When the guard cannot tell, it lets the read through
 - Any error inside the guard lets the read through
 - Claude Code and Codex record passed reads in `${TMPDIR:-/tmp}/acstack-read-guard-<uid>/<session_id>.json`, a folder only its owner can open; pi keeps them in memory
+
+### The shape gate
+
+*The gate stops a `git commit` while the change adds a table, endpoint, or package that nobody has ruled on.*
+
+- The gate enforces Extend before you add in `orchestrator/AGENTS.md`
+- It runs `acstack shape check` on Claude Code and Codex as a `PreToolUse` hook (`hooks/shape-gate.mjs`), and on pi in the extension's `tool_call` handler
+    - It watches every agent, including delegated ones
+    - It judges the whole working tree, including changes the commit leaves out
+- `acstack shape` reports what the gate sees
+    - It counts the units a change adds and removes, with each directory's total before and after
+    - With no option it compares the working tree, untracked files included, with `HEAD`
+    - `--base <ref>` compares with the merge base of that ref, which covers a whole branch
+- A ruling clears a unit
+    - The clean-context reviewer or the user gives the ruling
+    - `acstack shape accept "<unit>" --by reviewer|user --reason "<text>"` records it in `<project folder>/shape-accepted.json`
+    - The agent records the ruling, so the gate catches a missing ruling and cannot detect a false one
+- `shape-accepted.json` holds pending rulings only
+    - One file serves every checkout of the repository, and each checkout sees only the rulings it recorded
+    - A ruling is dropped at the checkout's first `acstack shape` run after its unit is committed, and the file is deleted when the last one goes
+    - A deleted checkout's rulings go the next time another checkout writes the file
+    - It is not a list of the repository's units; `acstack shape` counts those from the code each time
+    - The first ruling creates the project folder in a repository that has none, and the folder stays
+- The gate stands down while project data waits for `acstack project-data migrate` or `relink`
+    - `acstack shape` stops with the message that names the command, and records nothing
+    - The commit goes through, because a gate that cannot record a ruling must not block
+- What counts as a unit is data
+    - `orchestrator/shape-units.yaml` in the plugin root lists each kind, the files it lives in, and the pattern that finds it
+    - A project adds rows in `<project folder>/shape-units.yaml`; a row with `gate: true` needs a ruling
+    - The counts come from patterns, so the gate misses a table or route written in a form no row describes
+- Any error inside the gate lets the commit through, and so does a check that runs longer than 20 seconds
 
 ## workflow.maps
 
@@ -700,6 +732,7 @@ workflow:
   design_review: false
   read_guard: true
   read_guard_bytes: 32768
+  shape_gate: true
   maps:
     # tracker has no default: the map skill picks and writes it
     persist: false
