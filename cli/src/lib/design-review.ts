@@ -101,7 +101,10 @@ export function readDesignReviewHistories(root: string, identity: string): Map<s
       if (++entries > 1024) throw new Error('Canonical review history exceeds the 1024-entry discovery limit');
       if (!/^[a-f0-9]{16}$/.test(item.name)) continue;
       const path = join(base, item.name, 'review.json');
-      bytes += lstatSync(path).size;
+      // A writer makes the revision directory before its file, so a directory with no file holds no history yet.
+      const stat = lstatSync(path, { throwIfNoEntry: false });
+      if (!stat) continue;
+      bytes += stat.size;
       if (bytes > 16 * 1024 * 1024) throw new Error('Canonical review history exceeds the 16 MiB discovery limit');
       histories.set(path, readDesignReviewHistory(root, identity, path));
     }
