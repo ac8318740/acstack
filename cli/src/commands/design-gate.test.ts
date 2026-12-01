@@ -23,15 +23,11 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { gitOnlyDir, trackProject } from '../test-project.js';
-import { spawnSync } from 'node:child_process';
+import { runCli as runSharedCli, trackProject } from '../test-project.js';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, chmodSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname, delimiter } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, dirname } from 'node:path';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const CLI_BIN = join(__dirname, '..', '..', 'bin', 'acstack.js');
 
 // ---------------------------------------------------------------------
 // Fixtures
@@ -61,22 +57,8 @@ afterEach(() => {
  * empty directory, that none are. Node itself is spawned by absolute path, so
  * replacing PATH never stops the CLI starting.
  */
-function runCli(
-  args: string[],
-  opts: { cwd?: string; path?: string[]; env?: NodeJS.ProcessEnv } = {}
-) {
-  const env: NodeJS.ProcessEnv = { ...process.env, ACSTACK_HOME: acstackHome };
-  if (opts.path) env.PATH = [...opts.path, gitOnlyDir()].join(delimiter);
-  Object.assign(env, opts.env ?? {});
-
-  return spawnSync(process.execPath, [CLI_BIN, ...args], {
-    encoding: 'utf-8',
-    env,
-    cwd: opts.cwd,
-    // Bounded, so a command that grew a probe and hung on it fails this suite
-    // rather than stalling it.
-    timeout: 10_000,
-  });
+function runCli(args: string[], opts: { cwd?: string; path?: string[]; env?: NodeJS.ProcessEnv } = {}) {
+  return runSharedCli(args, { ...opts, env: { ACSTACK_HOME: acstackHome, ...opts.env } });
 }
 
 /** An empty directory to use as PATH when a test wants NOTHING resolvable. */

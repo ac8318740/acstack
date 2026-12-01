@@ -9,7 +9,8 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { closeSync, fsyncSync, openSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 
 /**
  * Where the new bytes wait until they take `path`'s name.
@@ -33,28 +34,56 @@ function tempPathFor(path: string): string {
  * caller that has to carry something across from the file being replaced - the
  * mode it was set to, which a fresh file gets from the umask instead.
  *
+ * `mode` sets a new file's permissions before any byte lands, for files that
+ * must never be readable beyond their owner.
+ *
+ * The bytes and the rename are flushed to disk, so a power loss never leaves
+ * an empty file under `path`.
+ *
  * A failure leaves nothing behind: the temp file goes, and the error the
  * caller has to see is the one that comes out.
  */
 export function replaceFileAtomically(
   path: string,
   text: string,
-  beforeRename?: (temp: string) => void
+  beforeRename?: (temp: string) => void,
+  mode = 0o666
 ): void {
   const temp = tempPathFor(path);
+  let created = false;
   try {
-    writeFileSync(temp, text, 'utf-8');
+    const file = openSync(temp, 'wx', mode);
+    created = true;
+    try {
+      writeFileSync(file, text, 'utf-8');
+      fsyncSync(file);
+    } finally {
+      closeSync(file);
+    }
     beforeRename?.(temp);
     renameSync(temp, path);
   } catch (err) {
-    try {
-      // Leave no half-written file for whoever looks in this directory next.
-      rmSync(temp, { force: true });
-    } catch {
-      // `force` covers a temp path that is not there; it does not cover one
-      // that is a directory. Throwing from the cleanup would replace the
-      // error the caller is meant to read with one about tidying up after it.
+    // A temp path this attempt did not create belongs to someone else.
+    if (created) {
+      try {
+        // Leave no half-written file for whoever looks in this directory next.
+        rmSync(temp, { force: true });
+      } catch {
+        // `force` covers a temp path that is not there; it does not cover one
+        // that is a directory. Throwing from the cleanup would replace the
+        // error the caller is meant to read with one about tidying up after it.
+      }
     }
     throw err;
+  }
+  try {
+    const directory = openSync(dirname(path), 'r');
+    try {
+      fsyncSync(directory);
+    } finally {
+      closeSync(directory);
+    }
+  } catch {
+    // Some platforms, such as Windows, cannot fsync a directory; the file itself is already durable.
   }
 }

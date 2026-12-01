@@ -2,11 +2,13 @@ import { Children, isValidElement, type ReactElement, type ReactNode } from 'rea
 import { beforeEach, expect, it, vi } from 'vitest';
 import { CommentEditor } from '../comment-editor.js';
 
-const state = vi.hoisted(() => ({ text: undefined as string | undefined }));
+const state = vi.hoisted((): { value?: unknown } => ({}));
 vi.mock('react', async original => ({
   ...await original<typeof import('react')>(),
-  useState: (initial: string) => [state.text ?? initial, (next: string) => { state.text = next; }],
+  useState: (initial: unknown) => [state.value ?? initial, (next: unknown) => { state.value = typeof next === 'function' ? (next as (previous: unknown) => unknown)(state.value ?? initial) : next; }],
   useId: () => 'edit-comment',
+  useRef: () => ({ current: null }),
+  useEffect: () => undefined,
 }));
 type Props = {
   children?: ReactNode; value?: string; disabled?: boolean; htmlFor?: string; id?: string;
@@ -23,7 +25,7 @@ const onCancel = vi.fn();
 function editor() { return elements(CommentEditor({ comment: 'Original feedback', onSave, onCancel })); }
 function field() { return editor().find(node => node.type === 'textarea')!; }
 function save() { return editor().find(node => node.type === 'button' && node.props.children === 'Save')!; }
-beforeEach(() => { state.text = undefined; onSave.mockReset(); onCancel.mockReset(); });
+beforeEach(() => { state.value = undefined; onSave.mockReset(); onCancel.mockReset(); });
 it('prefills a visibly labeled editor with Save and Cancel', () => {
   expect(field().props.value).toBe('Original feedback');
   expect(editor().find(node => node.type === 'label')?.props.htmlFor).toBe(field().props.id);

@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { AlignmentPack, ReviewAnnotation } from '../lib/alignment-packs.js';
-import { PACK_DATA_ID, REVIEW_HANDOFF_ID, REVIEW_MODE_META, REVIEW_TOKEN_HEADER, REVIEW_TOKEN_META } from '../lib/alignment-review-protocol.js';
+import { EVENTS_PATH, PACK_DATA_ID, REVIEW_HANDOFF_ID, REVIEW_MODE_META, REVIEW_TOKEN_HEADER, REVIEW_TOKEN_META } from '../lib/alignment-review-protocol.js';
 import { createReviewSync, type ReviewSyncCache } from './review-sync.js';
 
 // A live design doc replaces the pack when the map changes; ES live bindings show every reader the new one.
@@ -17,7 +17,7 @@ export type Draft = { target: Annotation['target']; selectedText?: string; ancho
 // Selection ids: item:<node>, group:<group>, edge:<edge>. An edge id may sit inside a merged arrow.
 export const diagramId = (target: Annotation['target']) => `${target.type === 'node' ? 'item' : target.type}:${target.id}`;
 
-const labelOf = (id: string) => pack.graph.nodes.find(node => node.id === id)?.label ?? id;
+export const labelOf = (id: string) => pack.graph.nodes.find(node => node.id === id)?.label ?? id;
 
 export function targetLabel(target: Annotation['target']): string {
   if (target.type === 'edge') {
@@ -123,7 +123,7 @@ export function followLiveUpdates(onError: (message: string | null) => void, req
     while (!stopped) {
       controller = new AbortController();
       try {
-        const response = await request('/api/events', { headers: { [REVIEW_TOKEN_HEADER]: token ?? '' }, signal: controller.signal });
+        const response = await request(EVENTS_PATH, { headers: { [REVIEW_TOKEN_HEADER]: token ?? '' }, signal: controller.signal });
         if (!response.ok || !response.body) throw new Error(`Live updates unavailable (${response.status})`);
         const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
         let buffer = '';

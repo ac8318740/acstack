@@ -1,5 +1,7 @@
 # Reading a node hides its generated diagram
 
+Amended by commit 016473d, which removed diagram generation; stripping remains for older maps.
+
 `acstack node read` and `acstack node walk` strip generated blocks from their
 human-readable output, and `--visuals` puts them back. `--json` always carries
 the whole body.

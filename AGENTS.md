@@ -8,13 +8,9 @@ CLI build discipline, the release process, and the writing standards.
 
 ## What is where
 
-| Path | What it is |
-|---|---|
-| `orchestrator/AGENTS.md` | What ACStack tells an agent **using** the plugin – shipped to users, not guidance for you |
-| `skills/`, `agents/` | Skills and subagent definitions the plugin ships |
-| `cli/` | The `acstack` CLI. `dist/` is committed – see CONTRIBUTING |
-| `hooks/` | SessionStart wiring: CLI symlinks and orchestrator injection |
-| `docs/`, `assets/` | Documentation and installable helper scripts |
+The plugin layout table in [CONTRIBUTING.md](CONTRIBUTING.md#plugin-layout)
+lists every top-level path. `orchestrator/AGENTS.md` is what ACStack tells an
+agent **using** the plugin. It ships to users and is not guidance for you.
 
 `orchestrator/AGENTS.md` deliberately does not live at the repo root. It tells
 an agent it is a coordinator that delegates all search and implementation. That is

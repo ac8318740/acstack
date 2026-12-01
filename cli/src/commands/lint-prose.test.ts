@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import {
   mkdtempSync,
   rmSync,
@@ -13,6 +14,7 @@ import { join } from 'node:path';
 import { collectFiles, summarize, reportFile } from './lint-prose.js';
 import type { FileReport } from './lint-prose.js';
 import { findUp, findPluginRoot } from '../lib/project.js';
+import { runCli } from '../test-project.js';
 import { compileVocabulary } from '../lib/prose.js';
 import type { Finding } from '../lib/prose.js';
 
@@ -497,5 +499,26 @@ describe('reportFile', () => {
       errorSpy.mockRestore();
       chmodSync(badFile, 0o600);
     }
+  });
+});
+
+describe('lint-prose --all', () => {
+  it('lints the linked worktree it runs in, not the main checkout', () => {
+    const main = join(root, 'main');
+    const worktree = join(root, 'wt');
+    mkdirSync(main);
+    const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'ignore' });
+    git(main, 'init', '-q');
+    git(main, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init');
+    git(main, 'worktree', 'add', '-q', worktree);
+    writeFileSync(join(main, 'main-only.md'), '# Main\n');
+    writeFileSync(join(worktree, 'worktree-only.md'), '# Worktree\n\nWe utilize this.\n');
+
+    const result = runCli(['lint-prose', '--all'], { cwd: worktree, env: { NO_COLOR: '1' } });
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toMatch(/^worktree-only\.md$/m);
+    expect(result.stdout).not.toContain('main-only.md');
+    expect(result.stdout).toContain('total in 1 of 1 file(s)');
   });
 });

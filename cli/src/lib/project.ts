@@ -51,14 +51,19 @@ export class ProjectDataError extends Error {
 const MIGRATE_ADVICE = 'Stop review servers and agents, back up the project, then run `acstack project-data migrate` from the repository.';
 export const LEGACY_MESSAGE = `Legacy ACStack project data found. ${MIGRATE_ADVICE}`;
 
-function git(cwd: string, args: string[]): string | null {
-  const result = spawnSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-  return result.status === 0 ? result.stdout.trim() : null;
+/** Git's untrimmed stdout, or null when it fails; `check` throws with Git's stderr instead. */
+export function git(cwd: string, args: string[], check: true): string;
+export function git(cwd: string, args: string[], check?: false): string | null;
+export function git(cwd: string, args: string[], check = false): string | null {
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 30 });
+  if (result.status === 0) return result.stdout;
+  if (check) throw new Error(`git ${args.join(' ')} failed: ${result.stderr?.trim() ?? result.error?.message}`);
+  return null;
 }
 
 /** The top of the checkout holding `from`, or null outside Git. */
 export function checkoutRoot(from: string = process.cwd()): string | null {
-  return git(from, ['rev-parse', '--show-toplevel']) || null;
+  return git(from, ['rev-parse', '--show-toplevel'])?.trim() || null;
 }
 
 /** Where one repository's project data is looked up; every worktree of the repo gets the same answer. */
@@ -77,7 +82,7 @@ export interface ProjectLocation {
 
 /** Locate the project entry for the repository holding `from`, or null outside Git. */
 export function locateProject(from: string = process.cwd(), projects: string = PROJECTS_DIR): ProjectLocation | null {
-  const common = git(from, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+  const common = git(from, ['rev-parse', '--path-format=absolute', '--git-common-dir'])?.trim();
   if (!common) return null;
   // .native corrects letter case on macOS and Windows, so `cd ~/Code` and `cd ~/code` share a key.
   const commonDir = realpathSync.native(common);
@@ -89,9 +94,9 @@ export function locateProject(from: string = process.cwd(), projects: string = P
 /** A normal repo's checkout is the parent of `.git`; submodules and separate git folders name theirs in core.worktree. */
 function mainCheckout(commonDir: string, from: string): { main: string; bare: boolean } {
   if (basename(commonDir) === '.git') return { main: dirname(commonDir), bare: false };
-  const worktree = git(commonDir, ['config', 'core.worktree']);
+  const worktree = git(commonDir, ['config', 'core.worktree'])?.trim();
   if (worktree) return { main: realpathSync.native(resolve(commonDir, worktree)), bare: false };
-  if (git(commonDir, ['rev-parse', '--is-bare-repository']) === 'true') return { main: commonDir, bare: true };
+  if (git(commonDir, ['rev-parse', '--is-bare-repository'])?.trim() === 'true') return { main: commonDir, bare: true };
   return { main: realpathSync.native(checkoutRoot(from) ?? from), bare: false };
 }
 

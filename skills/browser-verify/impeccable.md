@@ -76,7 +76,7 @@ Each directive below asks for work you do not own. Put it in your report and car
 
 **File ownership**
 
-You never write `PRODUCT.md` or `DESIGN.md`. impeccable's `init` interviews the user and writes `PRODUCT.md`. acstack's sync skill runs impeccable's `document` at commit time, which refreshes `DESIGN.md`.
+You never write `PRODUCT.md` or `DESIGN.md`. impeccable's `init` interviews the user and writes `PRODUCT.md`. `/acstack:commit` Step 4 runs `/impeccable document`, which refreshes `DESIGN.md`.
 
 Edit only assigned files, including tests when the task assigns no separate test owner.
 
@@ -171,5 +171,5 @@ npx impeccable detect --json <file> [<file>...]
     - The checker reruns affected tests, static checks, and the detector without editing files
 - Without a delegated checker, the parent reruns those checks on the polished code
 - Resolve failures before browser verification
-- Then measure the final code and hand back (step 3 of `SKILL.md`); in full mode, also run steps 4 to 6, through `frontend-verifier` when the project enables configured browser verification
+- Then measure the final code and hand back (step 3 of `SKILL.md`); in full mode, also run steps 4 and 5, through `frontend-verifier` when the project enables configured browser verification
 - Report actual checks and results, including detector warnings and advisory findings

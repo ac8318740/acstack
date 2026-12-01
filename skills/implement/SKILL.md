@@ -21,9 +21,8 @@ $ARGUMENTS
 
 ### 1. Find the work
 
-Resolve the project folder with `~/.claude/acstack/bin/acstack project-data path`.
-Preserve reported resolution errors; do not treat them as missing setup.
-When `project.yaml` exists and configures `workflow.maps.tracker`, check that
+Resolve the project folder and read `project.yaml` under Project configuration
+in `orchestrator/AGENTS.md`. When `project.yaml` exists and configures `workflow.maps.tracker`, check that
 tracker for maps (the map skill's `trackers/` docs declare its operations).
 Without configuration, work directly on the request without tracker writes.
 If the request names a map, establish its storage prerequisite first rather
@@ -56,20 +55,13 @@ need a human, not a pipeline.
 no tracker writes. This is the whole quick path – a small change is just a
 small unit of work, and nothing has to declare it small.
 
-### 2. Read project configuration
-
-Read `<project folder>/project.yaml` when present. Otherwise discover commands,
-directories, and environment activation from repository instructions, manifests,
-existing tests, and CI, under Project configuration in `orchestrator/AGENTS.md`.
-Do not invent commands or treat invalid configuration as absent.
-
-### 3. Create feature branch
+### 2. Create feature branch
 
 Branch from the default branch, named after the map (or a short slug of the
 request). If the branch already exists, ask the user whether to continue on
 it or start fresh.
 
-### 4. Orient, then claim
+### 3. Orient, then claim
 
 With a map, orient once per session before claiming:
 
@@ -111,7 +103,7 @@ Pass discovered paths and requirements to any delegated agents to avoid repeated
 - Never lock an element; only the user locks
 - Keep unsettled requirements in design/map records; tests describe verified implementation
 
-### 5. Execute within the claim
+### 4. Execute within the claim
 
 Apply the shared Implementation discipline to the claimed node or bare request.
 
@@ -122,7 +114,6 @@ Apply the shared Implementation discipline to the claimed node or bare request.
 - Hand frontend changes back to the user to check; delegate configured browser verification only in the skill's full mode, after the required gates pass
 - Fix failures and repeat the affected checks
 - Release a stalled claim (`--status open`) when the session must stop
-
 
 **Decision log**: on afk nodes, append one row per decision point to
 `<project folder>/decision-logs/<name>.tsv`. A decision point is a fork chosen, a
@@ -136,7 +127,7 @@ the columns.
 prerequisites. Resolve only after required inputs are accepted and integrated checks
 pass.
 
-### 6. Resolve
+### 5. Resolve
 
 When required verification passes, resolve the node in one call:
 
@@ -160,15 +151,12 @@ decision landed. With a map, then:
 - Reopen design review when element nodes, saved comments, or questions targeting them change.
 - Recompute the frontier – resolutions unblock nodes.
 
-### 7. Completion verification
+### 6. Completion verification
 
-Use focused checks within each node. One verification owner gathers the required
-completion evidence for the final revision under Build verification in
-`orchestrator/AGENTS.md`, reusing valid results. Full completion checks belong at
-the end of the request or parent effort, not after every node or handoff.
-Do not report the effort complete with failed or blocked required gates.
+Follow Build verification in `orchestrator/AGENTS.md`: focused checks per node,
+full completion checks once at the end of the request or parent effort.
 
-### 8. Completion
+### 7. Completion
 
 Stop when the afk frontier is empty, or when only `hitl` nodes remain (hand
 those to `/acstack:map`). With no map, stop when required verification is green.
@@ -178,14 +166,7 @@ Report: nodes resolved, tests passing, lines added/removed. Remind the user:
 
 ## Key rules
 
-- Apply `orchestrator/AGENTS.md` as the shared verification policy
-- Claim on start, resolve after verification, and release on stall
-- Investigate before editing, directly or through useful delegation
-
-
 - **Resume is a query** – picking up where you left off means asking the
   tracker what is workable now, not reconstructing history. A fresh session
   runs the frontier query and continues. Never re-read an effort end to end
   to find where it stopped.
-
-- **Do NOT commit or push** – the user manages git via `/acstack:commit`.

@@ -53,21 +53,20 @@ So read the owner per worktree, and never assume the host owns anything.
 
 Neither tool sees the other's sessions. `herdr worktree list` never reports an Orca agent, and Orca's listing never reports a herdr pane. That is why the live-agent check below asks both tools about every candidate, whoever owns it.
 
-A script shipped with the sibling `new-worktree` skill answers both questions. Run it rather than working it out by hand:
+A script shipped with the sibling `new-worktree` skill answers both questions. Run it rather than working it out by hand. `<plugin root>` is the `ACStack plugin root` line in your instructions; outside a Git repository, where that line is absent, use `$(dirname "$(dirname "$(dirname "$(readlink -f ~/.claude/acstack/bin/acstack)")")")`.
 
 ```bash
-ACSTACK_ROOT=$(cd -- "$(dirname -- "$(readlink -f "$HOME/.claude/acstack/bin/acstack")")/../.." && pwd)
-"$ACSTACK_ROOT/skills/new-worktree/detect-orchestrator.sh"          # the host
-"$ACSTACK_ROOT/skills/new-worktree/detect-orchestrator.sh" <path>   # one checkout's owner
+"<plugin root>/skills/new-worktree/detect-orchestrator.sh"          # the host
+"<plugin root>/skills/new-worktree/detect-orchestrator.sh" <path>   # one checkout's owner
 ```
 
-Read `detector.md` before you run the detector for the first time in a session. It explains the path, the six output lines, and the case where the script does not run.
+The script's header comment documents its six output lines. Both skills run the same detector, so they agree on the same host.
 
 Run the script once with no argument to read `active`. Then run it once per worktree in the plan, passing that worktree's path, and read `owner` from each run.
 
 Repeat a non-empty `warning` to the user verbatim, before anything else happens. Then let `active` decide how this session moves itself out in step 2. Let each checkout's `owner` decide how step 3 removes it.
 
-The script sometimes does not run at all. Then follow `detector.md`, and treat every worktree as plain git.
+If the script does not run (no output and a non-zero exit, usually a plugin older than the script), do not guess `active` or `owner`. Say so to the user, and treat every worktree as plain git.
 
 ### Owner
 

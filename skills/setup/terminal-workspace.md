@@ -22,15 +22,11 @@ On exit 0 the user has already answered. Read which way it went:
 - On `true`, check whether the workspace on this machine has fallen behind
 
 ```bash
-PLUGIN=$(dirname "$(dirname "$(dirname "$(readlink -f ~/.claude/acstack/bin/acstack)")")")
-SETUP="$PLUGIN/assets/terminal-workspace/setup.sh"
+SETUP="<plugin root>/assets/terminal-workspace/setup.sh"
 bash "$SETUP" outdated
 ```
 
-Resolve the script rather than guessing its path. The SessionStart hook
-repoints that CLI symlink at every start, so it names the newest installed
-version. The `terminal-workspace` skill resolves the same script the same
-way.
+`<plugin root>` is the `ACStack plugin root` line in your instructions; outside a Git repository, where that line is absent, use `$(dirname "$(dirname "$(dirname "$(readlink -f ~/.claude/acstack/bin/acstack)")")")`.
 
 If the file is not there, say nothing and go to Step 13.
 
