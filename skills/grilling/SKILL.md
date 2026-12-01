@@ -51,7 +51,10 @@ session.
 
 4. **Number the questions.** Attach a recommended answer to each, with one
    line of reasoning. A question you cannot recommend an answer for is usually
-   two questions.
+   two questions. Write each question and option label so the user can answer
+   it easily after they read it once: explain in simple terms what is being
+   decided and what the user or product would see under each option, as When
+   to stop for the user in `orchestrator/AGENTS.md` requires.
 
 5. **Present the whole round at once** (see Presentation). One round, one
    message. Never trickle questions one at a time.
