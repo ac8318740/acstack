@@ -37,3 +37,13 @@ it('reads the other revisions while a writer has made a revision directory and n
 
   expect([...readDesignReviewHistories(root, pack.designDocument!.id).keys()]).toEqual([reviewPath]);
 });
+
+it('still reports a writer lock that nobody frees', () => {
+  const root = mkdtempSync(join(tmpdir(), 'design-review-'));
+  roots.push(root);
+  const pack = designDocToPack(exampleDesign());
+  const lock = join(openDesignReview(root, pack).reviewPath, '..', '.writer-lock');
+  mkdirSync(lock);
+
+  expect(() => openDesignReview(root, pack)).toThrow(`Another writer holds ${lock}`);
+});

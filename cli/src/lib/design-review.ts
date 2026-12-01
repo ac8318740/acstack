@@ -1,9 +1,14 @@
 import { randomBytes } from 'node:crypto';
-import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, opendirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, opendirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname, basename } from 'node:path';
 import { z } from 'zod';
 import { type AlignmentPack, type MapQuestion, ReviewAnnotationSchema } from './alignment-packs.js';
 import { ReviewHttpError } from './review-server.js';
+import { nap } from './utils.js';
+
+// A reload or a write to a file-backed map holds the lock for milliseconds, so a second process that overlaps one waits this long.
+// A hold that spans GitHub calls can outlast the wait and is still reported.
+const LOCK_WAIT_MS = 2_000;
 
 export const DesignReviewSnapshotSchema = z.object({
   packVersion: z.string().min(1),
@@ -140,7 +145,9 @@ export function openDesignReview(root: string, pack: AlignmentPack): {
   let directory = root;
   for (const part of ['design-reviews', identity, version]) {
     directory = join(directory, part);
-    if (!existsSync(directory)) mkdirSync(directory);
+    // Two processes can open a new revision at the same moment, so the directory may appear between a check and the call.
+    try { mkdirSync(directory); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
     if (lstatSync(directory).isSymbolicLink() || !lstatSync(directory).isDirectory()) throw new Error('Design review directory must be a real directory');
   }
   const canonical = join(directory, 'review.json');
@@ -154,10 +161,12 @@ export function openDesignReview(root: string, pack: AlignmentPack): {
   };
   const lock = join(directory, '.writer-lock');
   const acquire = () => {
-    try { mkdirSync(lock); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new ReviewHttpError(409, `Another writer holds ${lock}. If a writer crashed, remove that directory before retrying.`);
-      throw error;
+    for (const giveUp = Date.now() + LOCK_WAIT_MS; ; nap()) {
+      try { mkdirSync(lock); return; }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        if (Date.now() >= giveUp) throw new ReviewHttpError(409, `Another writer holds ${lock}. If a writer crashed, remove that directory before retrying.`);
+      }
     }
   };
   const release = () => { rmSync(lock, { recursive: true }); };

@@ -43,6 +43,7 @@ if (args[0] === 'issue' && args[1] === 'list') process.stdout.write(fs.readFileS
 else if (args[0] === 'issue' && args[1] === 'view') process.stdout.write(JSON.stringify({ body: issue(issues()).body }));
 else if (args[0] === 'issue' && args[1] === 'edit') { const all = issues(); issue(all).body = fs.readFileSync(0, 'utf8'); fs.writeFileSync('issues.json', JSON.stringify(all)); }
 else if (args[0] === 'issue' && args[1] === 'close') {
+  while (fs.existsSync('hold-close')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
   if (fs.existsSync('fail-close') || fs.existsSync('fail-close-' + args[2])) { console.error('close failed'); process.exit(1); }
   const all = issues(); Object.assign(issue(all), { state: 'CLOSED', stateReason: 'COMPLETED' }); fs.writeFileSync('issues.json', JSON.stringify(all));
 } else { console.error('Unexpected gh invocation: ' + args.join(' ')); process.exit(1); }
@@ -178,6 +179,40 @@ describe('map-sourced design lifecycle through the shipped CLI and HTTP', () => 
     expect(blocked.status).toBe(0);
     expect(server.child.exitCode).toBeNull();
     expect(tuple(await server.get())).toEqual(tuple(before));
+  }, 20_000);
+
+  it.each(['SIGHUP', 'SIGINT', 'SIGTERM'] as const)('finishes the write in progress before %s ends the server, so no writer lock is left behind', async signal => {
+    const root = fixture('github', [...base(), { id: '104', kind: 'decision', status: 'open', answers: '102', body: question('{}') }]);
+    const server = await start(root);
+    const before = await server.get();
+    // Recording an answer closes the issue inside the locked write, and the close waits here until the signal has arrived.
+    writeFileSync(join(root, 'hold-close'), '');
+    const answering = server.answer(before, { questionId: '104', answer: 'Keep it' }).catch(() => undefined);
+    await vi.waitFor(() => expect(ghCalls(root).some(args => args[1] === 'close')).toBe(true), 5_000);
+    const left = new Promise(resolve => server.child.once('exit', (_code, killedBy) => resolve(killedBy)));
+    server.child.kill(signal);
+    rmSync(join(root, 'hold-close'));
+    expect(await left).toBe(signal);
+    await answering;
+    expect((readdirSync(join(before.reviewPath, '..', '..'), { recursive: true }) as string[]).filter(name => name.endsWith('.writer-lock'))).toEqual([]);
+    expect(status(root).answers).toEqual({ '104': 'Keep it' });
+  }, 20_000);
+
+  it('makes a command that overlaps a write by the server wait for it', async () => {
+    const root = fixture('github', [...base(), { id: '104', kind: 'decision', status: 'open', answers: '102', body: question('{}') }]);
+    const server = await start(root);
+    writeFileSync(join(root, 'hold-close'), '');
+    const answering = server.answer(await server.get(), { questionId: '104', answer: 'Keep it' });
+    await vi.waitFor(() => expect(ghCalls(root).some(args => args[1] === 'close')).toBe(true), 5_000);
+    // The server now holds the writer lock and makes no further gh call, so the next call comes from the command below.
+    // Another process ends the hold shortly after that call, because the command blocks this one.
+    const releaser = spawn(process.execPath, ['-e', `const fs = require('node:fs');
+setInterval(() => {
+  if (fs.readFileSync('gh-calls.jsonl', 'utf8').trim().split('\\n').length > ${ghCalls(root).length}) setTimeout(() => { fs.rmSync('hold-close'); process.exit(); }, 200);
+}, 10);`], { cwd: root });
+    try { status(root); }
+    finally { releaser.kill(); rmSync(join(root, 'hold-close'), { force: true }); }
+    expect((await answering).ok).toBe(true);
   }, 20_000);
 
   it.each<Tracker>(['files', 'github'])('%s: answering resolves the question through the tracker, then approval locks every element', async tracker => {
