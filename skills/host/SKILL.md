@@ -58,16 +58,14 @@ here, and never ask about it.
 Run the detection script that ships beside this file:
 
 ```bash
-plugin_root=$(dirname "$(dirname "$(dirname "$(readlink -f ~/.claude/acstack/bin/acstack)")")")
-bash "$plugin_root/skills/host/detect-host.sh"
+bash "<plugin root>/skills/host/detect-host.sh"
 ```
 
-Read [`notes.md`](notes.md) when the user asks why the path resolution
-above derives the plugin root from a symlink.
+`<plugin root>` is the `ACStack plugin root` line in your instructions; outside a Git repository, where that line is absent, use `$(dirname "$(dirname "$(dirname "$(readlink -f ~/.claude/acstack/bin/acstack)")")")`.
 
-If that symlink is missing, the SessionStart hook did not run. Tell the user to
+If the CLI symlink is missing, the SessionStart hook did not run. Tell the user to
 restart their agent session. If a restart does not fix it, point them at
-`TROUBLESHOOTING.md` in the plugin root.
+`docs/troubleshooting.md` in the plugin root.
 
 The script is read-only. It prints one JSON object to standard output and exits
 0 even when it finds nothing at all. Missing tooling is a finding, not an error,

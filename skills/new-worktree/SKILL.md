@@ -35,14 +35,13 @@ Always fetch first, then branch off the remote ref.
 
 ### Which orchestrator hosts this session
 
-A worktree orchestrator is the tool that owns worktrees and the panes working in them – herdr, Orca, or nothing at all. Which one is in play is not something to guess at from environment variables. A sibling script works it out:
+A worktree orchestrator is the tool that owns worktrees and the panes working in them – herdr, Orca, or nothing at all. Which one is in play is not something to guess at from environment variables. A sibling script works it out. `<plugin root>` is the `ACStack plugin root` line in your instructions; outside a Git repository, where that line is absent, use `$(dirname "$(dirname "$(dirname "$(readlink -f ~/.claude/acstack/bin/acstack)")")")`.
 
 ```bash
-ACSTACK_ROOT=$(cd -- "$(dirname -- "$(readlink -f "$HOME/.claude/acstack/bin/acstack")")/../.." && pwd)
-"$ACSTACK_ROOT/skills/new-worktree/detect-orchestrator.sh"
+"<plugin root>/skills/new-worktree/detect-orchestrator.sh"
 ```
 
-`../teardown-worktree/detector.md` explains the path and the six lines the script prints. This skill branches on `active`, the orchestrator hosting this session; `owner` matters only to teardown.
+The script's header comment documents the six lines it prints. This skill branches on `active`, the orchestrator hosting this session; `owner` matters only to teardown.
 
 - If `warning` is non-empty, repeat it to the user verbatim before going any further
 - Branch on `active`. That is the section to run, and the only thing that decides it
@@ -101,7 +100,7 @@ That skill moves this session out, removes the checkout, and deletes the merged 
 
 Removal branches on the checkout's `owner`, not on `active`. The session's host creates a worktree, and the checkout's owner removes it. `teardown-worktree` owns that rule and the reasons behind it.
 
-Confirm the branch has merged or gone stale before the teardown starts. The `ship` skill can run the teardown as its final step.
+Confirm the branch has merged or gone stale before the teardown starts.
 
 ## Never
 

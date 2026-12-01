@@ -13,7 +13,7 @@ export function simplifyRoute(points: Point[]): Point[] {
     while (result.length >= 2) {
       const [a, b] = result.slice(-2);
       if (!((a.x === b.x && b.x === point.x) || (a.y === b.y && b.y === point.y))) break;
-      // Preserve reversals so the authoritative validator can reject them.
+      // Keep reversals: dropping the middle point would hide a route that doubles back.
       if ((b.x - a.x) * (point.x - b.x) + (b.y - a.y) * (point.y - b.y) < 0) break;
       result.pop();
     }

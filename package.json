@@ -1,10 +1,10 @@
 {
   "name": "acstack",
-  "version": "0.62.2",
+  "version": "0.66.0",
   "private": false,
   "description": "Agentic coding stack for Claude Code, Codex, and pi: skills, orchestrator instructions, CLI, and verification agents.",
   "scripts": {
-    "prepack": "npm --prefix cli run build && node scripts/gen-codex-agents.mjs && node scripts/gen-pi-agents.mjs"
+    "prepack": "npm --prefix cli run build && node scripts/gen-agents.mjs"
   },
   "license": "MIT",
   "repository": {
@@ -22,7 +22,7 @@
     "acstack": "./cli/bin/acstack.js"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.0.0"
   },
   "files": [
     ".claude-plugin/",
@@ -40,13 +40,12 @@
     "pi/",
     "profiles/",
     "skills/",
-    "THIRD_PARTY_NOTICES",
-    "TROUBLESHOOTING.md"
+    "THIRD_PARTY_NOTICES"
   ],
   "pi": {
     "extensions": [
       "./pi/extension.ts",
-      "./assets/terminal-workspace/pi/acstack-question-blocked.ts"
+      "./pi/acstack-question-blocked.ts"
     ],
     "subagents": {
       "agents": [

@@ -32,6 +32,7 @@ ACStack keeps meaningful tests and chooses verification effort to fit the change
 - Commit through `/acstack:commit`
 - Invoke the `writing` skill before writing or editing a durable artifact: a node, ADR, glossary entry, handoff, or document
 - Call the CLI as `~/.claude/acstack/bin/acstack`, never bare `acstack`
+    - The plugin root is the `ACStack plugin root` line at the end of these instructions. Without it, derive it from that symlink, which the session hook repoints at the current versioned install: `$(dirname "$(dirname "$(dirname "$(readlink -f ~/.claude/acstack/bin/acstack)")")")`
 - Skills name host capabilities in neutral words; `docs/host-tools.md` in the plugin root maps them to each host
 
 ## Project configuration
@@ -109,6 +110,28 @@ This section owns ACStack's code-design rule. Other files point here.
 - Review question: can I understand this caller from its collaborators' contracts alone? If not, which fact is missing?
 - Line count, function length, and helper count are not design goals
 
+### Extend before you add
+
+This section owns ACStack's structure rule. Other files point here.
+
+A **unit** is a table, an endpoint, a package, a directory, or a file. New behavior does not need a new unit by default.
+
+- Put new behavior in a unit that already exists
+    - A new kind of thing is a value in one list or config file that every layer reads
+    - An action on a record is a new version or event row in the store that holds the record
+    - A test, shadow, or dry run takes the normal path and is compared with a saved result
+    - Data another system owns is read from that system
+- When a new unit is needed, shape it so the next kind arrives as data and needs no further unit
+- A new table, endpoint, or package needs a reason a reviewer can check against the code
+    - Reasons that count: its own identity and lifecycle, access or retention rules enforced per unit, a constraint the shared shape cannot express, a separate consumer or deployment that exists today, or a measured cost
+    - Reasons that do not count: a new feature or kind, future use, leaving existing code untouched, or a scope that owns only new files
+    - The reviewer or the user accepts the reason; the author never accepts their own
+- A replacement removes what it replaces in the same effort, and code with no caller does not land
+- `~/.claude/acstack/bin/acstack shape` counts the units a change adds and removes, with each directory's total before and after
+    - `acstack shape check` fails while an added table, endpoint, or package has no recorded ruling; a hook runs it before `git commit`
+    - `orchestrator/shape-units.yaml` in the plugin root defines the units; a project adds rows in `<project folder>/shape-units.yaml`
+- Review question: which existing unit could hold this, and what stops it?
+
 ### Delegate investigation
 
 - Delegate when discovery means broad searches, substantial reading, or separable questions; work directly when the paths are few and known
@@ -128,6 +151,7 @@ This section owns ACStack's review protocol. Other files point here.
     - The author filters the findings against what the user asked: fix, decline with a reason, or ask the user
     - Trivial changes skip it: typos, formatting, and other nonbehavioral edits
 - Security boundaries, money, irreversible data changes, and unresolved correctness or impact uncertainty always need this review
+    - So does a change that adds a table, endpoint, or package; the reviewer rules on each one under Extend before you add
     - If it cannot run, report the block instead of claiming completion
 - Give a reviewer a bounded question, affected paths, requirements, known risks, and available check evidence
 - Adjacent cleanup is advisory: report it separately and ask before adding it to scope
@@ -142,7 +166,7 @@ Neither mode is the default. Choose by the shape of the work.
 - **Team**: the lead splits the effort into independent scopes, each owned by a `scope-worker`
     - Fits work that divides along clear interfaces
     - Each writer gets its own checkout; two writers never share one
-    - The lead names each scope's files and shared interfaces, then merges the scopes and verifies the combined result
+    - The lead names each scope's files, the existing units it extends, and shared interfaces, then merges the scopes and verifies the combined result
     - `docs/concurrent-work.md` in the plugin root covers publishing intermediate outputs and start versus completion prerequisites
 
 | Host | Team mode mechanism |

@@ -1,5 +1,7 @@
 # A node id links to its issue through an anchor
 
+Superseded by commit 016473d, which removed `acstack node diagram`.
+
 A generated diagram wraps each node id in an HTML anchor pointing at its
 issue. A reader clicks the id and lands on the node.
 

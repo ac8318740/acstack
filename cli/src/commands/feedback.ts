@@ -17,7 +17,8 @@ export function register(program: Command): void {
 
       try {
         // Try to open in browser
-        const openCmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start' : 'xdg-open';
+        // `start` takes its first quoted argument as a window title, so it needs an empty one.
+        const openCmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start ""' : 'xdg-open';
         execSync(`${openCmd} "${url}"`, { stdio: 'ignore' });
         console.log(chalk.green('Opened feedback form in browser.'));
       } catch {

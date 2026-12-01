@@ -60,14 +60,6 @@ export function listSpecs(root: string): string[] {
     .map(e => e.name);
 }
 
-export function listArchivedChanges(root: string): string[] {
-  const dir = join(root, CHANGES_DIR, ARCHIVE_DIR);
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir, { withFileTypes: true })
-    .filter(e => e.isDirectory())
-    .map(e => e.name);
-}
-
 export function requireProject(root: string | null): asserts root is string {
   if (!root) fail('Not in an ACStack project. Run `/acstack:setup` first.');
 }
@@ -103,6 +95,8 @@ export function formatDate(): string {
 // turn, which a synchronous read cannot afford.
 const NAP = new Int32Array(new SharedArrayBuffer(4));
 const NAP_MS = 5;
+/** Blocks this thread for a few milliseconds, between two tries of a synchronous retry. */
+export function nap(): void { Atomics.wait(NAP, 0, 0, NAP_MS); }
 const CHUNK_BYTES = 64 * 1024;
 // The retry below spins until the producer answers, so something has to say
 // when it has waited long enough. The window measures silence, not total
@@ -165,7 +159,7 @@ export function readStdin(ttyRefusal?: string): string {
       const code = (err as NodeJS.ErrnoException).code;
       if (code === 'EAGAIN') {
         if (Date.now() >= silentAfter) throw stdinWentSilent(windowMs);
-        Atomics.wait(NAP, 0, 0, NAP_MS);
+        nap();
         continue;
       }
       if (code === 'EOF') break;

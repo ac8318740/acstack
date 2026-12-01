@@ -6,7 +6,7 @@ import { checkElementMocks, elementFolder, MockEntrySchema, loadMockContent, tok
 import { designFromNodes } from './design-doc.js';
 import { unchosenVariants } from './design-map.js';
 import type { GraphNode } from './nodes.js';
-import { EX, EXAMPLE_MAP, EXAMPLE_ROOT, exampleDesign } from '../example-design.js';
+import { EX, EXAMPLE_MAP, EXAMPLE_ROOT, exampleDesign } from '../test-project.js';
 
 const dirs: string[] = [];
 const path = process.env.PATH;

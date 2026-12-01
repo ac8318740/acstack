@@ -98,21 +98,11 @@ Git index commands.
 - **absent** – take the first-run path. Go to Step 3.
 - **present** – take the re-run path. Go straight to Step 7.
 
-## Step 3: Detect the project type and propose defaults
+## Steps 3 to 6: Propose defaults and write the config
 
-Read [`first-run.md`](first-run.md) on the first-run path, and run Steps 3 to 6 from it.
-
-## Step 4: Ask what to customise
-
-In [`first-run.md`](first-run.md).
-
-## Step 5: Customise the selected sections
-
-In [`first-run.md`](first-run.md).
-
-## Step 6: Write the config
-
-In [`first-run.md`](first-run.md). Then go to Step 7.
+On the first-run path, read [`first-run.md`](first-run.md) and run Steps 3 to 6
+from it: detect the project type, ask what to customise, customise it, and write
+the config. Then go to Step 7.
 
 ## Step 7: Run the health check
 
@@ -172,7 +162,9 @@ Each `id` maps to one fix. Work the selected rows in this order:
 | `frontend-verification` | run `acstack config set workflow.frontend_verification true` |
 | `output-style` | Step 9e in `row-fixes.md` |
 
-Read [`row-fixes.md`](row-fixes.md) when a selected row is `browser-mode:<mode>`, `frontend-verification`, `agent-browser`, `agent-browser-json`, `verification-knowledge` or `output-style`. It holds the second fixes and Steps 9b to 9e.
+The `host` skill is safe to re-run; it starts from the current answers. It never asks `host.terminal_workspace`, which is Step 12's question.
+
+Read [`row-fixes.md`](row-fixes.md) when a selected row is `browser-mode:<mode>`, `agent-browser`, `agent-browser-json`, `verification-knowledge` or `output-style`. It holds the second fixes and Steps 9b to 9e.
 
 ## Step 10: Ask the project's browser mode
 

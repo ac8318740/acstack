@@ -89,13 +89,16 @@ export const ACSTACK_OUTPUT_STYLE = 'acstack:ac-writing-style';
  */
 export const VOCABULARY_PATH = join('skills', 'writing', 'vocabulary.md');
 
+/** The unit kinds `acstack shape` counts, relative to the plugin root; a project appends rows from a file of the same name in its project folder. */
+export const SHAPE_UNITS_FILE = 'shape-units.yaml';
+export const SHAPE_UNITS_PATH = join('orchestrator', SHAPE_UNITS_FILE);
+
 /**
  * The one root for machine-wide settings and every project's records.
  * `ACSTACK_HOME` moves it; an empty value leaves HOME deciding.
  */
 export const ACSTACK_HOME = process.env.ACSTACK_HOME || join(homedir(), '.acstack');
 export const GLOBAL_CONFIG_FILE = join(ACSTACK_HOME, 'config.json');
-export const GLOBAL_CACHE_DIR = join(ACSTACK_HOME, 'cache');
 /** One entry per repository, named by its project key. */
 export const PROJECTS_DIR = join(ACSTACK_HOME, 'projects');
 /** Records a global-mode project folder's shared git folder, so a moved repo can be relinked. */

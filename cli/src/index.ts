@@ -21,6 +21,7 @@ const commands = await Promise.all([
   import('./commands/feedback.js'),
   import('./commands/handoff.js'),
   import('./commands/lint-prose.js'),
+  import('./commands/shape.js'),
 ]);
 
 for (const mod of commands) {

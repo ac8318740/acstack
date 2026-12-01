@@ -1,37 +1,26 @@
 import { StrictMode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ReactFlowProvider } from '@xyflow/react';
-import { Check, CircleCheck, Copy } from 'lucide-react';
 import '@xyflow/react/dist/style.css';
 import './viewer.css';
 import { buildDiagram, type Diagram as DiagramModel, initialExpandedGroups, projectDiagram, reconcileSelection, revealElement, type MeasuredGeometry } from './alignment-graph.js';
-import { Diagram, MeasureDiagram, type MeasureDiagramHandle, type ViewportAnchor, type Zoom } from './diagram.js';
-import { CommentForm, Drawer, commentScopeForSelection, type CommentScope, type DrawerView } from './drawer.js';
+import { Diagram, MeasureDiagram, type ViewportAnchor, type Zoom } from './diagram.js';
+import { CommentEditor } from './comment-editor.js';
+import { Drawer, commentScopeForSelection, type CommentScope, type DrawerView } from './drawer.js';
 import { commentPosition } from './comment-position.js';
 import { bindTextSelection } from './text-selection.js';
-import { captureQuoteAnchor, toReviewAnnotation } from './quote-anchors.js';
+import { captureQuoteAnchor } from './quote-anchors.js';
 import { usePostedComments } from './posted-comments.js';
 import { AppTooltipLayer } from './tooltip.js';
-import type { ReviewStatus } from '../lib/alignment-packs.js';
-import { REVIEW_PATH, REVIEW_TOKEN_HEADER, REVIEW_TOKEN_META } from '../lib/alignment-review-protocol.js';
-import { copy, ReviewHandoff } from './review-handoff.js';
+import { DESIGN_ROOT_GROUP } from '../lib/alignment-review-protocol.js';
+import { ReviewHandoff } from './review-handoff.js';
 import { useQuestionCounts } from './design-questions.js';
 import { questionScopeForSelection } from './question-targets.js';
 import type { MockLink } from './mocks-modal.js';
 import { DesignApproval, DesignApprovalProvider, useBlockerNavigation, useDesignReview } from './design-approval.js';
 import { type Annotation, type Draft, annotationId, diagramId, pack, liveComments, handoffPrompt, followLiveUpdates, usePackRevision, useReviewAnnotations } from './pack.js';
 
-const orientation = pack.viewState.orientation ?? (pack.documentKind === 'design' ? 'top-to-bottom' : 'left-to-right');
-
-// Present only when `acstack align-viewer` served this page; a file opened directly is read-only.
-const REVIEW_TOKEN = document.querySelector<HTMLMetaElement>(`meta[name="${REVIEW_TOKEN_META}"]`)?.content;
-
-
-const STATUS_TEXT: Record<ReviewStatus | 'pending', string> = {
-  pending: 'Awaiting review',
-  approved: 'Approved',
-  'changes-requested': 'Changes requested',
-};
+const orientation = pack.viewState.orientation ?? 'top-to-bottom';
 
 // Highlighting text inside anything marked data-annotate-* opens a comment popover, as in plannotator.
 function useTextSelection(popover: React.RefObject<HTMLDivElement | null>, onDraft: (draft: Draft | null) => void) {
@@ -56,13 +45,6 @@ function App() {
   const [commentScope, setCommentScope] = useState<CommentScope>('all');
   const [questionScope, setQuestionScope] = useState('all');
   const { annotations, setAnnotations, syncState, retry, flush } = useReviewAnnotations();
-  const [status, setStatus] = useState<ReviewStatus | 'pending'>(pack.reviewState.approval?.status ?? 'pending');
-  // Set once the review is recorded: the prompt for the agent, and whether it reached the clipboard.
-  const [sent, setSent] = useState<{ prompt: string; copied: boolean } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  // Blocks a second click while a review is on its way, so one decision is sent, not two.
-  const [submitting, setSubmitting] = useState(false);
-  const confirm = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [focusKey, setFocusKey] = useState(0);
   const [diagram, setDiagram] = useState<DiagramModel>({ nodes: [], edges: [], nodeToVisible: {} });
@@ -72,9 +54,6 @@ function App() {
   const requestedKey = `${[...expanded].sort().join('|')}:${zoom}`;
   const previousLayout = useRef<{ key: string; diagram: DiagramModel } | null>(null);
   const acceptedLayout = useRef<DiagramModel | undefined>(undefined);
-  const acceptedExpanded = useRef<string[] | undefined>(undefined);
-  // Shown when an expansion cannot be drawn; the view returns to the last one that could.
-  const [layoutNotice, setLayoutNotice] = useState<string | null>(null);
   const viewportAnchor = useRef<ViewportAnchor | null>(null);
   const changeExpanded = (ids: string[], anchorId?: string) => {
     generation.current += 1;
@@ -82,7 +61,6 @@ function App() {
     const node = diagram.nodes.find(node => node.id === anchorId);
     previousLayout.current = { key, diagram };
     viewportAnchor.current = node ? { key, before: diagram, node: { id: node.id, x: node.x, y: node.y } } : null;
-    setLayoutNotice(null);
     setExpanded(ids);
   };
   const projection = useMemo(() => projectDiagram(pack.graph, expanded), [expanded, packRevision]);
@@ -92,7 +70,6 @@ function App() {
     setMeasurement(previous => previous?.key === requestedKey && previous.revision === packRevision && JSON.stringify(previous.geometry) === JSON.stringify(geometry) ? previous : { key: requestedKey, revision: packRevision, geometry });
   }, [requestedKey, packRevision]);
   const generation = useRef(0);
-  const measurementTree = useRef<MeasureDiagramHandle>(null);
   const popover = useRef<HTMLDivElement>(null);
   const dismissDraft = useTextSelection(popover, setDraft);
   const editComment = (id: string, comment: string) => {
@@ -150,36 +127,21 @@ function App() {
     // A swapped pack waits for its own measurement, so new cards never lay out with stale sizes.
     if (measurement?.key !== requestedKey || measurement.revision !== packRevision) return;
     const previous = previousLayout.current?.key === requestedKey ? previousLayout.current.diagram : acceptedLayout.current;
-    const measurer = measurementTree.current;
-    void buildDiagram(pack.graph, expanded, measurement.geometry, previous, orientation, nodes => {
-      if (request !== generation.current || measurementTree.current !== measurer) throw new Error('Layout request superseded');
-      return measurer?.measureHeaders(nodes) ?? {};
-    }).then(next => {
+    void buildDiagram(pack.graph, expanded, measurement.geometry, previous, orientation).then(next => {
       if (request !== generation.current) return;
-      if (measurementTree.current !== measurer) return;
       previousLayout.current = null;
       acceptedLayout.current = next;
-      acceptedExpanded.current = expanded;
       setDiagram(next);
       setLayoutKey(requestedKey);
       setLayoutZoom(zoom);
       setSelected(previous => reconcileSelection(previous, next, pack.graph));
       setLayoutError(null);
     }).catch((error: unknown) => {
-      if (measurementTree.current !== measurer) return;
-      if (request !== generation.current) return;
-      const message = error instanceof Error ? error.message : String(error);
-      const last = acceptedExpanded.current;
-      // An expansion the layout cannot draw falls back to the last drawn view, so the canvas never breaks.
-      if (last && [...last].sort().join('|') !== [...expanded].sort().join('|')) {
-        previousLayout.current = null;
-        setLayoutNotice(message);
-        setExpanded(last);
-      } else setLayoutError(message);
+      if (request === generation.current) setLayoutError(error instanceof Error ? error.message : String(error));
     });
     return () => { generation.current += 1; };
   }, [expanded, measurement, requestedKey, zoom, commentCounts, questionCounts, packRevision]);
-  useEffect(() => liveComments && pack.documentKind === 'design' ? followLiveUpdates(setLiveError) : undefined, []);
+  useEffect(() => liveComments ? followLiveUpdates(setLiveError) : undefined, []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === 'Escape' && !(event.target as Element | null)?.closest?.('[data-review-handoff]') && !event.defaultPrevented && !(event.target instanceof HTMLTextAreaElement) && setSelected(null);
     document.addEventListener('keydown', onKey);
@@ -200,31 +162,6 @@ function App() {
       },
     ]);
     setDrawerOpen(true);
-  };
-  // Posts the decision to the acstack process that served this page; it records the review on that machine.
-  const submit = async (decision: ReviewStatus) => {
-    if (submitting) return;
-    confirm.current?.close();
-    setSubmitting(true);
-    setError(null);
-    const approval = { packVersion: pack.packVersion, status: decision, approvedAt: new Date().toISOString() };
-    try {
-      const res = await fetch(REVIEW_PATH, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', [REVIEW_TOKEN_HEADER]: REVIEW_TOKEN ?? '' },
-        body: JSON.stringify({ packVersion: pack.packVersion, reviewState: { approval }, annotations: annotations.map(toReviewAnnotation) }),
-      });
-      const body = (await res.json()) as { error?: string; prompt?: string };
-      if (!res.ok) throw new Error(body.error ?? `Review failed (${res.status})`);
-      const prompt = body.prompt ?? '';
-      setStatus(decision);
-      setAnnotations([]);
-      setSent({ prompt, copied: await copy(prompt) });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSubmitting(false);
-    }
   };
   const select = (id: string | null) => {
     const target = reconcileSelection(id, diagram, pack.graph);
@@ -261,14 +198,7 @@ function App() {
       <AppTooltipLayer />
       <header className="masthead">
         <h1>{pack.source.map.id}</h1>
-        <span className="status" data-status={status}>
-          {pack.documentKind === 'design' ? 'Design document' : STATUS_TEXT[status] ?? status}
-        </span>
-        {error && (
-          <span className="error" role="alert">
-            {error}
-          </span>
-        )}
+        <span className="status">Design document</span>
         <div className="row review-controls">
           {liveComments ? (
             <div className="actions">
@@ -277,35 +207,14 @@ function App() {
               <DesignApproval compact />
               {handoffPrompt && flush && <ReviewHandoff prompt={handoffPrompt} flush={flush} />}
             </div>
-          ) : REVIEW_TOKEN ? (
-            <div className="actions">
-              {/* Approve stays rightmost so it never moves when Request changes appears. */}
-              {annotations.length > 0 && (
-                <button type="button" className="btn" disabled={submitting} onClick={() => void submit('changes-requested')}>
-                  Request changes <span className="count-pill">{annotations.length}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                className="btn primary"
-                disabled={submitting}
-                onClick={() => (annotations.length ? confirm.current?.showModal() : void submit('approved'))}
-              >
-                Approve
-              </button>
-            </div>
           ) : (
-            <span className="hint">{pack.documentKind === 'design' ? 'Comments stay in this browser. Approval is not recorded.' : 'Read-only legacy copy. Use design-review migrate with an authored entry and explicit mapping, then open design-doc.'}</span>
+            <span className="hint">Comments stay in this browser. Approval is not recorded.</span>
           )}
         </div>
       </header>
       <main className="canvas">
-        <MeasureDiagram ref={measurementTree} diagram={projection} zoom={zoom} commentCounts={commentCounts} onMeasured={onMeasured} />
-        {layoutError && <div className="layout-error" role="alert" data-tooltip={layoutError}>This version cannot be drawn without overlapping arrows, so the previous layout stays.</div>}
-        {layoutNotice && <div className="layout-notice" role="status" data-tooltip={layoutNotice}>
-          <span>Those groups cannot all be open at once without overlapping arrows, so the previous view stays. Open fewer groups together.</span>
-          <button type="button" className="btn" onClick={() => setLayoutNotice(null)}>Dismiss</button>
-        </div>}
+        <MeasureDiagram diagram={projection} zoom={zoom} commentCounts={commentCounts} onMeasured={onMeasured} />
+        {layoutError && <div className="layout-error" role="alert" data-tooltip={layoutError}>This view could not be drawn, so the previous layout stays.</div>}
         {liveComments && syncState?.error && <div className="layout-error" role="alert">{syncState.error}</div>}
         {liveError && <div className="layout-error" role="alert">The map has a problem, so this page stopped updating: {liveError}</div>}
         <ReactFlowProvider>
@@ -361,7 +270,7 @@ function App() {
         onSelect={(id, reveal) => {
           setDrawerView('details');
           if (reveal && id?.startsWith('item:')) showElement(id.slice(5));
-          else if (id === 'group:design:root') setSelected(null);
+          else if (id === `group:${DESIGN_ROOT_GROUP}`) setSelected(null);
           else if (id?.startsWith('edge:')) setSelected(id);
           else setSelected(reconcileSelection(id, diagram, pack.graph));
           setDrawerOpen(true);
@@ -372,41 +281,11 @@ function App() {
           changeExpanded([...expanded, groupId], `group:${groupId}`);
         }}
       />
-      <dialog ref={confirm} className="modal" aria-labelledby="confirm-title">
-        <h2 id="confirm-title">Approve with {annotations.length} open comment{annotations.length === 1 ? '' : 's'}?</h2>
-        <p className="muted">Your comments have not been sent as change requests. Approving sends them as notes only.</p>
-        <div className="row end">
-          <button type="button" className="btn ghost" onClick={() => confirm.current?.close()}>
-            Cancel
-          </button>
-          <button type="button" className="btn" disabled={submitting} onClick={() => void submit('approved')}>
-            Approve anyway
-          </button>
-          <button type="button" className="btn primary" disabled={submitting} onClick={() => void submit('changes-requested')}>
-            Request changes
-          </button>
-        </div>
-      </dialog>
-      {sent && (
-        <div className="done" role="status">
-          <CircleCheck size={32} className="done-icon" />
-          <h2>{status === 'approved' ? 'Approved' : 'Changes requested'}</h2>
-          <p className="muted">
-            {sent.copied ? 'Prompt copied. Paste it into your agent’s chat.' : 'Copy this prompt into your agent’s chat.'}
-          </p>
-          <pre className="prompt">{sent.prompt}</pre>
-          <button type="button" className="btn" onClick={() => void copy(sent.prompt).then(copied => setSent({ ...sent, copied }))}>
-            {sent.copied ? <Check size={14} /> : <Copy size={14} />}
-            {sent.copied ? 'Copied' : 'Copy prompt'}
-          </button>
-          <p className="hint">You can close this tab.</p>
-        </div>
-      )}
       {postedComments.content}
       {draft && (
         <div ref={popover} className="popover" role="dialog" aria-label="Comment on selection">
           <blockquote>{draft.selectedText}</blockquote>
-          <CommentForm
+          <CommentEditor
             focusKey={1}
             onCancel={dismissDraft}
             onSave={comment => {

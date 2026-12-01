@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
@@ -100,9 +100,8 @@ describe('replaceFileAtomically names each attempt its own temp file', () => {
 describe('replaceFileAtomically surfaces the failure, not the tidying up after it', () => {
   it('throws the write\'s own error when the temp path is a directory', () => {
     // The temp path is fixed for this test, so the first attempt names it and
-    // the second meets a directory sitting in it. That makes both halves fail:
-    // the write cannot open a directory, and the cleanup cannot remove one
-    // either. The error the caller sees has to be the write's.
+    // the second meets a directory sitting in it. The exclusive open fails,
+    // and a temp path this attempt did not create is left alone.
     randomness.fixed = Buffer.from([1, 2, 3, 4, 5, 6]);
     try {
       const file = fileHolding('first');
@@ -120,10 +119,9 @@ describe('replaceFileAtomically surfaces the failure, not the tidying up after i
       }
 
       expect(thrown, 'the write onto a directory has to fail').toBeDefined();
-      // `open` is the write. Removing the directory fails as `ERR_FS_EISDIR`,
-      // which is the error a cleanup allowed to throw would put here instead.
       expect(thrown?.syscall).toBe('open');
-      expect(thrown?.code).toBe('EISDIR');
+      expect(thrown?.code).toBe('EEXIST');
+      expect(existsSync(temps[0]), 'a temp path it did not create is not removed').toBe(true);
       // The file the caller asked to replace is untouched by the failure.
       expect(readFileSync(file, 'utf-8')).toBe('second');
     } finally {

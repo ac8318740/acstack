@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { replaceFileAtomically } from './atomic-file.js';
-import { checkoutRoot, findOrphans, hasLegacyProjectData, legacyRoots, legacyParts, locateProject, recordProject, REPO_RECORDS, type ProjectLocation } from './project.js';
+import { checkoutRoot, findOrphans, git, hasLegacyProjectData, legacyRoots, legacyParts, locateProject, recordProject, REPO_RECORDS, type ProjectLocation } from './project.js';
 import { ACSTACK_DIR, ACSTACK_HOME, LEGACY_ACSTACK_DIR, DECISIONS_DIR, DECISION_LOGS_DIR, VERIFICATION_DIR, PROJECT_JSON_FILE, SPECS_DIR, DOMAIN_MAP_FILE } from './constants.js';
 
 const BEGIN = '# >>> acstack project-data >>>';
@@ -157,12 +157,6 @@ export function migrateOldLayout(root: string): { moved: string[] } {
 // Global project data: migrate and relink. Each preflights before writing
 // and never touches the Git index.
 
-function git(cwd: string, args: string[]): string {
-  const result = spawnSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  if (result.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${result.stderr.trim()}`);
-  return result.stdout;
-}
-
 function requireLocation(from: string): ProjectLocation {
   const location = locateProject(from);
   if (!location) throw new Error('Not in a Git repository; ACStack keys project data by repository.');
@@ -194,11 +188,11 @@ function safeStranded(location: ProjectLocation): string[] {
 
 /** Other worktrees still holding `.acstack/` changes outside the repository records, which ACStack no longer reads. */
 export function strandedWorktrees(location: ProjectLocation): string[] {
-  const paths = git(location.main, ['worktree', 'list', '--porcelain']).split('\n')
+  const paths = git(location.main, ['worktree', 'list', '--porcelain'], true).split('\n')
     .filter(line => line.startsWith('worktree ')).map(line => line.slice('worktree '.length));
   const records = REPO_RECORDS.map(name => `:(exclude)${ACSTACK_DIR}/${name}`);
   return paths.filter(path => existsSync(path) && realpathSync(path) !== realpathSync(location.main)
-    && git(path, ['status', '--porcelain', '--ignored', '--untracked-files=all', '--', ACSTACK_DIR, ...records]).trim() !== '');
+    && git(path, ['status', '--porcelain', '--ignored', '--untracked-files=all', '--', ACSTACK_DIR, ...records], true).trim() !== '');
 }
 
 /** Machine-wide files from before ACStack used one root: `XDG_*` still locates the old ones. */

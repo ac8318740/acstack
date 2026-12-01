@@ -18,7 +18,57 @@
 #   looks for ssh.exe processes carrying the 19988 reverse forward and
 #   kills them explicitly.
 
+param(
+    # Stop only this task and reap its process tree, instead of the whole bridge.
+    # sync.ps1 and register-tasks.ps1 call this before restarting or replacing a task.
+    [string]$Name
+)
+
 $ErrorActionPreference = 'Continue'
+
+# Stop-ScheduledTask returns as soon as the stop is queued, and the scheduler
+# force-terminates launcher.exe rather than letting its ProcessExit handler run,
+# so the launcher's WMI descendant kill never fires. The child PowerShell - and
+# the node.exe opener.ps1/relay.ps1 spawned, or the ssh.exe tunnel.ps1 spawned -
+# survives as an orphan still holding its port. The task started next can then
+# never bind, the new script never actually runs, and sync.ps1 prints
+# "restarted" anyway. Observed on Windows 11 26200: across a changed opener.js,
+# a Stop/Start pair left the same node.exe PID serving 19989. Unregistering a
+# running task in register-tasks.ps1 leaves the same orphans: two tunnel trees
+# once competed on 19988, writing interleaved lines into one log.
+#
+# So: request the stop, wait for the instance to really go, then reap what is
+# left. Scoped by the task's own registered argument string so a tunnel task
+# never reaps its sibling on the other port or the other VM. launcher.exe drops
+# the quotes around -File when it builds the child command line, which is why
+# the comparison is de-quoted on both sides.
+if ($Name) {
+    $task = Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue
+    $want = if ($task) { ($task.Actions.Arguments -replace '"', '') } else { $null }
+
+    Stop-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue
+
+    for ($i = 0; $i -lt 20; $i++) {
+        $state = (Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue).State
+        if ($state -ne 'Running') { break }
+        Start-Sleep -Milliseconds 250
+    }
+
+    if (-not $want) { exit 0 }
+
+    $survivors = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+        $_.ProcessId -ne $PID -and $_.CommandLine -and ($_.CommandLine -replace '"', '') -eq $want
+    })
+    foreach ($p in $survivors) {
+        # Children first. Killing the supervisor alone re-orphans the node.exe
+        # or ssh.exe it was holding, which is the whole bug this guards against.
+        Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p.ProcessId)" -ErrorAction SilentlyContinue |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+        Write-Host "acstack bridge: reaped surviving $Name process (PID $($p.ProcessId))"
+    }
+    exit 0
+}
 
 $selfPid = $PID
 try { $selfParent = (Get-CimInstance Win32_Process -Filter "ProcessId=$selfPid").ParentProcessId } catch { $selfParent = 0 }

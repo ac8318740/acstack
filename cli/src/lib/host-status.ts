@@ -225,13 +225,11 @@ export function projectHostContext(projectYaml: unknown, hasProject = true): Pro
   const rawMode = record(browser)?.mode;
   const preferredMode = BROWSER_MODE_PRIORITY.find(mode => mode === rawMode);
 
-  const rawPort = record(browser)?.cdp_port;
   const cdpPort =
-    typeof rawPort === 'number' && Number.isInteger(rawPort) && rawPort > 0 && rawPort <= 65535
-      ? rawPort
-      : preferredMode === 'remote'
+    statedPort(record(browser)?.cdp_port) ??
+      (preferredMode === 'remote'
         ? DEFAULT_REMOTE_CDP_PORT
-        : DEFAULT_CDP_PORT;
+        : DEFAULT_CDP_PORT);
 
   const rawFallback = record(browser)?.fallback;
   const fallback = typeof rawFallback === 'string' ? rawFallback : undefined;
@@ -410,6 +408,11 @@ export interface ProjectSettings {
   browser: ProjectBrowserSettings | null;
 }
 
+/** A TCP port as stated (the `frontend.browser.cdp_port` schema range), or null. */
+function statedPort(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 65535 ? value : null;
+}
+
 /** A non-empty string, or null for every other value including an empty one. */
 function statedString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null;
@@ -437,9 +440,7 @@ export function projectSettings(projectYaml: unknown, hasProject = true): Projec
     if (command !== null) commands[name] = command;
   }
 
-  const rawPort = browser?.cdp_port;
-  const cdpPort =
-    typeof rawPort === 'number' && Number.isInteger(rawPort) && rawPort > 0 ? rawPort : null;
+  const cdpPort = statedPort(browser?.cdp_port);
 
   return {
     profile: statedString(project?.profile),

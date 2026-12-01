@@ -69,10 +69,8 @@ PI_DELEGATION="When an ACStack skill or the ACStack orchestrator says to launch 
 
 
 . "$SCRIPT_DIR/lib/core.sh"
-. "$SCRIPT_DIR/lib/helper-install.sh"
 . "$SCRIPT_DIR/lib/apply-herdr.sh"
 . "$SCRIPT_DIR/lib/apply-tuicr.sh"
-. "$SCRIPT_DIR/lib/apply-herdr-numbers.sh"
 . "$SCRIPT_DIR/lib/apply-yazi.sh"
 . "$SCRIPT_DIR/lib/apply-tools.sh"
 . "$SCRIPT_DIR/lib/apply-ghdash.sh"

@@ -5,10 +5,10 @@ import { MockFrame, type FrameControl } from './mock-frame.js';
 import { useDesignReview } from './design-approval.js';
 import { cacheMock, cachedMock, mockCapture, isCurrent, mockView, fixtureTable, setMockView, valuesOf, withVariant, type ElementMock, type MockView } from './mocks.js';
 import type { MockSummary } from '../lib/alignment-packs.js';
-import { REVIEW_TOKEN_HEADER } from '../lib/alignment-review-protocol.js';
+import { MOCKS_PATH, REVIEW_TOKEN_HEADER } from '../lib/alignment-review-protocol.js';
 import type { Selection } from './od-bridge/protocol.js';
 import { defaultFor, tweakPayload, type Tweak } from './od-bridge/tweaks.js';
-import { type Annotation, annotationId, pack, token } from './pack.js';
+import { type Annotation, annotationId, labelOf, pack, token } from './pack.js';
 import { SidebarMarkdown } from './sidebar-markdown.js';
 
 const KIND_LABELS: Record<ElementMock['kind'], string> = { html: 'Mock', 'od-build': 'Mock', markdown: 'Document', fixture: 'Sample data' };
@@ -18,7 +18,7 @@ export const mocksFor = (nodeId: string): MockSummary[] => pack.graph.nodes.find
 // Content loads on open, behind the review token, so large builds never sit in the page.
 async function fetchMock(nodeId: string, summary: MockSummary): Promise<ElementMock> {
   if (!token) throw new Error('Mocks open only in the live review that `acstack design-doc` serves.');
-  const response = await fetch(`/api/mocks?element=${encodeURIComponent(nodeId)}&path=${encodeURIComponent(summary.path)}`, { headers: { [REVIEW_TOKEN_HEADER]: token } });
+  const response = await fetch(`${MOCKS_PATH}?element=${encodeURIComponent(nodeId)}&path=${encodeURIComponent(summary.path)}`, { headers: { [REVIEW_TOKEN_HEADER]: token } });
   const body = await response.json() as { error?: string };
   if (!response.ok) throw new Error(body.error ?? 'Cannot load this mock');
   const mock = { ...body, path: summary.path, title: summary.title, ...(summary.illustrative && { illustrative: true }) } as ElementMock;
@@ -76,7 +76,7 @@ export function MocksTab({ nodeIds, empty, link, annotations, setAnnotations }: 
     <section className="section">
       {listed.map(nodeId => (
         <div key={nodeId} className="mock-group">
-          <h3 className="mock-group-title">{pack.graph.nodes.find(node => node.id === nodeId)?.label ?? nodeId}</h3>
+          <h3 className="mock-group-title">{labelOf(nodeId)}</h3>
           <ul className="mock-list">
             {mocksFor(nodeId).map(mock => {
               const count = commentsOn(annotations, nodeId, mock.path).length;
@@ -260,7 +260,7 @@ export function MocksModal({ nodeId, mocks, path, reveal, onPath, onClose, annot
     setPicked(previous => previous.filter(item => item.id !== id).map((item, index) => ({ ...item, id: index + 1 })));
   };
   const close = () => dialog.current?.close();
-  const element = pack.graph.nodes.find(node => node.id === nodeId)?.label ?? nodeId;
+  const element = labelOf(nodeId);
   const variants = content?.kind === 'od-build' ? content.variants : [];
   const stage = html !== undefined ? (
     <MockFrame key={`${mock.path}#${variant?.id ?? ''}`} path={mock.path} html={html} title={variant ? `${mock.title}, ${variant.label ?? variant.id}` : mock.title}

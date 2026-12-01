@@ -3,8 +3,8 @@ import type { DesignAnswer } from '../lib/design-review.js';
 import type { ApprovalBlocker, ElementChange } from '../lib/design-map.js';
 import { ChevronRight } from 'lucide-react';
 import type { ReviewAnnotation } from '../lib/alignment-packs.js';
-import { REVIEW_TOKEN_HEADER } from '../lib/alignment-review-protocol.js';
-import { liveComments, pack, token, usePackRevision, useReviewAnnotations } from './pack.js';
+import { DESIGN_REVIEW_PATH, REVIEW_TOKEN_HEADER } from '../lib/alignment-review-protocol.js';
+import { labelOf, liveComments, pack, token, usePackRevision, useReviewAnnotations } from './pack.js';
 
 type Status = {
   sourceRevision: string; reviewRevision: number; commentsDigest: string; mapInputsDigest: string;
@@ -19,7 +19,7 @@ export type EarlierReview = { reviewPath: string; packVersion: string; label: st
 export type LockCapture = Record<string, unknown>;
 const BLOCKER_KINDS: Record<ApprovalBlocker['kind'], string> = { question: 'Human decision pending', work: 'Agent work pending', changed: 'Changed since approval', variant: 'Mock needs a choice' };
 async function request(body?: unknown): Promise<Status> {
-  const response = await fetch('/api/design-review', {
+  const response = await fetch(DESIGN_REVIEW_PATH, {
     method: body ? 'POST' : 'GET',
     headers: { [REVIEW_TOKEN_HEADER]: token ?? '', 'content-type': 'application/json' },
     ...(body ? { body: JSON.stringify(body) } : {}),
@@ -62,7 +62,7 @@ export function useLockCapture(id: string, capture: () => LockCapture | undefine
 // Both controls share the same status, confirmation, and exact-input approval request.
 export function DesignApprovalProvider({ children }: { children: ReactNode }) {
   const { flush, syncState } = useReviewAnnotations();
-  const enabled = liveComments && pack.documentKind === 'design';
+  const enabled = liveComments;
   const [status, setStatus] = useState<Status>();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
@@ -155,7 +155,7 @@ export function DesignApprovalProvider({ children }: { children: ReactNode }) {
           <button type="button" className="blocker-link" onClick={() => { blockerDialog.current?.close(); navigate.current?.(blocker); }}>
             <span className="blocker-text">
               <span className="blocker-label">{blocker.label}</span>
-              <span className="blocker-meta">{BLOCKER_KINDS[blocker.kind]}{blocker.targetId === blocker.nodeId ? '' : ` · ${pack.graph.nodes.find(node => node.id === blocker.targetId)?.label ?? blocker.targetId}`}</span>
+              <span className="blocker-meta">{BLOCKER_KINDS[blocker.kind]}{blocker.targetId === blocker.nodeId ? '' : ` · ${labelOf(blocker.targetId)}`}</span>
               {blocker.kind === 'changed' && blocker.changes?.length ? <span className="blocker-meta">{`${blocker.changes[0].label}${blocker.changes.length > 1 ? `, and ${blocker.changes.length - 1} more` : ''}`}</span> : null}
             </span>
             <ChevronRight size={16} aria-hidden="true" />

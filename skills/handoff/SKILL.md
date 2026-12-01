@@ -19,36 +19,8 @@ compaction, use `compact-and-continue`.
 
 ## Only the lead session runs this
 
-An agent that another agent launched stops here. One Bash call tells you
-whether you are one. Replace `<nonce>` with eight random hex characters, picked
-fresh, and never with a value already used in this session:
-
-<!-- lead-check: tests/test-skill-gates.sh extracts and runs the block below -->
-
-```bash
-n=acstack-whoami-<nonce>
-s="${CLAUDE_CODE_SESSION_ID:-none}"
-p="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
-case "${PI_SESSION_FILE:-}" in
-  */run-[0-9]*/session.jsonl|*/forks/*.jsonl) echo "child: $PI_SESSION_FILE"; exit 0;;
-  ?*) [ -z "${CLAUDE_CODE_SESSION_ID:-}" ] && { echo "lead"; exit 0; };;
-esac
-for _ in $(seq 1 20); do
-  m=$(grep -lF "$n" "$p"/*/"$s"/subagents/agent-*.jsonl 2>/dev/null </dev/null | head -1)
-  [ -n "$m" ] && { echo "child: $m"; exit 0; }
-  grep -qF "$n" "$p"/*/"$s".jsonl 2>/dev/null </dev/null && { echo "lead"; exit 0; }
-  sleep 0.5
-done
-echo "lead"
-```
-
-`lead` means carry on. `child: <path>` means stop, and tell whoever launched
-you that this skill runs only in the lead session. Report your state upward
-instead – in your final message, or through your host's agent-messaging tool
-(`SendMessage` on Claude Code). The lead then hands off or compacts.
-
-Read [`lead-check.md`](lead-check.md) before you change that command, or when
-its answer looks wrong. It says why a child must stop, and what it checks.
+Run the lead check in [`lead-check.md`](lead-check.md) before anything else.
+A child session stops there.
 
 ## First: is this yours to invoke?
 
@@ -133,10 +105,15 @@ arguments, so the instruction and file pointer share that line.
 tab, or `--bg` session. It may read the handoff file before the ack command.
 Every other tool call leaves the acknowledgement still owed.
 
-> Before any other tool call, run ~/.claude/acstack/bin/acstack handoff ack accept --file <handoff-file> "<one-line reason>", or ack decline --file <handoff-file> "<one-line reason>". You may read <handoff-file> first. Then continue that work.
+> Before any other tool call, acknowledge this handoff by running ~/.claude/acstack/bin/acstack handoff ack accept --file <handoff-file> "<one-line reason>", or ack decline --file <handoff-file> "<one-line reason>". You may read <handoff-file> first to judge whether the work suits you, and nothing else until the command has run – the sender watches for the file it writes and cannot report this work as yours until it exists. Then continue that work.
 
-**Agent already running** – one reached by cross-session message. Its variant
-of the opener is in [`running-agent.md`](running-agent.md).
+**Agent already running** – one reached by cross-session message. A reply
+beginning ACCEPT or DECLINE is its recognised fallback:
+
+> Before any other tool call, acknowledge this handoff by running ~/.claude/acstack/bin/acstack handoff ack accept --file <handoff-file> "<one-line reason>", or ack decline --file <handoff-file> "<one-line reason>". You may read <handoff-file> first to judge whether the work suits you, and nothing else until the command has run – the sender watches for the file it writes and cannot report this work as yours until it exists. A reply through the agent-messaging tool beginning ACCEPT or DECLINE is a recognised fallback, but the command is what this handoff expects. Then continue that work.
+
+These two lines are the only copies. The launch files write `<opener>` where
+the matching one goes; escape its inner double quotes inside a shell string.
 
 The agent may investigate before it decides. Acknowledgement comes first, work
 second. Never start the work and acknowledge later – by then the sender has
@@ -168,20 +145,8 @@ exits, read [`outcomes.md`](outcomes.md) for what its result means.
 
 ## Silence the context-pressure nudge
 
-Once you finish the handoff, write the quiet marker. The context-pressure Stop
-hook reads it and stays silent for the rest of this session. The work has
-already moved on, so there is nothing left to nudge about:
-
-```bash
-d="${ACSTACK_CONTEXT_PRESSURE_DIR:-${TMPDIR:-/tmp}/acstack-context-pressure}"
-sid="${CLAUDE_CODE_SESSION_ID:-${PI_SESSION_ID:-}}"; [ -n "$sid" ] && mkdir -p "$d" && : > "$d/$sid.quiet" || true
-```
-
-`CLAUDE_CODE_SESSION_ID` (`PI_SESSION_ID` on pi) is this session's own id. The
-lead check at the top ruled out child sessions, so the marker lands where the hook looks.
-
-If the variable holds nothing, skip this step and say so in the report. The hook
-then keeps nudging, which is noisy but harmless.
+Once you finish the handoff, write the quiet marker per
+[`lead-check.md`](lead-check.md).
 
 ## Report
 
