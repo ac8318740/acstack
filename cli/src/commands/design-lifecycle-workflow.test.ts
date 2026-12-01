@@ -198,6 +198,23 @@ describe('map-sourced design lifecycle through the shipped CLI and HTTP', () => 
     expect(status(root).answers).toEqual({ '104': 'Keep it' });
   }, 20_000);
 
+  it('makes a command that overlaps a write by the server wait for it', async () => {
+    const root = fixture('github', [...base(), { id: '104', kind: 'decision', status: 'open', answers: '102', body: question('{}') }]);
+    const server = await start(root);
+    writeFileSync(join(root, 'hold-close'), '');
+    const answering = server.answer(await server.get(), { questionId: '104', answer: 'Keep it' });
+    await vi.waitFor(() => expect(ghCalls(root).some(args => args[1] === 'close')).toBe(true), 5_000);
+    // The server now holds the writer lock and makes no further gh call, so the next call comes from the command below.
+    // Another process ends the hold shortly after that call, because the command blocks this one.
+    const releaser = spawn(process.execPath, ['-e', `const fs = require('node:fs');
+setInterval(() => {
+  if (fs.readFileSync('gh-calls.jsonl', 'utf8').trim().split('\\n').length > ${ghCalls(root).length}) setTimeout(() => { fs.rmSync('hold-close'); process.exit(); }, 200);
+}, 10);`], { cwd: root });
+    try { status(root); }
+    finally { releaser.kill(); rmSync(join(root, 'hold-close'), { force: true }); }
+    expect((await answering).ok).toBe(true);
+  }, 20_000);
+
   it.each<Tracker>(['files', 'github'])('%s: answering resolves the question through the tracker, then approval locks every element', async tracker => {
     const root = fixture(tracker, [...base(), { id: '104', kind: 'decision', status: 'open', answers: '102', body: question('choices: [Yes, No]\nmultiple: true') }]);
     const server = await start(root);
