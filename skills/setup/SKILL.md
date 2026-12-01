@@ -184,58 +184,7 @@ Read [`design-review.md`](design-review.md) when Step 7 reported a `frontend-ver
 
 ## Step 14: Report
 
-Every run ends here. Run the health check one last time, then report what stands:
-
-```
-## ACStack setup
-
-Profile:      [profile]
-Grilling:     [question tool/inline prose]
-Verification: adaptive (shared Implementation discipline)
-Frontend:     [configured/not configured]
-Browser:      [project's preferred mode / not configured]
-Design:       [on / off / not asked]
-Host:         [orchestrators + browser modes declared / not declared]
-Workspace:    [yes / yes, n updates available / not installed / declined / not asked]
-Records:      [ADRs on/off], [glossary on/off] (in the repository)
-Project data: [absolute path from acstack project-data path]
-Config:       <project folder>/project.yaml
-Output style: acstack:ac-writing-style (global) | (project) | not set
-
-Health check: [n] pass, [n] fail, [n] info
-
-Next: describe what you want to build.
-```
-
-Fill `Host:` from the machine declarations in global config.
-
-Fill `Workspace:` from `host.terminal_workspace`: `yes` on `true`, `declined` on
-`false`, and `not asked` when it is unset.
-
-The key records the answer, never the install. Setup writes it before anyone
-runs the installer, so `yes` never claims this machine has the workspace. When
-Step 12 asked in this run and the user said Yes, write `yes – run
-/acstack:terminal-workspace` so the owed command stays on screen.
-
-Two rows come from what `outdated` found in Step 12. Write `yes, n updates
-available` when it reported stale or new components, with `n` as the number of
-findings. Write `not installed` when it reported a `missing` row and the user
-declined to install it.
-
-Fill `Design:` from `workflow.design_review` and the `impeccable` row together:
-
-- `on` when the key is `true` and the row is there
-- `on – install open-designer and impeccable` when the key is `true` and no row
-  is there
-
-- `off` when the key is `false`
-- `not asked` when the key states nothing, or the project has no frontend
-
-That key records the answer too, never the install. The `impeccable` row is the
-only thing here that reports what the machine has, so `on` alone never claims a
-plugin the user has yet to install.
-
-List every row still failing under the summary. Name the row and what it needs.
+Read [`report.md`](report.md) on every run, as the last step.
 
 ## What this skill leaves to others
 
@@ -250,10 +199,6 @@ List every row still failing under the summary. Name the row and what it needs.
   values, its default, and what changes when you change it.
 
 - `acstack config set <key> <value>` owns the single-key change, in both files.
-
-- Deprecated TDD booleans and `workflow.alignment_packs` control nothing, even
-  when set `true`. `config list` marks them `(unknown key)`; do not rewrite a
-  config merely because it holds them.
   It reads the key to decide which one.
 
     A `host.*` key goes to the global config at `~/.acstack/config.json`.
