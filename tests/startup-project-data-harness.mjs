@@ -60,7 +60,7 @@ for (const host of ['shell', 'pi']) {
   }
   async function compact(cwd = project) {
     if (host === 'shell') {
-      return execFileSync('bash', [path.join(plugin, 'hooks/session-start-handoff.sh')], {
+      return execFileSync('node', [path.join(plugin, 'hooks/session-start-handoff.mjs')], {
         cwd, input: '{"source":"compact"}', env: { ...process.env, CLAUDE_PLUGIN_ROOT: plugin }, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'],
       });
     }

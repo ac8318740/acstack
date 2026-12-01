@@ -1,5 +1,7 @@
 # The diagram renderer takes nodes in and never calls gh
 
+Superseded by commit 016473d, which removed `acstack node diagram`.
+
 `acstack node diagram` reads nodes and writes mermaid. It reads them from disk for a named map, or as JSON on stdin. It makes no network call and needs no authentication.
 
 On the GitHub backend the agent runs the pipe itself:

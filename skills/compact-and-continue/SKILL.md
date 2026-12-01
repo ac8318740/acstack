@@ -25,41 +25,12 @@ a fresh agent.
 
 ## Only the lead session runs this
 
-An agent that another agent launched stops here. One Bash call tells you
-whether you are one. Replace `<nonce>` with eight random hex characters, picked
-fresh, and never with a value already used in this session:
-
-<!-- lead-check: tests/test-skill-gates.sh extracts and runs the block below -->
-
-```bash
-n=acstack-whoami-<nonce>
-s="${CLAUDE_CODE_SESSION_ID:-none}"
-p="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
-case "${PI_SESSION_FILE:-}" in
-  */run-[0-9]*/session.jsonl|*/forks/*.jsonl) echo "child: $PI_SESSION_FILE"; exit 0;;
-  ?*) [ -z "${CLAUDE_CODE_SESSION_ID:-}" ] && { echo "lead"; exit 0; };;
-esac
-for _ in $(seq 1 20); do
-  m=$(grep -lF "$n" "$p"/*/"$s"/subagents/agent-*.jsonl 2>/dev/null </dev/null | head -1)
-  [ -n "$m" ] && { echo "child: $m"; exit 0; }
-  grep -qF "$n" "$p"/*/"$s".jsonl 2>/dev/null </dev/null && { echo "lead"; exit 0; }
-  sleep 0.5
-done
-echo "lead"
-```
-
-`lead` means carry on. `child: <path>` means stop, and tell whoever launched
-you that this skill runs only in the lead session. Report your state upward
-instead – in your final message, or through your host's agent-messaging tool
-(`SendMessage` on Claude Code). The lead then hands off
-or compacts.
+Run the lead check in [`../handoff/lead-check.md`](../handoff/lead-check.md)
+before anything else. A child session stops there.
 
 A child session would write the lead's quiet marker and the shared
 `<project folder>/HANDOFF.md` anchor, where the project folder is the path
 `~/.claude/acstack/bin/acstack project-data path` prints. Both belong to the lead alone.
-
-Read [`../handoff/lead-check.md`](../handoff/lead-check.md) before you change that command, or when
-its answer looks wrong. It says what the command checks and why.
 
 ## What the anchor carries
 
@@ -99,7 +70,7 @@ on a map with no resolved nodes.
 
 ## Agent-team plan
 - Scope A – cli-nodes-opus – own worktree – files: `cli/src/lib/frontier.ts`, `cli/src/lib/frontier.test.ts`
-- Scope B – hooks-sonnet – own worktree – files: `hooks/session-start-handoff.sh`
+- Scope B – hooks-sonnet – own worktree – files: `hooks/session-start-handoff.mjs`
 - Shared interface: the `node frontier --json` output shape; Scope A tells Scope B before changing it
 - Integration: the lead merges both worktrees and checks CLI and hook wiring before acceptance
 
@@ -114,18 +85,8 @@ on a map with no resolved nodes.
 
 ## Silence the context-pressure nudge
 
-With the anchor written, write the quiet marker. The context-pressure Stop hook
-reads the marker and stays silent for the rest of this session. You have
-already arranged the compaction, so the hook has nothing left to nudge about:
-
-```bash
-d="${ACSTACK_CONTEXT_PRESSURE_DIR:-${TMPDIR:-/tmp}/acstack-context-pressure}"
-sid="${CLAUDE_CODE_SESSION_ID:-${PI_SESSION_ID:-}}"; [ -n "$sid" ] && mkdir -p "$d" && : > "$d/$sid.quiet" || true
-```
-
-`CLAUDE_CODE_SESSION_ID` (`PI_SESSION_ID` on pi) is this session's own id. If
-the variable is unset, skip this step and tell the user the hook keeps nudging,
-which is noisy but harmless. `../handoff/lead-check.md` says when the marker clears.
+With the anchor written, write the quiet marker per
+[`../handoff/lead-check.md`](../handoff/lead-check.md).
 
 ## Hand over the compact line
 

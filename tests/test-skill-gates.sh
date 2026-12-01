@@ -4,7 +4,7 @@
 #
 # Handoff and compact-and-continue refuse to run outside the lead session,
 # because both write state the lead alone owns: the context-pressure quiet
-# marker, keyed on CLAUDE_CODE_SESSION_ID, and the shared .acstack/HANDOFF.md
+# marker, keyed on CLAUDE_CODE_SESSION_ID, and the shared <project folder>/HANDOFF.md
 # anchor.
 #
 # The first version of that check read an environment variable, and the variable
@@ -25,8 +25,8 @@
 # the property most at risk from a well-meaning simplification, and Case 3
 # below is what catches its removal.
 #
-# The checks extract the command from each SKILL.md - the block after the
-# <!-- lead-check --> marker - and RUN it against fixture transcript layouts, so
+# Both skills point at one copy of the command, in skills/handoff/lead-check.md.
+# The checks extract it - the block after the <!-- lead-check --> marker - and RUN it against fixture transcript layouts, so
 # they drive the real control flow rather than reading the prose and hoping.
 #
 # Run it:  bash tests/test-skill-gates.sh
@@ -38,8 +38,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${SCRIPT_DIR}/.."
 HANDOFF="${ROOT}/skills/handoff/SKILL.md"
 COMPACT="${ROOT}/skills/compact-and-continue/SKILL.md"
+LEADCHECK="${ROOT}/skills/handoff/lead-check.md"
 
-for f in "$HANDOFF" "$COMPACT"; do
+for f in "$HANDOFF" "$COMPACT" "$LEADCHECK"; do
   [ -f "$f" ] || { echo "FATAL: missing $f" >&2; exit 1; }
 done
 
@@ -133,12 +134,7 @@ run_check() {
   RC="$?"
 }
 
-# Cases 3 onward run EVERY extracted block even though Case 2 asserts they are
-# byte-identical. The assertion is what makes that redundant, and the assertion
-# is the thing most likely to be deleted by someone who decides the two skills
-# should diverge. Running every block means the behavioural cases keep their meaning
-# on that day.
-every_check() { echo "handoff:$H_CHECK compact:$C_CHECK"; }
+every_check() { echo "lead-check:$H_CHECK"; }
 
 # ---------------------------------------------------------------------------
 # Case 1: no skill BRANCHES on CLAUDE_CODE_CHILD_SESSION
@@ -181,12 +177,10 @@ fi
 # ---------------------------------------------------------------------------
 echo "Case 2: every gated skill carries a runnable lead check"
 H_CHECK="$WORK/handoff-check.sh"
-C_CHECK="$WORK/compact-check.sh"
-extract_check "$HANDOFF" > "$H_CHECK"
-extract_check "$COMPACT" > "$C_CHECK"
-check "handoff carries a <!-- lead-check --> block"           '[ -s "$H_CHECK" ]'
-check "compact-and-continue carries one too"                  '[ -s "$C_CHECK" ]'
-check "handoff and compact carry the same check"              'diff -q "$H_CHECK" "$C_CHECK" >/dev/null'
+extract_check "$LEADCHECK" > "$H_CHECK"
+check "lead-check.md carries a <!-- lead-check --> block"     '[ -s "$H_CHECK" ]'
+check "handoff runs the check from lead-check.md"             'grep -qF "](lead-check.md)" "$HANDOFF"'
+check "compact-and-continue runs the same copy"               'grep -qF "](../handoff/lead-check.md)" "$COMPACT"'
 # Without this, a renamed placeholder makes sed a no-op, Case 3 still passes
 # for the wrong reason and Case 4 fails pointing at the wrong thing.
 check "the <nonce> placeholder was substituted"               'grep -q "$MARK" "$H_CHECK"'
@@ -195,7 +189,7 @@ check "the block names the session-id variable"               'grep -q CLAUDE_CO
 # Nothing below can mean anything if the blocks did not extract. This fatal
 # path prints a Result line, unlike the missing-file one at the top of the
 # file, so run-all.sh reports a failed check rather than a broken suite.
-if [ ! -s "$H_CHECK" ] || [ ! -s "$C_CHECK" ]; then
+if [ ! -s "$H_CHECK" ]; then
   printf '\nResult: %d passed, %d failed\n' "$pass" "$((fail + 1))"
   echo "FATAL: no lead-check block to run; skipping the behavioural cases" >&2
   exit 1
@@ -237,9 +231,9 @@ extract_check_raw() {
     inblock             { print }
   ' "$1"
 }
-check "the handoff nonce placeholder is angle-bracketed"  '[ "$(raw_block "$HANDOFF")" = "n=acstack-whoami-<nonce>" ]'
-check "the compact nonce placeholder matches"             '[ "$(raw_block "$COMPACT")" = "n=acstack-whoami-<nonce>" ]'
-check "an unsubstituted block is a bash syntax error"     '! bash -n <(extract_check_raw "$HANDOFF") 2>/dev/null'
+check "the nonce placeholder is angle-bracketed"          '[ "$(raw_block "$LEADCHECK")" = "n=acstack-whoami-<nonce>" ]'
+check "no gated skill keeps a second copy of the check"   '! grep -q "acstack-whoami" "$HANDOFF" "$COMPACT"'
+check "an unsubstituted block is a bash syntax error"     '! bash -n <(extract_check_raw "$LEADCHECK") 2>/dev/null'
 
 # ---------------------------------------------------------------------------
 # Case 4: a lead is recognised as a lead
@@ -348,10 +342,11 @@ check "an unset session id reports lead, not a stray match"  '[ "$OUT" = "lead" 
 # instead of the broken gate would pass every case above and still leave the
 # context-pressure hook nudging forever.
 echo "Case 10: both skills still write the context-pressure quiet marker"
+check "lead-check.md keys the marker on the session id"  'grep -qF "sid=\"\${CLAUDE_CODE_SESSION_ID:-\${PI_SESSION_ID:-}}\"" "$LEADCHECK" && grep -qF "\$sid.quiet" "$LEADCHECK"'
+check "lead-check.md reads ACSTACK_CONTEXT_PRESSURE_DIR" 'grep -q ACSTACK_CONTEXT_PRESSURE_DIR "$LEADCHECK"'
 for pair in "handoff:$HANDOFF" "compact:$COMPACT"; do
   label="${pair%%:*}"; f="${pair#*:}"
-  check "$label keys the marker on the session id"     'grep -qF "sid=\"\${CLAUDE_CODE_SESSION_ID:-\${PI_SESSION_ID:-}}\"" "$f" && grep -qF "\$sid.quiet" "$f"'
-  check "$label reads ACSTACK_CONTEXT_PRESSURE_DIR"    'grep -q ACSTACK_CONTEXT_PRESSURE_DIR "$f"'
+  check "$label writes the marker per lead-check.md"   'grep -q "quiet marker per" "$f"'
 done
 
 # ---------------------------------------------------------------------------

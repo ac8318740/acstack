@@ -1,7 +1,8 @@
 import type { AlignmentPack, MapQuestion } from '../lib/alignment-packs.js';
 import type { Diagram } from './alignment-graph.js';
+import { DESIGN_ROOT_GROUP } from '../lib/alignment-review-protocol.js';
 
-export const questionScopeForSelection = (selected: string | null): string => selected && selected !== 'group:design:root' ? `selection:${selected}` : 'all';
+export const questionScopeForSelection = (selected: string | null): string => selected && selected !== `group:${DESIGN_ROOT_GROUP}` ? `selection:${selected}` : 'all';
 
 export function questionsForScope(questions: MapQuestion[], scope: string, diagram: Diagram, graph: AlignmentPack['graph']): MapQuestion[] {
   if (scope === 'all') return questions;

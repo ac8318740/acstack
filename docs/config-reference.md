@@ -27,7 +27,7 @@ flowchart TD
     FILE --> RUN["commands.*, venv"]
     FILE --> FE["frontend.*<br/>dev server, browser"]
     WF --> SKILLS["commit, grilling, map,<br/>archive, handoff"]
-    WF --> HOOK["hooks/context-pressure.sh"]
+    WF --> HOOK["hooks/context-pressure.mjs"]
     RUN --> AGENTS["Completion owner<br/>and delegated agents"]
     FE --> FV["frontend-verifier"]
     HOST["~/.acstack/config.json<br/>host.* keys - see dev-setups.md"] --> FV
@@ -188,136 +188,20 @@ These commands report configuration without changing settings.
 | `acstack config list` | every key the file states |
 | `acstack design-gate` | whether a design review runs here, as `on` and exit 0 or one `off: <reason>` line per reason and exit 1 ([workflow: the switches](#workflow-the-switches)) |
 
-### Which file a write lands in
+### What `set`, `get`, and `unset` guarantee
 
-*The key decides, and the key alone.*
+- The key decides which file a write lands in
+    - `host.*` keys and [personal preferences](#personal-preferences-live-in-the-user-level-config) go to `~/.acstack/config.json`
+    - Every other key goes to `<project folder>/project.yaml`
+- Validation runs before either file opens, so a refusal writes nothing
+    - A value outside a table's set or a numeric key's range, an unknown key, and a project key outside an ACStack project all get a refusal
+- A write keeps comments, blank lines, key order, quoting, and line endings
+    - A write the command cannot verify is refused with exit 1, and the file stays as it was
+- `acstack config get` exits 2 when neither file states a value, whichever file holds the key
+- `acstack config unset` removes only the key and prunes nothing; an emptied block reads as the default
+- `acstack config list` prints every stated key in file order and marks keys no schema knows `(unknown key)`
 
-- A `host.*` key describes the machine
-    - It goes to the global config at `~/.acstack/config.json`
-- A [personal preference](#personal-preferences-live-in-the-user-level-config) key goes to the same global config
-- Every other key in this document describes the project
-    - It goes to `<project folder>/project.yaml`
-- [What is not a project.yaml key](#what-is-not-a-projectyaml-key) covers the `host.*` keys
-- `acstack config get <key>` and `acstack config unset <key>` read the same key table and route the same way
-
-### What a command refuses
-
-*Validation happens before either file opens, so a refusal writes nothing.*
-
-- `acstack config set` refuses a value outside the set a table gives
-- It refuses a key neither schema knows, and names the keys it does know
-- It refuses a project key outside an ACStack project
-    - No file is there to hold it
-- It holds a numeric key to the range its reader honours, not merely to being a number
-    - A count of turns or of tokens takes a whole number of 0 or more
-    - A CDP port takes a whole number from 1 to 65535
-    - A refusal names the range
-    - A value the reader would reject otherwise fails somewhere else entirely, long after the command that accepted it exited 0
-- `get` and `unset` both refuse a key neither schema knows
-- Both refuse a project key outside an ACStack project
-
-### What `get` prints, and what it exits
-
-*One exit code means "no value here", whichever file holds the key.*
-
-- A string prints as written, and anything else prints as JSON
-- The command exits 2 when the file states no value
-- An unset `host.*` axis already gives that code
-    - A caller branches on "no value here" without knowing which file holds the key
-- The message names the documented default where a table below gives a literal one
-- The message names no default where a table describes the default instead
-    - There is none to name
-
-### What `unset` leaves behind
-
-*`acstack config unset` takes the key out. It prunes nothing else.*
-
-- Removing a key the file does not state is not an error
-    - The command writes nothing at all
-        - The file stays byte for byte as it was
-- A block the removal emptied keeps its key with nothing after the colon
-    - Every reader treats that as the default
-- The command prunes nothing
-    - Pruning would take any comment on that block with it
-
-### How a write preserves the rest of the file
-
-*Two write paths exist. The result of the first decides which one runs.*
-
-A write keeps the file as you wrote it. Comments, blank lines, key order, and quoting all survive.
-
-- The command first tries to change the key in place, rewriting the bytes of the old value and leaving every other byte alone
-- It then checks its own work
-    - It parses the file it just built and compares the data, in full, against the data the second path would have written
-    - It keeps the in-place change only when the two agree
-- The write goes through the YAML document instead, when the two disagree or when the file it built does not parse
-    - That path carries every comment across
-    - It re-emits the whole file
-    - A run of spaces before an inline comment shortens to one
-- A collection stated in flow style stays in flow style
-- Line endings survive either path
-    - The command writes a file that arrived with CRLF back in CRLF
-    - Setting one key never rewrites the ending of every line
-- `acstack config unset` writes the same two ways and checks itself the same way
-    - It splices the whole line out, indentation and trailing comment included, then compares the data before it keeps that
-
-So the result decides which path a write takes, and never the shape of the key.
-
-- A hand-edited file with ordinary one-line values gets the byte-for-byte path
-    - That is the common case
-    - It is the path such a file needs
-- Anything the check cannot vouch for gets re-emitted
-    - The command checks that emission too, because the YAML document interface can itself write a line no parser reads back
-    - It costs only formatting when the check passes
-- A write neither path can vouch for gets refused
-    - The command exits 1 and names the key
-    - The file stays byte for byte as it was
-- Losing the alignment of a comment beats losing the key that follows a block scalar
-
-### Four file shapes that get a decision rather than a crash
-
-*A file ACStack itself produced always reads back.*
-
-- A project folder that exists without `project.yaml` gets the file created
-- A block stating nothing takes a key underneath it, whether the file spells that block as a bare colon, as `null` or as `~`
-    - That is the state `acstack config unset` leaves behind
-        - The tool accepts its own output
-- A document stating nothing at all takes a key too
-    - A file holding only `---` works the way an empty file already does
-- The command refuses a key holding a value where the path wants a block
-- It names that key
-    - Writing there would mean discarding the value already in the file
-    - That value is yours rather than the command's
-        - The file stays byte for byte as it was
-
-Three refusals protect a file neither command can handle.
-
-- Both `set` and `unset` refuse a file whose bytes are not valid UTF-8
-    - Neither one can re-encode a byte it could not decode
-    - A write would stand the replacement character in its place and report success
-- Both refuse a file the process may not write
-- Both refuse a document that is a scalar or a list, because no key hangs under either
-- Both name the file and the reason
-
-### What `acstack config list` reports
-
-*The listing answers what the file states, and `get` answers what the schema knows.*
-
-- The listing prints every key the file states, in the file's own order
-- A stated key no schema knows carries `(unknown key)`
-    - `acstack config get` refuses that key
-    - `acstack config set` will not write it
-- A block header holding nothing carries no mark where the schema knows keys under it
-    - `acstack config unset` leaves that line standing when it removes a block's last key
-    - The tool wrote `workflow:` itself, so the listing does not warn about it
-- A key holding a dot is a key of its own
-    - YAML reads `"workflow.read_guard": true` as one key whose name contains a dot
-    - The same file may state the nested spelling as well
-    - The listing prints both rows, and marks the literal one
-    - Every command walks the blocks, so all of them answer out of the nested spelling
-- The `--json` output gives the project side as a list of rows, in the file's own order
-    - Each row reads `{"key": "<dotted path>", "value": ..., "known": true|false}`
-    - The rows are a list, so two rows can share one dotted path
+`cli/src/commands/config.test.ts` pins routing, refusals, and exit codes; `cli/src/lib/project-config.test.ts` pins how writes preserve the file.
 
 ## profile
 
@@ -475,11 +359,11 @@ A **map** is a graph of question nodes and work nodes. A **tracker** is the back
     - `config set` warns when the project you are in overrides the value it just wrote
 - `acstack config get` prints the resolved value: `project.yaml`, then the user-level config, then exit 2 naming the default
 - `acstack config unset` removes the user-level value; it leaves `project.yaml` alone
-- `hooks/context-pressure.sh` and the pi extension merge the two the same way, key by key
+- `hooks/context-pressure.mjs` and the pi extension merge the two the same way, key by key
 
 ## workflow.handoff: the context-pressure ladder
 
-*Five keys place the rungs at which `hooks/context-pressure.sh` asks the session to choose continuity or freshness.*
+*Five keys place the rungs at which `hooks/context-pressure.mjs` asks the session to choose continuity or freshness.*
 
 How the hook decides to speak:
 
@@ -593,17 +477,9 @@ Three rules decide the window, in order.
     - The recorded rung then describes context that no longer exists
     - The quiet marker records a handover the fresh context knows nothing about
 
-Two limits are worth knowing.
-
-- The hook reads these five keys with its own small YAML parser
-    - pyyaml may not exist on the machine
-    - That parser hands each value to Python's `int()` and accepts whatever `int()` accepts
-    - A `_` digit separator works
-        - `200_000` reads as 200,000
-    - Exponent and float notation do not
-        - `2e5` and `2.0` fall back to the default
 - The hook opens `<project folder>/project.yaml`, finding the folder with `acstack project-data path`
     - A session running outside a Git repository therefore gets the defaults
+- Write each threshold as a plain whole number (`200000`)
 
 ### Memory on pi: restart the process on the same session
 

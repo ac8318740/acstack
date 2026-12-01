@@ -1,9 +1,8 @@
 # Host notes
 
-Read this file when a `config set` call fails, or when the user asks one of three things:
+Read this file when a `config set` call fails, or when the user asks one of two things:
 
 - Where the answers live
-- Why the skill finds the plugin root through a symlink
 - What a declaration means
 
 ## Why this is per machine, not per project
@@ -27,19 +26,6 @@ Project concerns stay in `project.yaml`. In particular
 `frontend.browser.mode` stays there as the *project's preference*, while
 `host.browser.*` says what this *machine* can actually do. The two are
 different questions, and they live in different files.
-
-## Why Step 1 resolves the plugin root from a symlink
-
-The path resolution looks odd, so here is why. The plugin's own files live in a
-versioned cache directory. Its path changes on every release, so nobody can
-hardcode it.
-
-The one invariant path is `~/.claude/acstack/bin/acstack`, a symlink to the CLI
-inside the current cache. The SessionStart hook re-points that symlink at the
-start of every agent session.
-
-The command in Step 1 of `SKILL.md` therefore derives the plugin root from the
-symlink rather than from a written-down path.
 
 ## When a `config set` call fails (Step 4)
 
@@ -92,7 +78,6 @@ stand in.
 It fails when the host declares none of the three. That is a report about the
 setup, not a choice made on the verifier's behalf.
 
-Nothing under `agents/` or `skills/browser-verify/` reads `host.browser.*` yet,
-so the frontend verifier still takes `frontend.browser.mode` at its word.
-Teaching it to resolve the project's preference against the host, in the order
-the check already uses, is still to come.
+`~/.claude/acstack/bin/acstack config browser-mode` resolves the project's
+preference against the host in the same order. `browser-verify` and the frontend
+verifier call it.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local test harness for session-start-handoff.sh.
+# Local test harness for session-start-handoff.mjs.
 #
 # Simulates exactly what Claude Code sends a SessionStart hook (a JSON payload on
 # stdin) and asserts the hook's behavior end-to-end: injection, frontmatter
@@ -12,7 +12,7 @@
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-HOOK="${SCRIPT_DIR}/../hooks/session-start-handoff.sh"
+HOOK="${SCRIPT_DIR}/../hooks/session-start-handoff.mjs"
 
 if [ ! -f "$HOOK" ]; then
   echo "FATAL: hook not found at $HOOK" >&2
@@ -55,7 +55,7 @@ EOF
 }
 
 # Run the hook with a given source. Echoes stdout.
-run() { printf '{"source":"%s"}' "$1" | bash "$HOOK"; }
+run() { printf '{"source":"%s"}' "$1" | node "$HOOK"; }
 
 echo "Testing: $HOOK"
 echo "Workdir: $WORK"
@@ -113,7 +113,7 @@ check "leaves active handoff in place"       '[ -f "$PF"/HANDOFF.md ]'
 
 # --- Case 7: malformed stdin -> clean no-op ----------------------------------
 echo "Case 7: malformed payload"
-OUT="$(printf 'not json' | bash "$HOOK")"
+OUT="$(printf 'not json' | node "$HOOK")"
 check "produces no output on garbage stdin"  '[ -z "$OUT" ]'
 
 # Write an active handoff with the current map: key. $1 = map, $2 = created.

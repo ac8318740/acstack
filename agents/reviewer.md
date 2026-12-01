@@ -1,7 +1,6 @@
 ---
 name: reviewer
 description: Clean-context reviewer. Sees only the diff and the requirements, reviews behavior, design, coverage, and failure handling, and returns findings for the author to filter. Read-only. Owns completion checks only when explicitly assigned; browser verification belongs to frontend-verifier.
-model: opus
 color: yellow
 ---
 

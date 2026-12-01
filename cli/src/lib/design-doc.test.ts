@@ -6,7 +6,7 @@ import { designCheck, designDocToPack, designFromNodes, renderDesignDocMarkdown,
 import { generateDesignDoc } from '../commands/design-doc.js';
 import { createNode, type GraphNode } from './nodes.js';
 import { buildDiagram, initialExpandedGroups } from '../viewer/alignment-graph.js';
-import { EX, EXAMPLE_ROOT, exampleDesign } from '../example-design.js';
+import { EX, EXAMPLE_ROOT, exampleDesign } from '../test-project.js';
 
 const block = (summary: string, yaml: string) => `<details>\n<summary>${summary}</summary>\n\n\`\`\`yaml\n${yaml}\n\`\`\`\n</details>`;
 const node = (id: string, fields: Partial<GraphNode> = {}): GraphNode => ({

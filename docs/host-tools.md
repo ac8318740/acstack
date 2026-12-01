@@ -11,6 +11,8 @@ ACStack runs on Claude Code, Codex, and pi. Skills name each capability once, in
     - **Read-only codebase-search subagent**: `Explore` on Claude Code and pi's `Agent`, or `scout` on pi's `subagent`
     - On a host without a matching built-in agent, launch a general subagent with that brief
 - **Team mode**: parallel writers, each in its own checkout; Solo and Team modes in `orchestrator/AGENTS.md` gives each host's mechanism
+- **Start and completion prerequisites**: only ac-teams `team_task` separates them
+    - `dependencies` gate start; `completionDependencies` gate only acceptance, and `completionBlockedBy` lists the unfinished ones
 - **Ask the user a structured question**: the host's question tool (AskUserQuestion on Claude Code)
     - On a host with no question tool, print the questions and options as a numbered list in chat, then stop and wait for the reply
     - Keep every rule a skill attaches to the question: batching, option order, the recommended answer, exact wording
@@ -24,7 +26,4 @@ ACStack runs on Claude Code, Codex, and pi. Skills name each capability once, in
     - When you tell the user to run a skill, write the form their host takes
 - **Project instructions**: `CLAUDE.md` on Claude Code, `AGENTS.md` on Codex, either on pi
     - Read whichever the project has wherever a skill says to check the project's instructions
-- **The ACStack CLI**: always call it by its absolute path, `~/.claude/acstack/bin/acstack <subcommand>`
-    - The SessionStart hook keeps this symlink pointed at the current plugin version
-    - A bare `acstack` depends on the shell's PATH and breaks in subshells, fresh agent contexts, and CI
-    - If the symlink is missing, the hook did not run. Tell the user to restart the session; if that fails, point them at `docs/troubleshooting.md` in the plugin root
+- **The ACStack CLI**: always call it by its absolute path, `~/.claude/acstack/bin/acstack <subcommand>`; `docs/troubleshooting.md` in the plugin root explains the link and repairs a missing one

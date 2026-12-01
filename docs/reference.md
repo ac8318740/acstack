@@ -74,17 +74,7 @@ A map's storage, called a tracker, provides four operations: create, read, updat
 
 ### Where the CLI is installed
 
-The SessionStart hook (or the pi extension) maintains two symlinks to the bundled CLI.
-
-- `~/.claude/acstack/bin/acstack` is the fixed path every skill and agent calls
-    - It does not depend on your shell `PATH`, so it works in non-interactive subshells and fresh agent contexts
-    - It follows plugin version bumps
-- `~/.local/bin/acstack` is for typing `acstack` at a terminal yourself
-    - Add `~/.local/bin` to your `PATH` to use it
-    - Nothing in the plugin breaks without it
-    - The hook leaves an existing `acstack` on `PATH` alone when it is not the hook's own symlink
-
-If `acstack` does not run, see [troubleshooting.md](troubleshooting.md). An agent can read it and apply the fix.
+The SessionStart hook (or the pi extension) links the CLI at `~/.claude/acstack/bin/acstack`, the path every skill and agent calls, and at `~/.local/bin/acstack` for you to type. [troubleshooting.md](troubleshooting.md) explains both links and how to repair them.
 
 ## Output style
 
@@ -92,6 +82,6 @@ The plugin ships one output style, `acstack:ac-writing-style`, which applies the
 
 - `output-styles/ac-writing-style.md` holds the standard between its `acstack:communication` markers
 - On Claude Code, `/acstack:setup` offers the style and asks before writing `outputStyle`, globally or for one project
-    - `hooks/ac-writing-style-reminder.sh` re-injects the marked block on every prompt, read from the style file at run time
+    - `hooks/communication-standard.mjs` (UserPromptSubmit) re-injects the marked block on every prompt, read from the style file at run time
     - It stays silent under any other output style and writes nothing to the transcript
 - On pi, the extension injects the style by default; `/acstack-writing-style default|off|custom <path>` changes that

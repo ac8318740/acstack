@@ -13,7 +13,8 @@ vi.mock('../pack.js', () => {
   return {
     diagramId: (target: { id: string }) => `item:${target.id}`,
     targetLabel: (target: { id: string }) => target.id,
-    pack: { documentKind: 'design', graph: { nodes: [], edges: [], groups: [] }, source: { references: [] } },
+    labelOf: (id: string) => id,
+    pack: { graph: { nodes: [], edges: [], groups: [] }, source: { references: [] } },
     liveComments: true,
     token: 'test-token',
     usePackRevision: () => 0,
@@ -460,7 +461,7 @@ it('keeps question drafts through tab and drawer unmounts, saves exact-input ans
   } finally { act(() => root.unmount()); delete pack.designDocument; }
 });
 
-it.each([true, false])('opens the shared inspector from detail sections without a question or changing the source disclosure (design=%s)', design => {
+it('opens the shared inspector from detail sections without a question or changing the source disclosure', () => {
   const document = new Host('#document');
   document.nodeType = 9;
   document.ownerDocument = document;
@@ -469,8 +470,7 @@ it.each([true, false])('opens the shared inspector from detail sections without 
   vi.stubGlobal('document', document);
   vi.stubGlobal('window', { document, innerWidth: 1360, addEventListener() {}, removeEventListener() {}, HTMLIFrameElement: class {} });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  const nodes = pack.graph.nodes, kind = pack.documentKind;
-  pack.documentKind = design ? 'design' : undefined;
+  const nodes = pack.graph.nodes;
   pack.graph.nodes = [{ id: 'app', groupId: 'root', label: 'Application', summary: 'App summary', sourceRefs: [], technicalSummary: 'Canonical detail and concerns.' }];
   const container = create('div'), root = createRoot(container as unknown as HTMLElement);
   const props: ComponentProps<typeof Drawer> = { questionScope: 'all', setQuestionScope: vi.fn(), open: true, setOpen: vi.fn(), view: 'details', setView: vi.fn(), commentScope: 'all', setCommentScope: vi.fn(), selected: 'item:app', diagram: { nodes: [], edges: [], nodeToVisible: {} }, focusKey: 0, annotations: [], setAnnotations: vi.fn(), onEdit: vi.fn(), onSelect: vi.fn(), onComment: vi.fn(), onOpenGroup: vi.fn() };
@@ -496,7 +496,7 @@ it.each([true, false])('opens the shared inspector from detail sections without 
     act(() => handlers(modal).onClose!());
     expect(all(container).some(node => node.attributes.class?.includes('target-details-modal'))).toBe(false);
     expect(disclosure.attributes).not.toHaveProperty('open');
-  } finally { act(() => root.unmount()); pack.graph.nodes = nodes; pack.documentKind = kind; }
+  } finally { act(() => root.unmount()); pack.graph.nodes = nodes; }
 });
 
 it.each([false, true])('saves choice selections and Other through collapsed rows (multiple=%s)', async multiple => {

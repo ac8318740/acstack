@@ -98,21 +98,11 @@ Git index commands.
 - **absent** – take the first-run path. Go to Step 3.
 - **present** – take the re-run path. Go straight to Step 7.
 
-## Step 3: Detect the project type and propose defaults
+## Steps 3 to 6: Propose defaults and write the config
 
-Read [`first-run.md`](first-run.md) on the first-run path, and run Steps 3 to 6 from it.
-
-## Step 4: Ask what to customise
-
-In [`first-run.md`](first-run.md).
-
-## Step 5: Customise the selected sections
-
-In [`first-run.md`](first-run.md).
-
-## Step 6: Write the config
-
-In [`first-run.md`](first-run.md). Then go to Step 7.
+On the first-run path, read [`first-run.md`](first-run.md) and run Steps 3 to 6
+from it: detect the project type, ask what to customise, customise it, and write
+the config. Then go to Step 7.
 
 ## Step 7: Run the health check
 
@@ -172,7 +162,9 @@ Each `id` maps to one fix. Work the selected rows in this order:
 | `frontend-verification` | run `acstack config set workflow.frontend_verification true` |
 | `output-style` | Step 9e in `row-fixes.md` |
 
-Read [`row-fixes.md`](row-fixes.md) when a selected row is `browser-mode:<mode>`, `frontend-verification`, `agent-browser`, `agent-browser-json`, `verification-knowledge` or `output-style`. It holds the second fixes and Steps 9b to 9e.
+The `host` skill is safe to re-run; it starts from the current answers. It never asks `host.terminal_workspace`, which is Step 12's question.
+
+Read [`row-fixes.md`](row-fixes.md) when a selected row is `browser-mode:<mode>`, `agent-browser`, `agent-browser-json`, `verification-knowledge` or `output-style`. It holds the second fixes and Steps 9b to 9e.
 
 ## Step 10: Ask the project's browser mode
 
@@ -192,7 +184,58 @@ Read [`design-review.md`](design-review.md) when Step 7 reported a `frontend-ver
 
 ## Step 14: Report
 
-Read [`report.md`](report.md) on every run, as the last step.
+Every run ends here. Run the health check one last time, then report what stands:
+
+```
+## ACStack setup
+
+Profile:      [profile]
+Grilling:     [question tool/inline prose]
+Verification: adaptive (shared Implementation discipline)
+Frontend:     [configured/not configured]
+Browser:      [project's preferred mode / not configured]
+Design:       [on / off / not asked]
+Host:         [orchestrators + browser modes declared / not declared]
+Workspace:    [yes / yes, n updates available / not installed / declined / not asked]
+Records:      [ADRs on/off], [glossary on/off] (in the repository)
+Project data: [absolute path from acstack project-data path]
+Config:       <project folder>/project.yaml
+Output style: acstack:ac-writing-style (global) | (project) | not set
+
+Health check: [n] pass, [n] fail, [n] info
+
+Next: describe what you want to build.
+```
+
+Fill `Host:` from the machine declarations in global config.
+
+Fill `Workspace:` from `host.terminal_workspace`: `yes` on `true`, `declined` on
+`false`, and `not asked` when it is unset.
+
+The key records the answer, never the install. Setup writes it before anyone
+runs the installer, so `yes` never claims this machine has the workspace. When
+Step 12 asked in this run and the user said Yes, write `yes – run
+/acstack:terminal-workspace` so the owed command stays on screen.
+
+Two rows come from what `outdated` found in Step 12. Write `yes, n updates
+available` when it reported stale or new components, with `n` as the number of
+findings. Write `not installed` when it reported a `missing` row and the user
+declined to install it.
+
+Fill `Design:` from `workflow.design_review` and the `impeccable` row together:
+
+- `on` when the key is `true` and the row is there
+- `on – install open-designer and impeccable` when the key is `true` and no row
+  is there
+
+- `off` when the key is `false`
+- `not asked` when the key states nothing, or the project has no frontend
+
+That key records the answer too, never the install. The `impeccable` row is the
+only thing here that reports what the machine has, so `on` alone never claims a
+plugin the user has yet to install.
+
+List every row still failing under the summary. Name the row and what it needs.
 
 ## What this skill leaves to others
 
@@ -207,6 +250,10 @@ Read [`report.md`](report.md) on every run, as the last step.
   values, its default, and what changes when you change it.
 
 - `acstack config set <key> <value>` owns the single-key change, in both files.
+
+- Deprecated TDD booleans and `workflow.alignment_packs` control nothing, even
+  when set `true`. `config list` marks them `(unknown key)`; do not rewrite a
+  config merely because it holds them.
   It reads the key to decide which one.
 
     A `host.*` key goes to the global config at `~/.acstack/config.json`.

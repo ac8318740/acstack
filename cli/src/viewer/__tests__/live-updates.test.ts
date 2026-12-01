@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const first = { packVersion: 'design@v1', viewState: {}, reviewState: {}, source: { map: { id: 'Design', version: 'v1' } }, graph: { nodes: [], groups: [], edges: [] } };
+const first = { packVersion: 'design@v1', viewState: {}, source: { map: { id: 'Design', version: 'v1' } }, graph: { nodes: [], groups: [], edges: [] } };
 beforeEach(() => {
   vi.resetModules();
   vi.stubGlobal('document', {

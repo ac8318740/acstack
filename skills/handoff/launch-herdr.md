@@ -91,9 +91,9 @@ herdr worktree create --cwd "<main-repo-root>" --branch <branch> --base <base> \
 # name the workspace's first tab – read its tab id from the JSON, never hardcode
 herdr tab rename <root_tab_id> <topic>-1.0
 
-# the quoted prompt is the FRESH AGENT opener in SKILL.md – use it verbatim
+# <opener> is the Fresh agent opener in SKILL.md
 herdr agent start <handoff-name> --kind claude --pane <root_pane_id> \
-  -- "Before any other tool call, acknowledge this handoff by running ~/.claude/acstack/bin/acstack handoff ack accept --file <handoff-file> \"<one-line reason>\", or ack decline --file <handoff-file> \"<one-line reason>\". You may read <handoff-file> first to judge whether the work suits you, and nothing else until the command has run – the sender watches for the file it writes and cannot report this work as yours until it exists. Then continue that work."
+  -- "<opener>"
 ```
 
 `--label <slug>` names the workspace, and the rename names its first tab –

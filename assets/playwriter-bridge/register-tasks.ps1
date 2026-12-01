@@ -13,7 +13,7 @@
 # The opener gets its own tunnel task rather than a second -R on the bridge's
 # connection. ssh runs with ExitOnForwardFailure=yes, so one wedged port fails
 # the whole connection – sharing one would mean a stuck opener port takes the
-# bridge down too. See docs/adr/0006-document-opener-service.md.
+# bridge down too. See .acstack/decisions/0006-document-opener-service.md.
 #
 # The tasks run as the current user, so the ssh-agent named pipe (SID-ACL'd
 # to the user) stays reachable and no password is ever stored. Each task
@@ -90,46 +90,10 @@ $userId = "$env:USERDOMAIN\$env:USERNAME"
 $principal = New-ScheduledTaskPrincipal -UserId $userId -LogonType Interactive -RunLevel Limited
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $userId
 
-# Unregister-ScheduledTask removes the task definition but does not take down a
-# running instance, and the scheduler force-terminates launcher.exe without
-# letting its ProcessExit handler run - so the launcher's WMI descendant kill
-# never fires and the child PowerShell, plus the ssh.exe or node.exe it was
-# holding, survives as an orphan still bound to 19988/19989. The task registered
-# next then never binds. Observed on Windows 11 26200 re-running this script
-# over a live bridge: two orphaned tunnel trees competing on 19988, each with
-# its own retry counter, writing interleaved lines into one log.
-#
-# Scoped by the task's own registered argument string so a tunnel task never
-# reaps its sibling on the other port or the other VM. launcher.exe drops the
-# quotes around -File when it builds the child command line, hence the de-quoted
-# comparison on both sides.
+# Stop one task and reap its process tree; see stop.ps1 -Name.
 function Stop-BridgeTaskTree {
     param([string]$Name)
-
-    $task = Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue
-    $want = if ($task) { ($task.Actions.Arguments -replace '"', '') } else { $null }
-
-    Stop-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue
-
-    for ($i = 0; $i -lt 20; $i++) {
-        $state = (Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue).State
-        if ($state -ne 'Running') { break }
-        Start-Sleep -Milliseconds 250
-    }
-
-    if (-not $want) { return }
-
-    $survivors = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
-        $_.ProcessId -ne $PID -and $_.CommandLine -and ($_.CommandLine -replace '"', '') -eq $want
-    })
-    foreach ($p in $survivors) {
-        # Children first. Killing the supervisor alone re-orphans the ssh.exe or
-        # node.exe it was holding, which is the whole bug this guards against.
-        Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p.ProcessId)" -ErrorAction SilentlyContinue |
-            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-        Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
-        Write-Host "  reaped surviving $Name process (PID $($p.ProcessId))"
-    }
+    & (Join-Path $PSScriptRoot 'stop.ps1') -Name $Name
 }
 
 function Register-BridgeTask {

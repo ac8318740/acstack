@@ -46,17 +46,9 @@ Add three options at the end of the list, whatever the check reported:
 
 - **Skip** – leave everything as it is.
 
-## Step 9: Fix one row at a time
+## Step 9: Second fixes
 
-Five rows describe the machine: `required-axis`, `orchestrator`, `browser-mode`,
-`preferred-browser-mode` and `optional-axis`. Invoke the `host` skill for each of
-them, with one exception: `optional-axis:host.terminal_workspace` is Step 12's
-question, and the `host` skill never asks it. It is safe to re-run, and it starts from the current answers.
-
-A `preferred-browser-mode` row is the exception. It goes to the `host` skill only
-on a `fail`, and to Step 10 on an `info`.
-
-One row has second fixes: `browser-mode:<mode>`. Which one applies depends on the
+`SKILL.md` Step 9 routes each row. One row has second fixes: `browser-mode:<mode>`. Which one applies depends on the
 mode, and for two of the three modes the `host` skill is no fix at all.
 
 A `browser-mode:remote` failure says the machine declares the remote mode and
@@ -79,15 +71,6 @@ sudo dnf install chromium           # Fedora
 
 Then re-run the health check from Step 7. The row passes once the binary is on
 PATH.
-
-A `frontend-verification` row needs no step of its own. The project configures a
-frontend and has not turned browser verification on. Turn it on:
-
-```bash
-~/.claude/acstack/bin/acstack config set workflow.frontend_verification true
-```
-
-`docs/config-reference.md` documents the key.
 
 ### 9b. Install the browser driver
 
