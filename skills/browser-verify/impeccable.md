@@ -76,7 +76,7 @@ Each directive below asks for work you do not own. Put it in your report and car
 
 **File ownership**
 
-You never write `PRODUCT.md` or `DESIGN.md`. impeccable's `init` interviews the user and writes `PRODUCT.md`. acstack's sync skill runs impeccable's `document` at commit time, which refreshes `DESIGN.md`.
+You never write `PRODUCT.md` or `DESIGN.md`. impeccable's `init` interviews the user and writes `PRODUCT.md`. `/acstack:commit` Step 4 runs `/impeccable document`, which refreshes `DESIGN.md`.
 
 Edit only assigned files, including tests when the task assigns no separate test owner.
 

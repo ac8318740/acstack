@@ -136,11 +136,8 @@ kbd { padding: 1px 5px; border: 1px solid var(--border); border-bottom-width: 2p
 .rail-count .badge { top: 0; right: -2px; }
 .section { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 10px; }
 
-.status { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; font-size: var(--size-xs); font-weight: 500; white-space: nowrap; }
+.status { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; font-size: var(--size-xs); font-weight: 500; white-space: nowrap; color: var(--accent); background: var(--accent-soft); }
 .status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.status[data-status='pending'] { color: var(--accent); background: var(--accent-soft); }
-.status[data-status='approved'] { color: var(--ok); background: var(--ok-soft); }
-.status[data-status='changes-requested'] { color: var(--warn); background: var(--warn-soft); }
 .count-pill { padding: 1px 6px; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: var(--size-xs); font-weight: 500; font-variant-numeric: tabular-nums; }
 
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; padding: 6px 12px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--bg); font-size: var(--size-sm); font-weight: 500; box-shadow: 0 1px 2px oklch(25% 0.05 262 / 0.03); }

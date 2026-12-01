@@ -11,13 +11,12 @@
 // whether someone other than the author's own judgment is on record for it.
 // Whether the reason is good is the reviewer's or the user's ruling.
 import { Command, Option } from 'commander';
-import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { isAbsolute, join, posix, relative, sep } from 'node:path';
 import { replaceFileAtomically } from '../lib/atomic-file.js';
 import { PROJECT_FILE, SHAPE_UNITS_FILE, SHAPE_UNITS_PATH } from '../lib/constants.js';
 import { getProjectKey } from '../lib/project-config.js';
-import { checkoutRoot, findPluginRoot, findProjectRoot, locateProject, orphanWarnings } from '../lib/project.js';
+import { checkoutRoot, findPluginRoot, git, findProjectRoot, locateProject, orphanWarnings } from '../lib/project.js';
 import { ensureDir, fail, readYaml } from '../lib/utils.js';
 
 /** One row of shape-units.yaml; that file documents each field. */
@@ -125,11 +124,6 @@ export function compare(base: ReadonlyMap<string, number>, now: ReadonlyMap<stri
   }
   change.areas = [...totals.values()].filter(total => total.changed).map(({ kind, area, before, after }) => ({ kind, area, before, after }));
   return change;
-}
-
-function git(root: string, args: string[]): string | null {
-  const result = spawnSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 30 });
-  return result.status === 0 ? result.stdout : null;
 }
 
 function paths(root: string, args: string[]): string[] {

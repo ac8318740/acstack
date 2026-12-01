@@ -16,7 +16,7 @@ flowchart LR
     H --> U["Human path<br/>(~/.local/bin/acstack)"]
     A --> C["The bundled CLI<br/>(cli/dist/index.js in the plugin cache)"]
     U --> C
-    H --> O["Orchestrator instructions<br/>(orchestrator/AGENTS.md, via python3)"]
+    H --> O["Orchestrator instructions<br/>(orchestrator/AGENTS.md)"]
 ```
 
 Each symptom below maps to one broken link:
@@ -38,6 +38,9 @@ Where the plugin lives, and what points at it:
     - It is useful only when `~/.local/bin` is on `PATH`
     - No plugin functionality rests on it
 - Both symlinks refresh on every SessionStart and point at the current plugin cache version
+- The hook leaves an existing `acstack` on `PATH` alone when it is not the hook's own symlink, and says where that one came from
+    - Two managers pointing one command name at different copies would race on `PATH` order, so the hook stays out of it
+    - Agents keep working: they always call the absolute path
 - Fix the agent-facing path first
     - Nothing in the plugin works without it
 
@@ -169,23 +172,9 @@ cat ~/.claude/plugins/cache/ac-agentic-coding/acstack/*/hooks/hooks.json
 
 **Symptom**: the hook prints `acstack: python3 not found; skipping orchestrator injection`.
 
-**Cause**: the hook uses `python3` to emit `orchestrator/AGENTS.md` as JSON for `additionalContext` injection.
+**Cause**: an older plugin version is running. Current hooks no longer need `python3`; they run on the Node.js the CLI already requires.
 
-- Without `python3` the orchestrator instructions do not load at all
-    - Nothing else reads that file
-- Claude Code does not auto-load instructions from a plugin's own directory
-    - Injection is the only path
-- This does not affect the CLI symlinks
-    - The `acstack` command keeps working
-
-**Fix**: install Python 3. Most systems already have it.
-
-```bash
-# Debian/Ubuntu
-sudo apt install python3
-# macOS
-brew install python3
-```
+**Fix**: update the plugin and start a new session.
 
 ## When none of the above matches
 

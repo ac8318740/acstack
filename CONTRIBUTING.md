@@ -23,18 +23,25 @@ flowchart TD
 
 ## Plugin layout
 
-```
-.claude-plugin/plugin.json   – shared Claude and Codex manifest (version, name, description)
-agents/                      – subagent definitions
-hooks/                       – SessionStart, Stop and UserPromptSubmit hooks
-skills/                      – slash-command skills
-output-styles/               – output styles (ac-writing-style)
-cli/                         – Node.js CLI (TypeScript source; dist/ is built, not committed)
-pi/                          – the pi port: extension.ts and the generated agents/
-package.json                 – npm package, CLI bin, and pi extension manifest
-assets/                      – files a skill installs on a user's machine, and the model never reads them
-docs/                        – long-form docs, including install troubleshooting
-```
+| Path | What it is |
+| --- | --- |
+| `.claude-plugin/plugin.json` | Shared Claude and Codex manifest (version, name, description) |
+| `package.json` | The npm package: CLI bin, shipped files, and pi extension manifest |
+| `orchestrator/` | `AGENTS.md`, what ACStack tells an agent **using** the plugin, and `shape-units.yaml`; shipped to users, not guidance for you |
+| `skills/` | Skills the plugin ships |
+| `agents/` | Subagent definitions; `agents/codex/` is generated from them |
+| `hooks/` | Claude Code and Codex hooks: SessionStart (CLI symlinks, orchestrator injection, handoff re-injection), Stop, UserPromptSubmit, PreToolUse (read guard, shape gate), and SubagentStart |
+| `pi/` | The pi port: `extension.ts` and the generated `agents/` |
+| `cli/` | The `acstack` CLI. `npm pack` builds `dist/`; Git ignores it |
+| `output-styles/` | The `ac-writing-style` output style |
+| `profiles/` | Project profiles `/acstack:setup` starts from |
+| `assets/` | Files a skill installs on a user's machine; the model never reads them |
+| `docs/` | Long-form docs, including install troubleshooting |
+| `examples/` | A worked design-doc example that tests and skills read |
+| `scripts/` | Repository scripts: agent generation and the version gate |
+| `tests/` | Shell suites and harnesses; `tests/run-all.sh` runs them |
+| `.acstack/` | This repository's own ADRs and glossary |
+| `.github/` | CI and release workflows |
 
 Codex uses the existing `.claude-plugin/plugin.json` manifest. Do not add a portable root `plugin.json`: Codex 0.163.0 gives it precedence but skips its hooks. The native package check verifies hook discovery through the shared manifest.
 
@@ -60,62 +67,7 @@ Two rules govern it.
 
 ### Merging into a user's TOML config
 
-*TOML forbids a duplicate key. The managed block therefore either claims a key or concedes it.*
-
-- herdr rejects a config that holds a duplicate, and yazi throws its config away and falls back to presets
-- The block **claims** each key it writes, meaning it deletes the user's own copy of that key first
-- The block **concedes** a key it cannot prove is free, meaning it writes nothing there and says so
-
-The herdr keymap is the first case.
-
-- The block claims every key it sets
-- Before the merge it removes a same-name assignment in the user's own `[keys]`
-- It also removes any `[[keys.command]]` bound to a key the block binds
-- The same applies to `[worktrees]`, which the block re-declares in full
-
-Merging into an existing `[keys]` produces **two** managed regions rather than one.
-
-- A bare key must sit inside `[keys]`
-- `[[keys.command]]` and `[worktrees]` are top-level tables, so they cannot
-- What must hold is that re-applying never accumulates regions
-
-`yazi.toml` is the same case, and stricter.
-
-- A yazi config that falls back to presets loses every setting the user has
-- The managed block writes into four namespaces: `mgr`, `opener.markdown`, `plugin.prepend_previewers`, and `open.prepend_rules`
-- Every one of them is a claimed-key case
-- An array-of-tables entry adds to the config only where the name is free, or where it already holds an array of tables
-    - `[[plugin.prepend_previewers]]` is fine under a `[plugin]` that leaves `prepend_previewers` unset
-    - It is a duplicate under a `[plugin]` that holds it as an inline array, which is the form yazi's own documentation teaches
-
-How `setup.sh` decides:
-
-- It asks `tomllib` which namespaces the user has claimed
-- It puts the question in the exact form the block would write it
-- It appends that header to the config outside the markers, then sees whether the whole thing still parses
-- Whatever the parser rejects is a namespace the user already claimed
-    - `setup.sh` leaves it alone
-
-A dict lookup would not do.
-
-- TOML also refuses to reopen an inline table or to overwrite a scalar
-- Neither `opener = { text = [...] }` nor `opener = "nope"` has an `opener.markdown` key to find
-- A lookup therefore calls both free, and the write then kills the file
-- A config that already fails to parse concedes all four namespaces
-    - Such a file teaches `setup.sh` nothing, and repairing a user's config is not its job
-
-The fallback path, for a machine without Python 3.11:
-
-- `tomllib` needs Python 3.11
-- Without it, the fallback names the top-level table anywhere the text could open one
-- That means bare, `"quoted"` or `'literal'`, as a header or as a key of its own
-- That mostly concedes namespaces which would have been safe to write
-    - Each of those concessions costs one setting, where guessing the other way costs the file
-- The fallback errs the other way in one place
-    - Text cannot see that a config never parsed
-        - The fallback writes all four into a file the parsed path would have conceded whole
-- `setup.sh` leaves whatever it concedes to the user and names it in a `say` line
-    - A config that parses with a setting missing beats one yazi throws out
+TOML forbids a duplicate key, so the managed block either **claims** a key (deletes the user's own copy first) or **concedes** it (writes nothing there and says so). The comments in `assets/terminal-workspace/lib/apply-herdr.sh` and `apply-yazi.sh`, and [design-notes.md](docs/terminal-workspace/design-notes.md), explain how `setup.sh` decides, including the fallback without Python 3.11.
 
 ### Testing a setup.sh change
 
@@ -201,14 +153,13 @@ staged=$(git diff --cached --name-only)
 
 if grep -qE '^agents/[^/]+\.md$' <<<"$staged"; then
   echo "pre-commit: agents/*.md changed – regenerating agents/codex/ and pi/agents/"
-  node scripts/gen-codex-agents.mjs
-  node scripts/gen-pi-agents.mjs
+  node scripts/gen-agents.mjs
   git add agents/codex pi/agents
 fi
 ```
 
 - Each block fires only when its own source is part of the staged diff, then stages what it regenerates
-- The commit aborts if either command fails
+- The commit aborts if the generator fails
 - The repository commits two sets of generated agent definitions
     - `agents/codex/*.toml` and `pi/agents/*.md` come from `agents/*.md`
     - `cli/dist/` is built separately for the npm package
@@ -218,15 +169,12 @@ fi
 
 This repository's `project.yaml`, in its project folder (`acstack project-data path`), names both commands in one place.
 
-- Its `commands.build` runs the esbuild build and the Codex generator together
+- Its `commands.build` runs the esbuild build and the agent generator together
 - Anything that verifies a build therefore leaves the tree matching what CI expects
 
-### What `npm run build` does to the version
+### Where `acstack --version` comes from
 
-*`npm run build` syncs `cli/package.json` for tidiness. `acstack --version` never depends on that sync.*
-
-- `npm run build` syncs `cli/package.json`'s version from `.claude-plugin/plugin.json`, then runs esbuild
-- Commit the synced `cli/package.json` alongside the two release manifests
+- `npm run build` runs `cli/build.mjs`, which builds the viewer and then bundles the CLI; it writes no version anywhere
 - `acstack --version` reads `.claude-plugin/plugin.json` directly at runtime, in `cli/src/lib/version.ts`
     - The reported version is right whether or not anything rebuilt
     - It has to work that way, because the rebuild only fires when `cli/src/` changes
@@ -236,11 +184,11 @@ This repository's `project.yaml`, in its project folder (`acstack project-data p
 
 *`agents/*.md` is the source, the generator writes the TOML, and Codex discards a file holding one unrecognised key.*
 
-- `scripts/gen-codex-agents.mjs` generates `agents/codex/*.toml` from `agents/*.md`
-- Commit the generated files, and never hand-edit the TOML
+- `scripts/gen-agents.mjs` generates `agents/codex/*.toml` and `pi/agents/*.md` from `agents/*.md`
+- Commit the generated files, and never hand-edit them
 
 ```sh
-node scripts/gen-codex-agents.mjs
+node scripts/gen-agents.mjs
 ```
 
 Why the hook installs them:
@@ -285,14 +233,9 @@ Keep the markdown harness-neutral.
 
 ### pi agent definitions and the pi package
 
-*`scripts/gen-pi-agents.mjs` writes `pi/agents/*.md` from the same markdown. The root `package.json` tells pi what to load.*
+*`scripts/gen-agents.mjs` also writes `pi/agents/*.md`. The root `package.json` tells pi what to load.*
 
-```sh
-node scripts/gen-pi-agents.mjs
-```
-
-- Commit the generated files, and never hand-edit them
-    - CI regenerates them and fails on a stale copy
+- CI regenerates them and fails on a stale copy
 - They live under `pi/`, outside `agents/`
     - Claude Code would load a second copy under `agents/` as four more agents
 - `pi-subagents` reads them through `pi.subagents.agents` in `package.json`
@@ -341,21 +284,8 @@ node scripts/gen-pi-agents.mjs
 
 *Everything is a shipped path except this list.*
 
-These files never reach an installed copy, so changing them needs no bump:
+The `INERT_PATHS` array at the top of `scripts/version-gate.sh` lists the files that never reach an installed copy, so changing them needs no bump.
 
-```
-README.md
-CONTRIBUTING.md
-LICENSE
-THIRD_PARTY_NOTICES
-tests/**
-.github/**
-.claude/**
-.acstack/**
-```
-
-- The `INERT_PATHS` array at the top of `scripts/version-gate.sh` holds a second copy of this list
-- Change one and change the other
 - The gate treats a new top-level path as shipped
     - It works from a deny-list
 
@@ -423,18 +353,11 @@ The workflow refuses a promotion on three grounds: CI is not green, the move is 
 
 The `tag-release` workflow installs build dependencies, checks types and lint, packs the artifact, then runs CLI and packaged-install tests. It stages that exact tarball with provenance using npm's staged publishing flow. Approve the staged release on npmjs.com to publish it. Re-running skips an already published version.
 
-The `ac-agentic-coding` repository owns the Claude and Codex marketplace catalogs. Both resolve `acstack@latest`; neither builds source on the user's machine. pi installs the same npm artifact directly. Node 20 or newer is required; pi has its own host requirements.
+The `ac-agentic-coding` repository owns the Claude and Codex marketplace catalogs. Both resolve `acstack@latest`; neither builds source on the user's machine. pi installs the same npm artifact directly. Node 22 or newer is required; pi has its own host requirements.
 
 ### Who owns `acstack` on PATH
 
-*The SessionStart hook defers to an `acstack` already on PATH. Agents are outside this entirely.*
-
-- The hook leaves an existing `acstack` on PATH alone if it is not the hook's own symlink
-- It says where the winner came from
-- Two managers pointing one command name at different copies make a silent race, which PATH order decides
-- The hook should not be one of the racers
-- Skills and agents call `~/.claude/acstack/bin/acstack` by absolute path
-    - That is always the plugin's own CLI, whatever PATH says
+The SessionStart hook defers to an `acstack` already on PATH; [docs/troubleshooting.md](docs/troubleshooting.md) explains why.
 
 ## Writing standards
 
@@ -442,9 +365,9 @@ Use the fewest clear words that preserve all necessary information.
 
 - `output-styles/ac-writing-style.md` owns the shared communication standard in its marked block
     - Session-start and subagent-start hooks load the block independently of project activation
-    - `hooks/ac-writing-style-reminder.sh` keeps the selected-style reminder on user turns
+    - `hooks/communication-standard.mjs` (UserPromptSubmit) keeps the selected-style reminder on user turns
     - `pi/extension.ts` retains parent-session style controls
-    - The Codex and pi generators embed the block in every provided agent definition
+    - `scripts/gen-agents.mjs` embeds the block in every provided agent definition
     - Generated definitions are build artifacts, not separate style guides
     - Keep the markers intact; extraction depends on them, not headings or item counts
 - Read `skills/writing/SKILL.md` and its examples before editing durable prose

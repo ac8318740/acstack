@@ -66,12 +66,13 @@ user did not select.
 - **Grilling** – ask `tool`, the host's question tool, against `inline` prose.
   Recommend `tool`. It writes the personal preference to the user-level config with
   `~/.claude/acstack/bin/acstack config set workflow.grilling.questions <value>`.
-
-- Apply the shared Implementation discipline in `orchestrator/AGENTS.md` without adding workflow switches
-- Do not offer or generate the deprecated TDD booleans or retired `workflow.alignment_packs` settings
-
-
 - **Python venv** – ask the activation command. Ask it only for a Python profile.
+
+Do not offer or generate the deprecated TDD booleans or the retired
+`workflow.alignment_packs` setting. They control nothing, even when an existing
+config sets them `true`; do not rewrite a config merely because it holds them. Add no other workflow
+switches; the shared Implementation discipline in `orchestrator/AGENTS.md`
+applies as written.
 
 Leave the whole `frontend.browser` block out here. Step 10 owns it, and both
 paths reach Step 10 through the health check.

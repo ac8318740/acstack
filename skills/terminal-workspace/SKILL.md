@@ -95,18 +95,12 @@ This file runs `status` to report and `apply` to install.
 [Turning one component off](#turning-one-component-off-or-all-of-them) runs `disable <component>` and `uninstall` to undo.
 [Keeping it current](#keeping-it-current) runs `outdated` and `upgrade` to fetch what has moved on.
 
-Run the script from the plugin directory. Resolve the path rather than
-guessing it:
+Run the script from the plugin directory. `<plugin root>` is the `ACStack plugin root` line in your instructions; outside a Git repository, where that line is absent, use `$(dirname "$(dirname "$(dirname "$(readlink -f ~/.claude/acstack/bin/acstack)")")")`.
 
 ```bash
-PLUGIN=$(dirname "$(dirname "$(dirname "$(readlink -f ~/.claude/acstack/bin/acstack)")")")
-SETUP="$PLUGIN/assets/terminal-workspace/setup.sh"
+SETUP="<plugin root>/assets/terminal-workspace/setup.sh"
 bash "$SETUP" status
 ```
-
-The SessionStart hook repoints that CLI symlink at every start, so it names
-the newest installed version. The `host` skill resolves its own script the
-same way.
 
 It reports three things.
 

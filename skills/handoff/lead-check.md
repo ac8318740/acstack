@@ -1,10 +1,44 @@
 # The lead check and the quiet marker
 
-`SKILL.md` decides when to read this file: before you change the lead-check
-command in *Only the lead session runs this*, or when its answer looks wrong.
-That command is the one these facts describe.
+`handoff` and `compact-and-continue` both run the lead check first and write
+the quiet marker last. This file holds the one copy of each command.
 
-The reason to stop is the quiet marker. This skill's last step writes that
+## Run the lead check
+
+An agent that another agent launched stops here. One Bash call tells you
+whether you are one. Replace `<nonce>` with eight random hex characters, picked
+fresh, and never with a value already used in this session:
+
+<!-- lead-check: tests/test-skill-gates.sh extracts and runs the block below -->
+
+```bash
+n=acstack-whoami-<nonce>
+s="${CLAUDE_CODE_SESSION_ID:-none}"
+p="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
+case "${PI_SESSION_FILE:-}" in
+  */run-[0-9]*/session.jsonl|*/forks/*.jsonl) echo "child: $PI_SESSION_FILE"; exit 0;;
+  ?*) [ -z "${CLAUDE_CODE_SESSION_ID:-}" ] && { echo "lead"; exit 0; };;
+esac
+for _ in $(seq 1 20); do
+  m=$(grep -lF "$n" "$p"/*/"$s"/subagents/agent-*.jsonl 2>/dev/null </dev/null | head -1)
+  [ -n "$m" ] && { echo "child: $m"; exit 0; }
+  grep -qF "$n" "$p"/*/"$s".jsonl 2>/dev/null </dev/null && { echo "lead"; exit 0; }
+  sleep 0.5
+done
+echo "lead"
+```
+
+`lead` means carry on. `child: <path>` means stop, and tell whoever launched
+you that this skill runs only in the lead session. Report your state upward
+instead – in your final message, or through your host's agent-messaging tool
+(`SendMessage` on Claude Code). The lead then hands off or compacts.
+
+## Why the check looks like this
+
+Read this section before you change the command, or when its answer looks
+wrong.
+
+The reason to stop is the quiet marker. Each skill's last step writes that
 marker, which silences the lead's context-pressure nudge. Inside a child
 session `CLAUDE_CODE_SESSION_ID` names the lead, so its marker silences a nudge
 the lead still needs.
@@ -52,7 +86,23 @@ names a way the command has already been got wrong:
     checked by hand on 2026-10-11. Recheck it when `pi-subagents` changes how it
     stores child sessions.
 
-## When the quiet marker clears
+## Write the quiet marker
+
+The context-pressure Stop hook reads the marker and stays silent for the rest
+of this session, because the work has already moved on or the compaction is
+arranged:
+
+```bash
+d="${ACSTACK_CONTEXT_PRESSURE_DIR:-${TMPDIR:-/tmp}/acstack-context-pressure}"
+sid="${CLAUDE_CODE_SESSION_ID:-${PI_SESSION_ID:-}}"; [ -n "$sid" ] && mkdir -p "$d" && : > "$d/$sid.quiet" || true
+```
+
+`CLAUDE_CODE_SESSION_ID` (`PI_SESSION_ID` on pi) is this session's own id. The
+lead check ruled out child sessions, so the marker lands where the hook looks.
+If the variable holds nothing, skip this step and say so in the report. The
+hook then keeps nudging, which is noisy but harmless.
+
+### When the quiet marker clears
 
 The hook clears the marker when the session compacts, because it resets its
 state on `SessionStart` with `source: compact`. So the nudge can return once the

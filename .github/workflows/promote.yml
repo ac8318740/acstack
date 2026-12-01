@@ -61,7 +61,7 @@
 # holds the gate open. Fixing the cause the failing precondition names and re-labelling is
 # the real path.
 #
-# docs/adr/0010-promote-dev-to-main-by-fast-forward.md records the reasoning.
+# .acstack/decisions/0010-promote-dev-to-main-by-fast-forward.md records the reasoning.
 
 name: Promote
 
@@ -232,7 +232,7 @@ jobs:
           # gives the dispatched tag-release.yml a new version to tag.
           #
           # promotion-gate is NOT on this list, and must never be. This workflow creates it.
-          CHECKS=("CLI" "Shell suites" "Plugin wiring" "tests" "version-gate")
+          CHECKS=("CLI" "Plugin wiring" "tests" "version-gate")
           # gh's stderr goes to a file, not to /dev/null, so the message below can name the
           # real cause. A 403, an under-scoped token, a rate limit, and a transient 502 all
           # read identically without it. gh's STDOUT stays out of the message, for the

@@ -10,8 +10,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { intSetting, readConfig } from './cli.mjs';
 
 export const DEFAULT_MIN_BYTES = 32768;
 
@@ -25,49 +24,17 @@ export function envSaysNotMain(env = process.env) {
 
 /**
  * The one settings function: workflow.read_guard and
- * workflow.read_guard_bytes from project.yaml in the repository's project
- * folder. Hand-rolled like the other hooks' readers, because no YAML library
- * is guaranteed at hook time. pi passes the folder it already resolved.
+ * workflow.read_guard_bytes, resolved by the CLI (project.yaml, then the
+ * user-level config).
  */
-export function readGuardSettings(cwd, folder = projectFolder(cwd)) {
-  const settings = { enabled: true, minBytes: DEFAULT_MIN_BYTES };
-  const yaml = folder ? readText(path.join(folder, 'project.yaml')) : undefined;
-  if (yaml === undefined) return settings;
-  const stack = [];
-  for (const raw of yaml.split('\n')) {
-    if (!raw.trim() || raw.trimStart().startsWith('#')) continue;
-    const stripped = raw.replace(/^ +/, '');
-    const indent = raw.length - stripped.length;
-    if (stripped.startsWith('- ') || !stripped.includes(':')) continue;
-    const sep = stripped.indexOf(':');
-    const key = stripped.slice(0, sep).trim().replace(/^["']+|["']+$/g, '');
-    const value = stripped.slice(sep + 1).split('#')[0].trim().replace(/^["']+|["']+$/g, '');
-    while (stack.length && stack[stack.length - 1][0] >= indent) stack.pop();
-    const keyPath = [...stack.map(([, k]) => k), key].join('.');
-    if (!value) {
-      stack.push([indent, key]);
-      continue;
-    }
-    if (keyPath === 'workflow.read_guard') settings.enabled = !['false', 'no', 'off'].includes(value.toLowerCase());
-    if (keyPath === 'workflow.read_guard_bytes' && /^\d+$/.test(value)) settings.minBytes = Number(value);
-  }
-  return settings;
-}
-
-const CLI = fileURLToPath(new URL('../../cli/bin/acstack.js', import.meta.url));
-
-/** The project folder the CLI reports for cwd, or undefined outside a project. */
-function projectFolder(cwd) {
-  const result = spawnSync(process.execPath, [CLI, 'project-data', 'path'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-  return result.status === 0 ? result.stdout.trim() || undefined : undefined;
-}
-
-function readText(file) {
-  try {
-    return fs.readFileSync(file, 'utf8');
-  } catch {
-    return undefined;
-  }
+export function readGuardSettings(cwd) {
+  const get = readConfig(cwd);
+  const enabled = get('workflow.read_guard');
+  const minBytes = intSetting(get('workflow.read_guard_bytes'));
+  return {
+    enabled: !(enabled === false || ['false', 'no', 'off'].includes(String(enabled).toLowerCase())),
+    minBytes: minBytes !== undefined && minBytes >= 0 ? minBytes : DEFAULT_MIN_BYTES,
+  };
 }
 
 /**

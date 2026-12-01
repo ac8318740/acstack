@@ -1,5 +1,5 @@
 ---
-# Generated from agents/scope-worker.md by scripts/gen-pi-agents.mjs.
+# Generated from agents/scope-worker.md by scripts/gen-agents.mjs.
 # Do not edit. Change the markdown and re-run the generator.
 name: scope-worker
 description: Owns one independent slice of a larger effort in Team mode. Implements and tests its scope in its own checkout under the shared Implementation discipline, then reports for the lead to merge and verify.

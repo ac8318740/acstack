@@ -28,7 +28,7 @@ const repoRoot = resolve(__dirname, '../../../');
 const srcRoot = resolve(__dirname, '..');
 
 const projectKeysSource = readFileSync(join(srcRoot, 'lib', 'project-keys.ts'), 'utf-8');
-const configCommandSource = readFileSync(join(srcRoot, 'commands', 'config.ts'), 'utf-8');
+const configCommandSource = readFileSync(join(srcRoot, 'commands', 'config-check.ts'), 'utf-8');
 
 /** The `values` of an enum spec, refusing a key the schema calls something else. */
 function enumValues(key: string): readonly string[] {
@@ -113,7 +113,7 @@ function workflowFlagArguments(flag: string): string[] {
     const args = splitTopLevel(call);
     if (args.includes(`'${flag}'`)) return args;
   }
-  expect.fail(`config.ts makes no workflowFlag call for workflow.${flag}`);
+  expect.fail(`config-check.ts makes no workflowFlag call for workflow.${flag}`);
 }
 
 /** The inside of every `name(...)` call in `source`, parentheses balanced. */
@@ -171,7 +171,7 @@ describe('the default config check applies is the default config get reports', (
       if (whenUnstated !== undefined && /^(true|false)$/.test(whenUnstated)) {
         expect(
           whenUnstated,
-          `config.ts applies ${whenUnstated} for workflow.${flag}, and PROJECT_KEY_DEFAULTS reports ${String(projectKeyDefault(key))} for ${key}`
+          `config-check.ts applies ${whenUnstated} for workflow.${flag}, and PROJECT_KEY_DEFAULTS reports ${String(projectKeyDefault(key))} for ${key}`
         ).toBe(projectKeyDefault(key));
         return;
       }
@@ -180,7 +180,7 @@ describe('the default config check applies is the default config get reports', (
       // or it has simply moved the copy somewhere this test cannot see.
       expect(
         args.join(', '),
-        `config.ts states no literal default for workflow.${flag} and does not name projectKeyDefault either`
+        `config-check.ts states no literal default for workflow.${flag} and does not name projectKeyDefault either`
       ).toContain('projectKeyDefault');
     });
 
@@ -188,7 +188,7 @@ describe('the default config check applies is the default config get reports', (
       const whenUnstated = workflowFlagArguments(flag)[2];
       expect(
         whenUnstated ?? '',
-        `config.ts passes the literal ${String(whenUnstated)} for workflow.${flag}; PROJECT_KEY_DEFAULTS owns that default`
+        `config-check.ts passes the literal ${String(whenUnstated)} for workflow.${flag}; PROJECT_KEY_DEFAULTS owns that default`
       ).not.toMatch(/^(true|false)$/);
     });
   }
@@ -262,7 +262,7 @@ const CONTEXT_PRESSURE_RUNGS = [
   { key: 'workflow.handoff.nudge_step', python: 'DEFAULT_STEP', yaml: 'nudge_step' },
 ];
 
-const HOOK_PATH = 'hooks/context-pressure.sh';
+const HOOK_PATH = 'hooks/context-pressure.mjs';
 const REFERENCE_PATH = 'docs/config-reference.md';
 
 const hookSource = readFileSync(join(repoRoot, HOOK_PATH), 'utf-8');
@@ -270,7 +270,7 @@ const referenceSource = readFileSync(join(repoRoot, REFERENCE_PATH), 'utf-8');
 
 /** What the hook falls back to for one rung, as the python constant states it. */
 function hookDefault(name: string): string {
-  const match = new RegExp(String.raw`^${name}\s*=\s*(\d+)\s*$`, 'm').exec(hookSource);
+  const match = new RegExp(String.raw`^export const ${name}\s*=\s*(\d+);\s*$`, 'm').exec(hookSource);
   expect(match, `${HOOK_PATH} states no ${name}`).not.toBeNull();
   return (match as RegExpExecArray)[1];
 }

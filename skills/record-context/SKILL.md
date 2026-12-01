@@ -80,7 +80,8 @@ the hook has not run. The fix is to restart the agent session.
 
 After writing any ADR, rewrite `<repo root>/.acstack/decisions/index.md` in full, with one line
 per ADR. Sort the lines by number, ascending. Each line takes its number
-and slug from the filename, and its title from the file's first heading:
+and slug from the filename, its title from the file's first heading, and the
+ADR's marker (below) in parentheses when it has one:
 
 ```markdown
 - [0001](0001-one-node-type.md) – One node type for questions and work
@@ -88,6 +89,12 @@ and slug from the filename, and its title from the file's first heading:
 
 Generated, never hand-edited – a derived view cannot drift from its source.
 If you find hand edits in it, regenerate; the files are the truth.
+
+When a new ADR supersedes or amends an older one, mark the older ADR. Add one
+line under its heading: `Superseded by NNNN` (or `Amended by NNNN`, `Superseded
+in part by NNNN`, or `Superseded by commit <sha>` when a removal with no ADR
+retired it) and what changed. Its index line ends with the same marker in
+parentheses, e.g. `(superseded by 0026)`.
 
 ## Glossary – when a term got settled
 

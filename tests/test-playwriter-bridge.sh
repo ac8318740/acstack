@@ -19,6 +19,7 @@ TUNNEL="${ROOT}/assets/playwriter-bridge/tunnel.ps1"
 DOCTOR="${ROOT}/assets/playwriter-bridge/doctor.ps1"
 SYNC="${ROOT}/assets/playwriter-bridge/sync.ps1"
 REGISTER="${ROOT}/assets/playwriter-bridge/register-tasks.ps1"
+STOP="${ROOT}/assets/playwriter-bridge/stop.ps1"
 
 for f in "$TUNNEL" "$DOCTOR" "$SYNC" "$REGISTER"; do
   [ -f "$f" ] || { echo "FATAL: missing $f" >&2; exit 1; }
@@ -182,6 +183,11 @@ fi
 
 echo "sync.ps1: task stop/restart goes through Stop-BridgeTaskTree, not a bare stop/start"
 
+# The shared logic: stop.ps1's -Name block, from `if ($Name) {` to its closing
+# brace at column 0. Both scripts' Stop-BridgeTaskTree call it.
+stop_name_block="$(awk '/^if \(\$Name\) \{/{f=1} f{print} f && /^}/{exit}' "$STOP")"
+[ -n "$stop_name_block" ] || no "the -Name block could not be located in stop.ps1"
+
 # The function itself: from its declaration to the closing brace at column 0
 # (nested blocks in its body are all indented, so that anchors the end).
 sync_stop_fn="$(awk '/^function Stop-BridgeTaskTree/{f=1} f{print} f && /^}/{exit}' "$SYNC")"
@@ -191,20 +197,20 @@ sync_stop_fn="$(awk '/^function Stop-BridgeTaskTree/{f=1} f{print} f && /^}/{exi
 # stop is only queued, so the very next Start can hit a task that has not
 # actually left Running yet. Stop-BridgeTaskTree exists to close that race, so
 # every restart path has to route through it instead.
-if [ -n "$sync_stop_fn" ]; then
+if [ -n "$sync_stop_fn" ] && printf '%s\n' "$sync_stop_fn" | grep -q "stop.ps1') -Name \$Name"; then
   ok "sync.ps1 defines Stop-BridgeTaskTree"
 else
   no "sync.ps1 has no Stop-BridgeTaskTree function"
 fi
 
-if printf '%s\n' "$sync_stop_fn" | grep -q "state -ne 'Running'"; then
+if printf '%s\n' "$stop_name_block" | grep -q "state -ne 'Running'"; then
   ok "Stop-BridgeTaskTree waits for the task to leave Running"
 else
   no "Stop-BridgeTaskTree does not wait for the task to leave Running"
 fi
 
-if printf '%s\n' "$sync_stop_fn" | grep -q 'Win32_Process' \
-   && printf '%s\n' "$sync_stop_fn" | grep -q 'Stop-Process'; then
+if printf '%s\n' "$stop_name_block" | grep -q 'Win32_Process' \
+   && printf '%s\n' "$stop_name_block" | grep -q 'Stop-Process'; then
   ok "Stop-BridgeTaskTree reaps surviving processes of the task's tree"
 else
   no "Stop-BridgeTaskTree does not reap surviving processes"
@@ -236,7 +242,7 @@ fi
 echo "register-tasks.ps1: task replace goes through Stop-BridgeTaskTree before Unregister-ScheduledTask"
 
 reg_stop_fn="$(awk '/^function Stop-BridgeTaskTree/{f=1} f{print} f && /^}/{exit}' "$REGISTER")"
-if [ -n "$reg_stop_fn" ]; then
+if [ -n "$reg_stop_fn" ] && printf '%s\n' "$reg_stop_fn" | grep -q "stop.ps1') -Name \$Name"; then
   ok "register-tasks.ps1 defines Stop-BridgeTaskTree"
 else
   no "register-tasks.ps1 has no Stop-BridgeTaskTree function"

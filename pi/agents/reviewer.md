@@ -1,5 +1,5 @@
 ---
-# Generated from agents/reviewer.md by scripts/gen-pi-agents.mjs.
+# Generated from agents/reviewer.md by scripts/gen-agents.mjs.
 # Do not edit. Change the markdown and re-run the generator.
 name: reviewer
 description: Clean-context reviewer. Sees only the diff and the requirements, reviews behavior, design, coverage, and failure handling, and returns findings for the author to filter. Read-only. Owns completion checks only when explicitly assigned; browser verification belongs to frontend-verifier.

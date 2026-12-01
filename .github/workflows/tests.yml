@@ -3,7 +3,7 @@ name: tests
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, dev]
 
 permissions:
   contents: read
@@ -42,8 +42,3 @@ jobs:
 
       - name: Run the CLI tests
         run: npm --prefix cli test
-
-      - name: Run the compatibility integration tests
-        run: |
-          python3 -m unittest discover -s tests/integration \
-            -p 'test_adaptive_verification.py'

@@ -1,5 +1,7 @@
 # A map node's kind is a closed set of five
 
+Amended by [0022](0022-design-elements-are-a-sixth-node-kind.md): `element` is a sixth kind. The mermaid shapes it mentions no longer exist since commit 016473d removed `node diagram`.
+
 A map node carries one `kind`. It is one of `destination`, `notes`, `decision`, `research`, or `work`.
 
 The CLI enforces the set with a zod enum. It rejects anything else at create, at update, and on reading a stored file. Before this, `kind` was free text that the CLI called advisory only.

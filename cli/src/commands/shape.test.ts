@@ -186,7 +186,10 @@ describe('the command', { timeout: 20_000 }, () => {
     write('db/0001.sql', 'create table users (id int);\n');
     git('add', '.');
     git('commit', '-qm', 'base');
-    folder = run(['project-data', 'path']).stdout.trim();
+    const located = run(['project-data', 'path']);
+    folder = located.stdout.trim();
+    // An empty folder would make every `write(..., folder)` land in the test's own cwd.
+    if (!folder) throw new Error(`project-data path failed: ${located.stderr || located.error?.message}`);
     write('db/0002.sql', 'create table notes (id int);\n');
   });
 

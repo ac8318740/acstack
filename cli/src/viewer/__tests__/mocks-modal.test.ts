@@ -6,11 +6,10 @@ import { componentLabel, describe as describeSelection, MockContext, MocksModal,
 import { cacheMock, mockCapture, setMockView, type ElementMock } from '../mocks.js';
 import { pack, type Annotation } from '../pack.js';
 
-vi.mock('../pack.js', () => ({
-  annotationId: () => 'id',
-  token: 'secret',
-  pack: { packVersion: 'v1', graph: { nodes: [], edges: [], groups: [] }, source: { references: [] } },
-}));
+vi.mock('../pack.js', () => {
+  const pack = { packVersion: 'v1', graph: { nodes: [] as { id: string; label?: string }[], edges: [], groups: [] }, source: { references: [] } };
+  return { annotationId: () => 'id', token: 'secret', pack, labelOf: (id: string) => pack.graph.nodes.find(node => node.id === id)?.label ?? id };
+});
 
 const mocks: ElementMock[] = [
   { kind: 'html', path: 'checkout.html', title: 'Checkout mock', html: '<button>Pay</button>' },
