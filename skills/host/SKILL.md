@@ -235,35 +235,8 @@ worktrees under `.claude/worktrees` in the repository.
 
 ## Step 6: Report
 
-Once every answer is written and every follow-up has run, close with a block in
-this shape (aligned labels, one line per axis, skipped axes shown as
-`(unset – skipped)`):
-
-```
-## Host Declared
-
-Orchestrators: herdr [true|false], orca [true|false]
-Browser:       remote [true|false], headless [true|false], local [true|false]
-Preview:       [true | false | (unset – skipped)]
-Picker:        [stagewise | orca-design-mode | none | (unset – skipped)]
-Orca topology: [local | remote | (unset – skipped) | not applicable]
-Config:        [the path `acstack config path` printed]
-
-Not automated yet: [what still has to be done by hand – logging in to Tailscale,
-connecting the Playwriter bridge, pairing a client to Orca, turning on "Show in
-worktree list" – or "nothing".]
-
-Next: [run /acstack:setup in a project, or `~/.claude/acstack/bin/acstack config
-check` to health-check what was just declared against this machine and against
-the project in the current directory.]
-```
-
-"Show in worktree list" is easy to miss: it is a per-repository setting in the
-Orca desktop application, and turning it on puts herdr checkouts on a phone. The
-user turns it on once for each repository.
-
-Get the `Config:` line by running `~/.claude/acstack/bin/acstack config path`.
-Never write the default path in: `ACSTACK_HOME` moves the file.
+Close with the report in [`report.md`](report.md). Read it once every answer is
+written and every follow-up has run.
 
 ## Notes
 
