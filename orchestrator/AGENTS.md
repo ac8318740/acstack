@@ -32,6 +32,7 @@ ACStack keeps meaningful tests and chooses verification effort to fit the change
 - Commit through `/acstack:commit`
 - Invoke the `writing` skill before writing or editing a durable artifact: a node, ADR, glossary entry, handoff, or document
 - Call the CLI as `~/.claude/acstack/bin/acstack`, never bare `acstack`
+    - The plugin root is the `ACStack plugin root` line at the end of these instructions. Without it, derive it from that symlink, which the session hook repoints at the current versioned install: `$(dirname "$(dirname "$(dirname "$(readlink -f ~/.claude/acstack/bin/acstack)")")")`
 - Skills name host capabilities in neutral words; `docs/host-tools.md` in the plugin root maps them to each host
 
 ## Project configuration

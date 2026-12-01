@@ -70,17 +70,21 @@ still one map.
    sharp. The test is whether you can *state* the question precisely, not
    whether you can answer it.
 
-5. **Classify fog.** Read `alignment.md`. Blocking fog changes the design.
-   Deferred fog does not.
+5. **Classify fog.** Blocking fog changes the design; clear it before
+   implementation. Deferred fog needs later evidence or sits below the
+   design's scope; record the evidence or event that reopens it. Never defer
+   fog because asking feels inconvenient.
 
 ### Progressive materialisation
 
-Before deciding whether the map must persist:
+Before deciding whether the map must persist, apply the design review gate:
 
-- Invoke `/acstack:design-doc` for shared behavior, component boundaries, or data-flow decisions
-- Apply that condition to conversation-only work as well as persisted maps
-- Skip design documents when those decisions are absent, including pure copyediting
-- When a design is required, show the plan in the design doc; stop for approval only under When to stop for the user in `orchestrator/AGENTS.md`
+- Invoke `/acstack:design-doc` for shared behavior, component boundaries, or data-flow decisions, in conversation-only work as well as persisted maps. Skip it when those decisions are absent, including pure copyediting
+- Its elements are `element` nodes on the same map as the questions and work; follow `/acstack:design-doc` to write them and the questions that target them
+- Run `~/.claude/acstack/bin/acstack design-doc <map>` for live review and reconcile saved comments through `design-review reconcile`
+- Stop for approval only under When to stop for the user in `orchestrator/AGENTS.md`: the plan decides something the user has not, or changes a contract or module boundary. When you stop, require `approval.valid: true` from `~/.claude/acstack/bin/acstack design-review status <map>` before implementation. Regenerating presentation alone preserves approval
+- Use `node walk` and `node frontier` for planning views, not architecture generation
+- Fog that surfaces during implementation: return design-changing fog to `/acstack:map`, keep other fog with its reopening trigger, and revise the element nodes. Stop for approval again only when the revision meets When to stop for the user
 
 The machinery appears only when it must persist. After the opening grill:
 
@@ -94,7 +98,65 @@ The test is mechanical. Will the fog outlive this session?
 
 ### Materialising
 
-Read [materialising.md](materialising.md) and follow its full procedure before creating map nodes.
+Create map nodes only once charting requires persistence. Pick the tracker (see [Tracker](#tracker)), then create the nodes with its `create`
+operation. First the root:
+
+```bash
+# files backend – github.md has the equivalent
+~/.claude/acstack/bin/acstack node create --map <name> --title "<destination>" \
+  --kind destination --label "<at most four words>" --summary "<one sentence>" \
+  --body "<the destination, as settled>"
+```
+
+- The root is the destination. Pass no `--status` flag, so it opens.
+
+    The root's state follows its subtree. It stays open while any node below
+    it is open, fog or claimed. `archive` resolves it when the map clears.
+    Nothing else writes the root's status, and the frontier never returns it.
+
+- The root counts as pinned without the flag, and on GitHub it carries the
+  `root-node` label. The walk returns pinned nodes in full at the start of
+  every session, so every session orients to the root.
+
+- On GitHub, every node body opens with a header line that encodes its edges.
+  [`trackers/github.md`](trackers/github.md) holds the format. The files backend writes none.
+
+- Every node carries a required `kind` and `label`, its short name.
+  Work nodes and the destination add a one-sentence business `--summary`.
+  [`trackers/files.md`](trackers/files.md) holds the kinds, the caps, and the CLI's contract.
+
+- Node bodies are plain prose, with no diagram. The design doc is the one visual.
+
+- Standing preferences for the effort become one resolved node. Style rules
+  and constraints the grill surfaced go there. Create it with
+  `--answers <root id> --kind notes --label "<at most four words>" --pinned`.
+
+- Every other surfaced question becomes a node. Give it `open` or `fog` per
+  the fog test.
+
+    Pass `--answers <id>` to name the node whose resolution surfaced it. That
+    link is the node's provenance, the trail back to the root. Pass
+    `--blocked-by` only where you genuinely cannot settle one node before
+    another.
+
+- `mode` defaults to `hitl` – human in the loop, meaning a person answers it.
+
+    A node earns `afk` – away from keyboard, meaning an agent settles it alone
+    – only by containing no decision. Research earns it, and so does work
+    whose questions are all settled. Get this wrong and an agent quietly
+    decides something that was the human's.
+
+- Write every title and body per the `writing` skill.
+- Nodes describe behaviour, not file paths. A node can sit on the frontier for
+  weeks while the codebase moves – you resolve the paths at claim time.
+
+- When a design is required:
+    - Write each design element as an `element` node, per `/acstack:design-doc`
+    - Hang questions about an element off that element with `answers:`
+    - Leave elements open; only the user locks them
+    - Reconcile saved feedback explicitly; surface conflicts as decision nodes
+- On the files backend, nodes live in `<project folder>/maps/`, outside the repository; on the GitHub backend they are issues. Maps never live in Git
+  ([`trackers/files.md`](trackers/files.md) gives the details).
 
 ## Working the frontier
 

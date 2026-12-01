@@ -4,7 +4,7 @@ import { Check, ChevronRight, ListFilter, ListTodo, Maximize2, MessageSquare, Pa
 import { revealHighlights } from './markdown-highlights.js';
 import { SidebarMarkdown } from './sidebar-markdown.js';
 import { reconcileSelection, type Diagram } from './alignment-graph.js';
-import { type Annotation, diagramId, pack, targetLabel } from './pack.js';
+import { type Annotation, diagramId, labelOf, pack, targetLabel } from './pack.js';
 import { DesignApproval, ElementLock, useDesignReview } from './design-approval.js';
 import { DesignQuestions, type AnswerDraft } from './design-questions.js';
 import { questionScopeForSelection, questionsForScope } from './question-targets.js';
@@ -12,8 +12,7 @@ import { ElementMetadata, ProgressList } from './element-metadata.js';
 import { CommentEditor } from './comment-editor.js';
 import { Dropdown, type DropdownOption } from './dropdown.js';
 import { MockContext, MocksTab, mocksFor, useMockCaptures, type MockLink } from './mocks-modal.js';
-
-const labelOf = (id: string) => pack.graph.nodes.find(item => item.id === id)?.label ?? id;
+import { DESIGN_ROOT_GROUP } from '../lib/alignment-review-protocol.js';
 
 export const drawerWidthLimit = (viewportWidth: number) => Math.max(280, Math.min(720, viewportWidth - 320));
 export const clampDrawerWidth = (width: number, viewportWidth: number) => Math.max(280, Math.min(width, drawerWidthLimit(viewportWidth)));
@@ -23,66 +22,6 @@ export function drawerWidthForKey(key: string, width: number, viewportWidth: num
   if (key === 'ArrowLeft') return clampDrawerWidth(width + 20, viewportWidth);
   if (key === 'ArrowRight') return clampDrawerWidth(width - 20, viewportWidth);
   return undefined;
-}
-
-export function CommentForm({
-  onSave,
-  onCancel,
-  focusKey,
-  draftKey = 'default',
-  label = 'Your comment',
-  text: controlledText,
-  onTextChange,
-}: {
-  text?: string;
-  onTextChange?: (text: string) => void;
-  label?: string;
-  draftKey?: string;
-  onSave: (comment: string) => void;
-  onCancel?: () => void;
-  focusKey?: number;
-}) {
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const text = controlledText ?? drafts[draftKey] ?? '';
-  const setText = onTextChange ?? ((text: string) => setDrafts(previous => ({ ...previous, [draftKey]: text })));
-  const fieldId = useId();
-  const field = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (focusKey) field.current?.focus();
-  }, [focusKey]);
-  const save = () => {
-    if (!text.trim()) return;
-    onSave(text.trim());
-    setText('');
-  };
-  return (
-    <div className="comment-form">
-      <label className="comment-label" htmlFor={fieldId}>{label}</label>
-      <textarea
-        id={fieldId}
-        ref={field}
-        value={text}
-        onChange={event => setText(event.target.value)}
-        onKeyDown={event => {
-          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); save(); }
-          if (event.key === 'Escape') { event.stopPropagation(); onCancel?.(); }
-        }}
-        placeholder="Describe your feedback"
-        rows={3}
-      />
-      <div className="row end">
-        <span className="hint"><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Enter</kbd> to post</span>
-        {onCancel && (
-          <button type="button" className="btn ghost" onClick={onCancel}>
-            Cancel
-          </button>
-        )}
-        <button type="button" className="btn primary" onClick={save} disabled={!text.trim()}>
-          Post comment
-        </button>
-      </div>
-    </div>
-  );
 }
 
 export function Details({
@@ -169,13 +108,13 @@ export function Details({
         <details className="technical" open={expanded || undefined}>
           <summary>
             <ChevronRight size={14} strokeWidth={2.25} className="chevron" aria-hidden="true" />
-            <span>{pack.documentKind === 'design' ? 'Design detail and concerns' : 'Technical definition'}</span>
+            <span>Design detail and concerns</span>
             {onInspect && <button type="button" className="icon-btn detail-popout" aria-label="Open details in modal" aria-haspopup="dialog" data-tooltip="Open details in modal" onClick={event => { event.preventDefault(); event.stopPropagation(); onInspect(selected); }}><Maximize2 size={16} aria-hidden="true" /></button>}
           </summary>
           {node.technicalLabel && <p className="technical-title">{node.technicalLabel}</p>}
           {node.technicalSummary && (
             <div className="markdown" data-annotate-type="node" data-annotate-id={node.id}>
-              <SidebarMarkdown hideImages={pack.documentKind === 'design'} foldHeadings={pack.documentKind === 'design'} highlights={highlights} navigation={onQuestion && linkedQuestions.length ? { questions: linkedQuestions, onQuestion } : null}>{node.technicalSummary}</SidebarMarkdown>
+              <SidebarMarkdown hideImages foldHeadings highlights={highlights} navigation={onQuestion && linkedQuestions.length ? { questions: linkedQuestions, onQuestion } : null}>{node.technicalSummary}</SidebarMarkdown>
             </div>
           )}
         </details>
@@ -243,7 +182,7 @@ export function DocumentOverview() {
   if (!document) return null;
   return (
     <section className="section">
-      <div className="section document-overview" data-annotate-type="group" data-annotate-id="design:root">
+      <div className="section document-overview" data-annotate-type="group" data-annotate-id={DESIGN_ROOT_GROUP}>
         <h2>{document.name}</h2>
         <p>{document.summary}</p>
         {document.detail && <div className="markdown"><SidebarMarkdown hideImages foldHeadings>{document.detail}</SidebarMarkdown></div>}
@@ -327,30 +266,29 @@ export type CommentScope = string;
 const folded = (selected: string | null, diagram: Diagram) => diagram.nodes.some(node => node.id === selected && node.kind === 'folded-group');
 const shownAt = (selected: string, diagram: Diagram) => (id: string) => reconcileSelection(id, diagram, pack.graph) === selected;
 export const mockScopeForSelection = (selected: string | null, diagram: Diagram): string => {
-  if (!selected || selected === 'group:design:root') return 'all';
+  if (!selected || selected === `group:${DESIGN_ROOT_GROUP}`) return 'all';
   if (folded(selected, diagram)) return `selection:${selected}`;
   const node = selected.startsWith('item:') ? selected.slice(5) : selected.startsWith('group:') ? pack.graph.groups.find(group => group.id === selected.slice(6))?.ownerNodeId : undefined;
   return node ? `item:${node}` : 'all';
 };
 
 export function commentScopeForSelection(selected: string | null, diagram: Diagram): CommentScope {
-  if (!selected) return pack.designDocument ? 'group:design:root' : 'all';
+  if (!selected) return pack.designDocument ? `group:${DESIGN_ROOT_GROUP}` : 'all';
   if (folded(selected, diagram)) return `selection:${selected}`;
   if (selected.startsWith('edge:')) {
     const edge = diagram.edges.find(edge => edge.id === selected || edge.childEdgeIds.includes(selected.slice(5)));
     return edge && edge.childEdgeIds.length > 1 ? `selection:${selected}` : selected;
   }
   const context = commentContext(selected, { nodes: [], edges: [], nodeToVisible: {} });
-  return context ? scopeIdFor(context.target) : 'all';
+  return context ? diagramId(context.target) : 'all';
 }
 
 const canonicalTarget = (target: Annotation['target']): Annotation['target'] => {
   const owner = target.type === 'group' ? pack.graph.groups.find(group => group.id === target.id)?.ownerNodeId : undefined;
   return owner ? { type: 'node', id: owner } : target;
 };
-const scopeIdFor = (target: Annotation['target']) => `${target.type === 'node' ? 'item' : target.type}:${target.id}`;
 const scopeLabel = (target: Annotation['target']) => {
-  if (target.type === 'group' && target.id === 'design:root') return 'Document overview';
+  if (target.type === 'group' && target.id === DESIGN_ROOT_GROUP) return 'Document overview';
   if (target.type === 'node') return labelOf(target.id);
   if (target.type === 'group') return pack.graph.groups.find(group => group.id === target.id)?.label ?? targetLabel(target);
   const edge = pack.graph.edges.find(edge => edge.id === target.id);
@@ -363,20 +301,20 @@ function reviewScopeOptions(targets: Annotation['target'][]): DropdownOption[] {
   const counts = new Map<string, { target: Annotation['target']; count: number }>();
   for (const original of targets) {
     const target = canonicalTarget(original);
-    const id = scopeIdFor(target);
+    const id = diagramId(target);
     const previous = counts.get(id);
     counts.set(id, { target, count: (previous?.count ?? 0) + 1 });
   }
   return [{ value: 'all', label: `All targets (${targets.length})` }, ...[...counts.entries()]
-    .sort(([a, first], [b, second]) => a === 'group:design:root' ? -1 : b === 'group:design:root' ? 1 : scopeLabel(first.target).localeCompare(scopeLabel(second.target)) || a.localeCompare(b))
+    .sort(([a, first], [b, second]) => a === `group:${DESIGN_ROOT_GROUP}` ? -1 : b === `group:${DESIGN_ROOT_GROUP}` ? 1 : scopeLabel(first.target).localeCompare(scopeLabel(second.target)) || a.localeCompare(b))
     .map(([value, { target, count }]) => ({ value, label: `${scopeLabel(target)} (${count})` }))];
 }
 
 export function commentContext(selected: string | null, diagram: Diagram) {
   let target: Annotation['target'];
-  if (!selected || selected === 'group:design:root') {
+  if (!selected || selected === `group:${DESIGN_ROOT_GROUP}`) {
     if (!pack.designDocument) return null;
-    target = { type: 'group', id: 'design:root' };
+    target = { type: 'group', id: DESIGN_ROOT_GROUP };
   } else {
     const separator = selected.indexOf(':');
     const kind = selected.slice(0, separator);
@@ -390,7 +328,7 @@ export function commentContext(selected: string | null, diagram: Diagram) {
     if (candidate.type === target.type && candidate.id === target.id) return true;
     return target.type === 'node' && candidate.type === 'group' && pack.graph.groups.some(group => group.id === candidate.id && group.ownerNodeId === target.id);
   };
-  const label = target.id === 'design:root' && target.type === 'group' ? pack.designDocument?.name ?? 'Document' : targetLabel(target);
+  const label = target.id === DESIGN_ROOT_GROUP && target.type === 'group' ? pack.designDocument?.name ?? 'Document' : targetLabel(target);
   return { target, matches, label };
 }
 
@@ -456,8 +394,8 @@ export function Drawer({
   const questionOptions = reviewScopeOptions(authoredQuestions.map(question => question.target));
   const questionTarget = questionScope.startsWith('selection:') ? questionScope.slice(10) : questionScope;
   const questionContext = questionScope === 'all' ? null : commentContext(questionTarget, diagram);
-  const exactQuestionScope = questionContext && scopeIdFor(questionContext.target);
-  const activeQuestionScope = exactQuestionScope && questionScope.startsWith('selection:') && scopedQuestions.every(question => scopeIdFor(question.target) === exactQuestionScope) ? exactQuestionScope : questionScope;
+  const exactQuestionScope = questionContext && diagramId(questionContext.target);
+  const activeQuestionScope = exactQuestionScope && questionScope.startsWith('selection:') && scopedQuestions.every(question => diagramId(question.target) === exactQuestionScope) ? exactQuestionScope : questionScope;
   const questionLabel = questionContext ? scopeLabel(questionContext.target) : 'All targets';
   const needsInput = openQuestions.length;
   // The tab strip scrolls when its tabs outgrow the drawer; fades mark the hidden side.
@@ -631,7 +569,7 @@ export function Drawer({
       </header>
       <div className="drawer-body">
         {view === 'details' ? (
-          selected && selected !== 'group:design:root' ? <Details selected={selected} diagram={diagram} openQuestions={openQuestions} onQuestion={openQuestion} onInspect={selected => setInspection({ selected })} onSelect={onSelect} onOpenGroup={onOpenGroup} /> :
+          selected && selected !== `group:${DESIGN_ROOT_GROUP}` ? <Details selected={selected} diagram={diagram} openQuestions={openQuestions} onQuestion={openQuestion} onInspect={selected => setInspection({ selected })} onSelect={onSelect} onOpenGroup={onOpenGroup} /> :
             pack.designDocument ? <DocumentOverview /> : <p className="muted">Select a box or relationship to see its details.</p>
         ) : view === 'mocks' ? <div className="drawer-mocks">
           <div className="review-toolbar"><ReviewScope label="Mock scope" value={mockScope} currentLabel={mockLabel} count={mockCount} options={mockOptions} onChange={setMockScope} /></div>
@@ -639,7 +577,7 @@ export function Drawer({
         </div> : view === 'questions' ? <DesignQuestions questions={scopedQuestions} scopeControl={<ReviewScope label="Question scope" value={activeQuestionScope} currentLabel={questionLabel} count={scopedQuestions.length} options={questionOptions} onChange={setQuestionScope} />} selected={selected} diagram={diagram} focusQuestion={questionFocus} drafts={answerDrafts} onDraft={setAnswerDraft} onDetails={question => setInspection({ selected: diagramId(question.target), question })} /> : (
           <div className="drawer-comments">
             <div className="review-toolbar"><ReviewScope label="Comment scope" value={commentScope} currentLabel={currentLabel} count={visibleComments.length} options={options} onChange={setCommentScope} /></div>
-            {context ? <CommentForm text={drafts[scopeIdFor(context.target)] ?? ''} onTextChange={text => setDrafts(previous => ({ ...previous, [scopeIdFor(context.target)]: text }))} draftKey={scopeIdFor(context.target)} label={context.target.type === 'group' && context.target.id === 'design:root' ? 'Comment on document' : `Comment on ${scopeLabel(context.target)}`} focusKey={focusKey} onSave={comment => onComment(context.target, comment)} /> : <p className="muted">Select a box or relationship to comment on it.</p>}
+            {context ? <CommentEditor text={drafts[diagramId(context.target)] ?? ''} onTextChange={text => setDrafts(previous => ({ ...previous, [diagramId(context.target)]: text }))} draftKey={diagramId(context.target)} label={context.target.type === 'group' && context.target.id === DESIGN_ROOT_GROUP ? 'Comment on document' : `Comment on ${scopeLabel(context.target)}`} focusKey={focusKey} onSave={comment => onComment(context.target, comment)} /> : <p className="muted">Select a box or relationship to comment on it.</p>}
             <Comments editDrafts={editDrafts} onEditDraft={setEditDraft} annotations={visibleComments} earlier={earlierComments} onSelect={id => { setView('details'); onSelect(id); }} onEdit={onEdit} onShowComment={onShowComment || onOpenMock ? (annotation, element, keyboard) => { if (annotation.mock && onOpenMock) onOpenMock({ nodeId: annotation.target.id, path: annotation.mock.path, variant: annotation.mock.variant, comment: annotation.id }); else if (annotation.selectedText) {
               setInspection(null); setView('details'); setOpen(true); onSelect(diagramId(annotation.target), true);
               setCommentReveal({ annotation, element, keyboard });

@@ -1,6 +1,7 @@
 import type { AlignmentGraph, AlignmentNode, AlignmentPack, DiagramOrientation } from '../lib/alignment-packs.js';
 import { placeDiagram, type PlacedDiagram } from './layout-place.js';
 import { routeDiagram, type RoutedEdge } from './layout-route.js';
+import { DESIGN_ROOT_GROUP } from '../lib/alignment-review-protocol.js';
 
 export const CARD_WIDTH = 300;
 export const LABEL_WIDTH = 196;
@@ -49,7 +50,7 @@ export type DiagramEdge = {
 export type Diagram = { nodes: DiagramNode[]; edges: DiagramEdge[]; nodeToVisible: Record<string, string>; bands?: Record<string, number> };
 
 export function reconcileSelection(selected: string | null, diagram: Diagram, graph: AlignmentGraph): string | null {
-  if (!selected || selected === 'group:design:root') return null;
+  if (!selected || selected === `group:${DESIGN_ROOT_GROUP}`) return null;
   if (selected.startsWith('item:')) return diagram.nodeToVisible[selected.slice(5)] ?? null;
   if (selected.startsWith('edge:')) {
     const id = selected.slice(5);
@@ -87,7 +88,7 @@ export function wrapLabel(text: string, max = LABEL_CHARS): string[] {
 // Collapsed groups share their owner's identity and collect only the edges they hide.
 export function projectDiagram(graph: AlignmentGraph, expandedGroups: string[]): Diagram {
   const expanded = new Set(expandedGroups);
-  if (graph.groups.some(group => group.id === 'design:root')) expanded.add('design:root');
+  if (graph.groups.some(group => group.id === DESIGN_ROOT_GROUP)) expanded.add(DESIGN_ROOT_GROUP);
   const groups = new Map(graph.groups.map(group => [group.id, group]));
   const ancestors = (groupId: string): string[] => {
     const chain: string[] = [];
@@ -100,7 +101,7 @@ export function projectDiagram(graph: AlignmentGraph, expandedGroups: string[]):
     return folded ? `group:${folded}` : itemId && `item:${itemId}`;
   };
   const containerOf = (groupId: string | undefined): string | undefined =>
-    groupId && groupId !== 'design:root' && groups.has(groupId) ? `group:${groupId}` : undefined;
+    groupId && groupId !== DESIGN_ROOT_GROUP && groups.has(groupId) ? `group:${groupId}` : undefined;
 
   const nodes = new Map<string, DiagramNode>();
   const blank = { x: 0, y: 0, width: CARD_WIDTH, height: 120 };
@@ -112,7 +113,7 @@ export function projectDiagram(graph: AlignmentGraph, expandedGroups: string[]):
     if (owner && !ancestors(owner.id).some(id => !expanded.has(id))) nodeToVisible[node.id] = `group:${owner.id}`;
   }
   for (const group of graph.groups) {
-    if (group.id === 'design:root') continue;
+    if (group.id === DESIGN_ROOT_GROUP) continue;
     const id = visibleId(group.id);
     if (id && id !== `group:${group.id}`) continue;
     nodes.set(`group:${group.id}`, {
@@ -304,7 +305,7 @@ export function revealElement(graph: AlignmentGraph, nodeId: string): { groups: 
   const groupOf = (id?: string) => graph.groups.find(group => group.id === id);
   const owns = Boolean(node) && groupOf(node?.groupId)?.ownerNodeId === node?.id;
   const groups: string[] = [];
-  for (let id = owns ? groupOf(node?.groupId)?.parentGroupId : node?.groupId; id && id !== 'design:root'; id = groupOf(id)?.parentGroupId) groups.push(id);
+  for (let id = owns ? groupOf(node?.groupId)?.parentGroupId : node?.groupId; id && id !== DESIGN_ROOT_GROUP; id = groupOf(id)?.parentGroupId) groups.push(id);
   return { groups, selection: owns ? `group:${node!.groupId}` : `item:${nodeId}` };
 }
 

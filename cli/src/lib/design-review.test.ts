@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { designDocToPack } from './design-doc.js';
-import { exampleDesign } from '../example-design.js';
+import { exampleDesign } from '../test-project.js';
 import { openDesignReview, readDesignReviewHistories, readDesignReviewHistory } from './design-review.js';
 
 const roots: string[] = [];

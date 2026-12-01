@@ -37,7 +37,7 @@ function rerender<T>(render: () => T): T { hooks.cursor = 0; return render(); }
 afterEach(() => { vi.unstubAllGlobals(); hooks.slots = []; });
 
 it('wires graph Comment, fresh and same-item selection, and detail navigation through App', async () => {
-  vi.stubGlobal('document', { querySelector: () => null, getElementById: () => ({ textContent: JSON.stringify({ packVersion: 'v1', designDocument: { name: 'Design overview' }, viewState: {}, reviewState: {}, source: { map: { id: 'design' } }, graph: { nodes: [], groups: [], edges: [] } }) }) });
+  vi.stubGlobal('document', { querySelector: () => null, getElementById: () => ({ textContent: JSON.stringify({ packVersion: 'v1', designDocument: { name: 'Design overview' }, viewState: {}, source: { map: { id: 'design' } }, graph: { nodes: [], groups: [], edges: [] } }) }) });
   vi.stubGlobal('localStorage', { getItem: () => null });
   const { Drawer } = await import('../drawer.js');
   const { Diagram } = await import('../diagram.js');
@@ -116,7 +116,8 @@ it('reveals a saved quote on a hidden child instead of reconciling it to the col
 });
 
 it('opens All from the rail, preserves active scope, and scopes the Details tab to selection', async () => {
-  const { Drawer, CommentForm } = await import('../drawer.js');
+  const { Drawer } = await import('../drawer.js');
+  const { CommentEditor } = await import('../comment-editor.js');
   const props = { questionScope: 'all', setQuestionScope: vi.fn(), open: false, setOpen: vi.fn(), view: 'details' as const, setView: vi.fn(), commentScope: 'all', setCommentScope: vi.fn(), selected: null, diagram: { nodes: [], edges: [], nodeToVisible: {} }, focusKey: 8, annotations: [], setAnnotations: vi.fn(), onEdit: vi.fn(), onSelect: vi.fn(), onComment: vi.fn(), onOpenGroup: vi.fn() };
   const rail = elements(rerender(() => Drawer(props)));
   rail.find(node => node.props['aria-label']?.startsWith('All comments'))!.props.onClick!();
@@ -129,7 +130,7 @@ it('opens All from the rail, preserves active scope, and scopes the Details tab 
   for (const scope of ['all', 'group:design:root']) {
     const pane = elements(rerender(() => Drawer({ ...props, open: true, view: 'comments', commentScope: scope, selected: 'item:author' })));
     expect(pane.filter(node => node.props['aria-label']?.startsWith('All comments'))).toHaveLength(0);
-    const form = pane.find(node => node.type === CommentForm)!;
+    const form = pane.find(node => node.type === CommentEditor)!;
     expect(form.props.label).toBe('Comment on document');
     expect(form.props.focusKey).toBe(8);
     form.props.onSave!('General feedback');
@@ -147,7 +148,8 @@ it('opens All from the rail, preserves active scope, and scopes the Details tab 
 });
 
 it('filters and composes to an unselected target, then removes and adds options with actual comments', async () => {
-  const { Drawer, CommentForm, Comments } = await import('../drawer.js');
+  const { Drawer, Comments } = await import('../drawer.js');
+  const { CommentEditor } = await import('../comment-editor.js');
   let annotations: Annotation[] = [
     { id: 'node-note', packVersion: 'v1', target: { type: 'node', id: 'other' }, comment: 'Other feedback' },
     { id: 'edge-note', packVersion: 'v1', target: { type: 'edge', id: 'next' }, comment: 'Edge feedback' },
@@ -158,20 +160,20 @@ it('filters and composes to an unselected target, then removes and adds options 
   const pane = () => elements(rerender(() => Drawer({ questionScope: 'all', setQuestionScope: vi.fn(), open: true, setOpen: vi.fn(), view: 'comments', setView: vi.fn(), commentScope, setCommentScope: scope => { commentScope = scope; }, selected: 'item:author', diagram: { nodes: [], edges: [], nodeToVisible: {} }, focusKey: 8, annotations, setAnnotations: next => { annotations = next; }, onEdit: vi.fn(), onSelect, onComment, onOpenGroup: vi.fn() })));
   const options = () => pane().find(node => node.props.label === 'Comment scope')!.props.options;
   expect(options().map(option => option.value)).toEqual(['all', 'edge:next', 'item:other']);
-  expect(pane().find(node => node.type === CommentForm)!.props.label).toBe('Comment on author');
-  pane().find(node => node.type === CommentForm)!.props.onSave!('First author comment');
+  expect(pane().find(node => node.type === CommentEditor)!.props.label).toBe('Comment on author');
+  pane().find(node => node.type === CommentEditor)!.props.onSave!('First author comment');
   expect(options().map(option => option.value)).toContain('item:author');
   pane().find(node => node.props.label === 'Comment scope')!.props.onChange('item:other');
   expect(onSelect).not.toHaveBeenCalled();
   expect(pane().find(node => node.type === Comments)!.props.annotations?.map(note => note.id)).toEqual(['node-note']);
-  pane().find(node => node.type === CommentForm)!.props.onSave!('New other comment');
+  pane().find(node => node.type === CommentEditor)!.props.onSave!('New other comment');
   expect(onComment).toHaveBeenLastCalledWith({ type: 'node', id: 'other' }, 'New other comment');
   for (const id of ['node-note', 'new-3']) pane().find(node => node.type === Comments)!.props.onDelete!(id);
   expect(options().map(option => option.value)).not.toContain('item:other');
   expect(annotations.map(note => note.id)).toEqual(['edge-note', 'new-2']);
-  expect(pane().find(node => node.type === CommentForm)!.props.label).toBe('Comment on other');
+  expect(pane().find(node => node.type === CommentEditor)!.props.label).toBe('Comment on other');
   pane().find(node => node.props.label === 'Comment scope')!.props.onChange('edge:next');
-  pane().find(node => node.type === CommentForm)!.props.onSave!('More edge feedback');
+  pane().find(node => node.type === CommentEditor)!.props.onSave!('More edge feedback');
   expect(onComment).toHaveBeenLastCalledWith({ type: 'edge', id: 'next' }, 'More edge feedback');
 });
 
@@ -198,9 +200,9 @@ it('matches singleton and unknown canvas relationship scopes to their menu value
 });
 
 it('keeps a separate composer draft for each target', async () => {
-  const { CommentForm } = await import('../drawer.js');
+  const { CommentEditor } = await import('../comment-editor.js');
   const onSave = vi.fn();
-  const form = (draftKey: string) => elements(rerender(() => CommentForm({ draftKey, onSave })));
+  const form = (draftKey: string) => elements(rerender(() => CommentEditor({ draftKey, onSave })));
   const field = () => form('item:first').find(node => node.type === 'textarea')!;
   const textarea = field() as unknown as ReactElement<{ value: string; onChange: (event: { target: { value: string } }) => void }>;
   textarea.props.onChange({ target: { value: 'Keep this draft' } });

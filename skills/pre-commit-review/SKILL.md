@@ -62,7 +62,40 @@ Adjacent cleanup stays advisory and needs the user's approval before any edit, i
 
 ## Step 4: Fix
 
-- **Auto-fix**: read `auto-fix.md` and follow it
-- **Interactive**: read `interactive.md` and follow it
+Fix kept findings under the shared Implementation discipline in `orchestrator/AGENTS.md`, using focused checks for each fix. One verification owner gathers final completion evidence under Build verification, reusing valid results; do not repeat every completion command per finding. Approved adjacent work may run in parallel in its own checkout (Team mode), without blocking the main change.
 
-Report the reviewer's verdict, the findings you kept, the ones you declined with reasons, and the advisory list.
+### Auto-fix mode
+
+Work through the kept findings, MUST first, then SHOULD, then CONSIDER. Auto-fix is not approval to expand scope. If a fix breaks something, revert only your own conflicting change and try another approach.
+
+### Interactive mode (the default)
+
+Present the kept findings in **waves of up to 4** using the question tool (AskUserQuestion on Claude Code); on a host without one, use a numbered list in chat. Group related findings. "Fix all" never includes the advisory list. Format each wave like:
+
+```
+I found these issues in your changes. For each, choose: FIX / SKIP / DISCUSS
+
+1. [MUST | HARDCODE] `path/to/file.py:42`
+   Hardcoded timeout value `30` – should use config constant.
+   Suggested fix: Move to config, reference from there.
+
+2. [SHOULD | SSOT] `path/to/api/client.ts:15`
+   Duplicated error handling pattern – same try/catch in 3 functions.
+   Suggested fix: Reuse the existing handler in client.ts.
+
+3. [SHOULD | READABILITY] `path/to/component.tsx:88`
+   The new helper exposes parsing state its caller should not need.
+   Suggested fix: Return the parsed result and keep parsing state internal.
+
+4. [SHOULD | EDGE-CASE] `path/to/manager.py:120`
+   No null check on response before accessing `.status`.
+   Suggested fix: Add guard clause with appropriate error.
+
+Reply with numbers to fix (e.g., "1,2,4") or "all" or "skip all", and any notes on approach.
+```
+
+Fix the selected items, then present the next wave. Continue until every in-scope finding is addressed or the user says "done" or "skip the rest".
+
+### Report
+
+Report the reviewer's verdict, the findings you kept and the fixes made, the ones you declined with reasons, check evidence, any blockers, and the advisory list.

@@ -10,6 +10,7 @@ import {
   CLAUDE_SETTINGS_FILE,
   ACSTACK_OUTPUT_STYLE,
   VERIFICATION_KNOWLEDGE_FILE,
+  projectFile,
 } from '../lib/constants.js';
 import {
   getKey,
@@ -25,30 +26,35 @@ import {
   CHROMIUM_BINARIES,
   declaredBrowserModes,
   FALLBACK_FORBIDDEN,
+  frontendHelpersDir,
   isBrowserAxis,
   outputStyleOf,
   ORCHESTRATOR_AXIS_KEYS,
   ORCHESTRATOR_PROBES,
   ORCHESTRATORS,
+  projectHostContext,
+  projectSettings,
   remoteCdpPort,
   requiredHostAxisKeys,
   resolveBrowserMode,
+  workflowFlag,
   type BrowserMode,
   type ProjectHostContext,
+  type ProjectSettings,
 } from '../lib/host-status.js';
 import { findInstalledPlugin } from '../lib/claude-plugins.js';
 import { IMPECCABLE_PLUGIN, impeccableVersionNote } from '../lib/impeccable.js';
 import { cdpPortAnswers, firstBinaryOnPath, runCommand } from '../lib/host-probe.js';
-import { FRONTEND_VERIFICATION_KEY } from '../lib/project-keys.js';
-import type { LoadedProject } from './config.js';
+import { FRONTEND_VERIFICATION_KEY, projectKeyDefaultFlag } from '../lib/project-keys.js';
+import { findProjectRoot } from '../lib/project.js';
+import { readYaml } from '../lib/utils.js';
 
 /**
  * What `acstack config check` reports: the numbered checks, and the exit code
  * they add up to.
  *
- * `LoadedProject` is the one thing that crosses back to `config.ts`, and it
- * crosses as a type only. The command reads the project once and hands the
- * result here; nothing in this file goes and reads it again.
+ * `loadProject` reads project.yaml once for both `show` and `check`; the
+ * checks take its result rather than reading the file again.
  */
 
 /** One numbered check's outcome. Only `fail` ever changes the exit code. */
@@ -259,7 +265,7 @@ export function checkOrchestrators(report: CheckReport, config: GlobalConfig): v
 }
 
 /** Whether the machine can currently provide `mode`, and why not when it cannot. */
-async function browserModeWorks(
+export async function browserModeWorks(
   mode: BrowserMode,
   project: ProjectHostContext
 ): Promise<{ ok: boolean; detail: string }> {
@@ -702,4 +708,72 @@ export function checkOutputStyle(report: CheckReport, root: string): void {
   }
 
   report.line('info', id, 'outputStyle is not set by any settings file, so Claude Code uses its default');
+}
+
+/**
+ * Everything the project under the current directory says, read once.
+ *
+ * `host` is what the host checks need to know; `settings` is what `show`
+ * reports, and is null when there is no project here. Both come from the same
+ * single read of project.yaml, so the facts printed and the facts checked can
+ * never disagree about the same file.
+ */
+export interface LoadedProject {
+  /**
+   * The `workflow` flags the checks branch on, resolved against their
+   * defaults. Held here rather than on either type above: they say nothing
+   * about what the host has to provide and nothing `show` reports, but they
+   * decide what two of the check rows conclude.
+   */
+  workflow: ProjectWorkflow;
+  /**
+   * The directory holding .acstack/, or null when there is no project here.
+   * Carried so the checks that stat the project's own files have somewhere to
+   * stat them from.
+   */
+  root: string | null;
+  host: ProjectHostContext;
+  settings: ProjectSettings | null;
+  /** `frontend.helpers_dir` as stated, or null. Neither of the two above holds it. */
+  helpersDir: string | null;
+}
+
+/** What the project's `workflow` block says about the row that reads it. */
+interface ProjectWorkflow {
+  /** Whether a UI change gets verified in a real browser before it lands. */
+  frontendVerification: boolean;
+}
+
+/**
+ * The `workflow` flag `config check` reads, against the default
+ * `PROJECT_KEY_DEFAULTS` documents for it, so `config check` acts on the value
+ * `config get` reports. `undefined` is a project.yaml nobody found, which
+ * takes the default like a file that omits the key.
+ */
+function projectWorkflow(projectYaml: unknown): ProjectWorkflow {
+  return {
+    frontendVerification: workflowFlag(projectYaml, 'frontend_verification', projectKeyDefaultFlag),
+  };
+}
+
+export function loadProject(): LoadedProject {
+  const root = findProjectRoot();
+  if (!root) {
+    return {
+      root: null,
+      host: projectHostContext(undefined, false),
+      settings: null,
+      helpersDir: null,
+      workflow: projectWorkflow(undefined),
+    };
+  }
+
+  const yaml = readYaml(projectFile(root));
+  return {
+    root,
+    host: projectHostContext(yaml, true),
+    settings: projectSettings(yaml, true),
+    helpersDir: frontendHelpersDir(yaml),
+    workflow: projectWorkflow(yaml),
+  };
 }

@@ -128,7 +128,8 @@ codex_home="${CODEX_HOME:-${HOME}/.codex}"
 if [ -n "$plugin_root" ] && [ -d "$codex_home" ]; then
   codex_src="${plugin_root}/agents/codex"
   codex_dst="${codex_home}/agents"
-  marker="by scripts/gen-codex-agents.mjs"
+  # gen-agents.mjs still writes the old generator name so installed files stay recognized.
+  marker='by scripts/gen-codex-agents.mjs'
 
   if [ -d "$codex_src" ]; then
     mkdir -p "$codex_dst" 2>/dev/null
@@ -136,7 +137,7 @@ if [ -n "$plugin_root" ] && [ -d "$codex_home" ]; then
       [ -f "$src" ] || continue
       dst="${codex_dst}/$(basename "$src")"
 
-      if [ -e "$dst" ] && ! grep -qF "$marker" "$dst" 2>/dev/null; then
+      if [ -e "$dst" ] && ! grep -qE "$marker" "$dst" 2>/dev/null; then
         echo "acstack: ${dst} was not written by acstack - leaving it alone." >&2
         continue
       fi
@@ -154,7 +155,7 @@ if [ -n "$plugin_root" ] && [ -d "$codex_home" ]; then
     for dst in "$codex_dst"/*.toml; do
       [ -f "$dst" ] || continue
       [ -f "${codex_src}/$(basename "$dst")" ] && continue
-      grep -qF "$marker" "$dst" 2>/dev/null || continue
+      grep -qE "$marker" "$dst" 2>/dev/null || continue
       rm -f "$dst" && echo "acstack: removed retired Codex agent $(basename "$dst" .toml)" >&2
     done
   fi
@@ -190,6 +191,14 @@ if [ -n "$plugin_root" ]; then
   esac
 fi
 
+# Without its built output the CLI can only print a stack trace. Checked through
+# the wrapper's real path, which is where the wrapper loads it from.
+[ -n "$plugin_root" ] || exit 0
+if [ ! -f "$(dirname "$(readlink -f "$cli_wrapper")")/../dist/index.js" ]; then
+  echo "acstack: CLI not built (cli/dist missing); skipping orchestrator injection" >&2
+  exit 0
+fi
+
 # Fails outside Git or when the CLI names a fix; its message reaches the user on stderr.
 if ! project_folder=$("$cli_wrapper" project-data path); then
   exit 0
@@ -197,33 +206,11 @@ fi
 
 claude_md="${plugin_root}/orchestrator/AGENTS.md"
 
-if [ -z "$plugin_root" ] || [ ! -r "$claude_md" ]; then
-  echo "acstack: could not read orchestrator/AGENTS.md (CLAUDE_PLUGIN_ROOT=${plugin_root:-unset})" >&2
+if [ ! -r "$claude_md" ]; then
+  echo "acstack: could not read orchestrator/AGENTS.md (CLAUDE_PLUGIN_ROOT=${plugin_root})" >&2
   exit 0
 fi
 
-if ! command -v python3 >/dev/null 2>&1; then
-  echo 'acstack: python3 not found; skipping orchestrator injection' >&2
-  exit 0
-fi
-
-python3 - "$claude_md" "$project_folder" "$plugin_root" <<'PY'
-import json, re, sys
-path = sys.argv[1]
-with open(path, 'r', encoding='utf-8') as f:
-    content = f.read()
 # SessionStart reaches the lead session, so it keeps the lead block and drops the delegated one.
-content = re.sub(r'<!-- acstack:delegated:start -->[\s\S]*?<!-- acstack:delegated:end -->\n?', '', content)
-content = re.sub(r'<!-- acstack:lead:(start|end) -->\n?', '', content)
-content += "\n\nThis repository's ACStack project folder: " + sys.argv[2] + "\n"
-if sys.argv[3]:
-    content += "ACStack plugin root: " + sys.argv[3] + "\n"
-print(json.dumps({
-    "hookSpecificOutput": {
-        "hookEventName": "SessionStart",
-        "additionalContext": content,
-    }
-}))
-PY
-
+node "${plugin_root}/hooks/lib/orchestrator.mjs" "$project_folder" "$plugin_root"
 exit 0

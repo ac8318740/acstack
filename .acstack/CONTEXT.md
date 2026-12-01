@@ -22,17 +22,15 @@ The bridge lets an agent drive a real browser over the Chrome DevTools Protocol 
 
 A host declares its dev setup, and a project does not.
 
-**durable artifact** – Any text an agent writes that someone reads later without the conversation that produced it. It covers architecture decision records, glossary entries, living specs and their functional requirements, map nodes, handoff files, READMEs and docs, and pull request bodies. Chat replies and commit subject lines are not durable artifacts.
+**durable artifact** – Any text an agent writes that someone reads later without the conversation that produced it. It covers architecture decision records, glossary entries, map nodes, handoff files, READMEs and docs, and pull request bodies. Chat replies and commit subject lines are not durable artifacts.
 
 **engaged** – A handoff watcher outcome: the receiving agent has not acknowledged, but has read the handoff file or started using work tools. The work is underway. Never relaunch it elsewhere.
 
-**generated block** – The rendered map that `acstack node diagram` writes, bounded by the `<!-- acstack:diagram -->` markers. `node read` and `node walk` strip it from their human-readable output, and `--visuals` puts it back – see ADR 0014. A marker inside a fenced code block is prose about the markers, never a block.
-
-**hand-drawn diagram** – A diagram a person or an agent wrote into a node body by hand, outside the **generated block** markers. It is the explanation the node exists to give, so nothing strips it.
+**generated block** – The diagram block older maps hold between the `<!-- acstack:diagram -->` markers. The CLI no longer writes one. `node read` and `node walk` strip it from their human-readable output, and `--visuals` puts it back – see ADR 0014. A marker inside a fenced code block is prose about the markers, never a block.
 
 **host** – One developer machine, as distinct from the project it works in. The ACStack global config declares its dev setup, including which orchestrators the developer installed.
 
-**lead session** – The session a person talks to, at the top of the agent tree. It alone hands work over or compacts, because it alone owns the context-pressure quiet marker and the `.acstack/HANDOFF.md` anchor. A **child session** finds out it is not the lead by looking for its own transcript – see ADR 0007.
+**lead session** – The session a person talks to, at the top of the agent tree. It alone hands work over or compacts, because it alone owns the context-pressure quiet marker and the `<project folder>/HANDOFF.md` anchor. A **child session** finds out it is not the lead by looking for its own transcript – see ADR 0007.
 
 **opener** – A small HTTP service on the user's laptop. It stores a page rendered on a development virtual machine and serves it on an address only the laptop can reach (the loopback interface). It hands that address to the user's default browser, so a person sees the page – see **bridge** for the agent's route instead.
 

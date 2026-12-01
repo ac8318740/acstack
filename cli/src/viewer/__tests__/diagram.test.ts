@@ -10,7 +10,6 @@ let edgeNames: (string | undefined)[] = [];
 let flowProps: ReactFlowProps;
 let toggleGroup: ((groupId: string) => void) | undefined;
 const { mockPack } = vi.hoisted(() => ({ mockPack: {
-  documentKind: undefined as 'design' | undefined,
   graph: { groups: [], nodes: [{ id: 'app', sourceRefs: ['source-app'] }] },
   source: { references: [{ id: 'source-app', uri: 'elements/app.yaml' }] },
 } }));
@@ -30,7 +29,7 @@ vi.mock('@xyflow/react', async importOriginal => ({
   },
 }));
 vi.mock('../pack.js', () => ({ pack: mockPack }));
-afterEach(() => { vi.unstubAllGlobals(); mockPack.documentKind = undefined; });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 it.each([{ expanded: [] }, { expanded: ['app-group'] }])('requests a model anchor for group toggles from $expanded', ({ expanded }) => {
   const setExpanded = vi.fn();

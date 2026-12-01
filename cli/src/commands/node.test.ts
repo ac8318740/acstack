@@ -9,26 +9,13 @@
 // for the house style this follows.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { trackProject } from '../test-project.js';
+import { CLI_BIN, runCli, trackProject } from '../test-project.js';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { DIAGRAM_START, DIAGRAM_END } from '../lib/diagram.js';
 import { NODE_KINDS } from '../lib/nodes.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const CLI_BIN = join(__dirname, '..', '..', 'bin', 'acstack.js');
-
-function runCli(args: string[], opts: { cwd?: string; env?: NodeJS.ProcessEnv } = {}) {
-  return spawnSync(process.execPath, [CLI_BIN, ...args], {
-    encoding: 'utf-8',
-    cwd: opts.cwd,
-    env: { ...process.env, ...opts.env },
-    // Bounded so a hung child can never hang the test run.
-    timeout: 10_000,
-  });
-}
 
 /**
  * Runs `<producer> | acstack <args>` through a real shell.

@@ -78,7 +78,6 @@ function sampleHierarchicalPack() {
       expandedGroups: ['group-sign-in'],
       semanticZoom: 'business',
     },
-    reviewState: {},
   };
 }
 
@@ -124,11 +123,10 @@ describe('alignment pack renderer', () => {
     expect(html).toContain('Known customers can use trusted payment options');
   });
 
-  it('includes approve and request-changes review actions tied to the pack version', async () => {
+  it('includes the design approval action tied to the pack version', async () => {
     const html = await renderSamplePack();
 
     expect(html).toMatch(/approve/i);
-    expect(html).toMatch(/request\s+changes/i);
     expect(html).toContain('pack-2026-10-12.281');
   });
 

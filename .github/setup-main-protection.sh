@@ -21,7 +21,7 @@
 # not repository administration.
 #
 # The script reads the change back and refuses to report success on an unverified write.
-# docs/adr/0010-promote-dev-to-main-by-fast-forward.md records the reasoning.
+# .acstack/decisions/0010-promote-dev-to-main-by-fast-forward.md records the reasoning.
 
 set -euo pipefail
 

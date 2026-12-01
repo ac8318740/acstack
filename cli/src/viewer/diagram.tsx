@@ -9,6 +9,7 @@ import { ElementMetadata } from './element-metadata.js';
 import { CARD_WIDTH, commentsOn, diagramBounds, fitViewport, LABEL_WIDTH, revealViewport, type Diagram as DiagramModel, type DiagramEdge, type DiagramNode, type MeasuredGeometry } from './alignment-graph.js';
 import type { DiagramOrientation } from '../lib/alignment-packs.js';
 import { pack } from './pack.js';
+import { DESIGN_ROOT_GROUP } from '../lib/alignment-review-protocol.js';
 
 export type Zoom = 'business' | 'technical';
 export type ViewportAnchor = { key: string; before: DiagramModel; node: Pick<DiagramNode, 'id' | 'x' | 'y'> };
@@ -280,9 +281,8 @@ export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selecte
     <RestoreToggleFocus diagram={diagram} layoutKey={layoutKey} requestedKey={`${expansionKey(expanded)}:${zoom}`} expanded={expanded} pending={pending} canvas={canvas} />
     <Background gap={20} size={1.2} />
     <Panel position="top-left" className="toolbar">
-      {pack.documentKind === 'design' ? <label className="metadata-toggle"><input type="checkbox" checked={zoom === 'technical'} onChange={event => { pending.current = null; setZoom(event.target.checked ? 'technical' : 'business'); }} /> Show source metadata</label>
-        : <div className="segmented" role="radiogroup" aria-label="Detail level">{(['business', 'technical'] as const).map(value => <label key={value}><input type="radio" name="detail-level" checked={zoom === value} onChange={() => setZoom(value)} />{value === 'business' ? 'Business' : 'Technical'}</label>)}</div>}
-      <div className="segmented"><button type="button" onClick={() => { pending.current = null; setExpanded(pack.graph.groups.map(group => group.id)); }}>Expand all</button><button type="button" onClick={() => { pending.current = null; setExpanded(pack.documentKind === 'design' ? ['design:root'] : []); }}>Collapse all</button></div>
+      <label className="metadata-toggle"><input type="checkbox" checked={zoom === 'technical'} onChange={event => { pending.current = null; setZoom(event.target.checked ? 'technical' : 'business'); }} /> Show source metadata</label>
+      <div className="segmented"><button type="button" onClick={() => { pending.current = null; setExpanded(pack.graph.groups.map(group => group.id)); }}>Expand all</button><button type="button" onClick={() => { pending.current = null; setExpanded([DESIGN_ROOT_GROUP]); }}>Collapse all</button></div>
       {pack.graph.nodes.some(node => node.change) && <div className="segmented" role="radiogroup" aria-label="Design state">{(['changes', 'before', 'after'] as const).map(value => <button key={value} type="button" role="radio" aria-checked={phase === value} onClick={() => setPhase(value)}>{value === 'changes' ? 'Changes' : value === 'before' ? 'Before' : 'After'}</button>)}</div>}
     </Panel>
     {pack.designDocument?.questions?.length ? <Panel position="bottom-right" className="question-legend"><button type="button" className="btn" onClick={() => onQuestions(null)}><ListTodo size={14} aria-hidden="true" /> Design questions</button></Panel> : null}

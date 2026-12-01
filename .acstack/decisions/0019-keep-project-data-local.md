@@ -1,5 +1,7 @@
 # Keep project data local under .acstack
 
+Superseded by [0026](0026-durable-records-in-the-repo-live-state-global.md).
+
 ACStack keeps project records under `.acstack/` to exclude feedback and local settings from routine commits. Native Git exceptions let each project choose which parts to share. Existing projects move through an explicit offline migration.
 
 ## Consequences

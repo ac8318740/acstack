@@ -15,19 +15,9 @@ ACStack is an agentic coding stack. It helps coding agents clarify requirements,
     - Review depth follows the risks a change affects; adjacent cleanup is advisory unless you approve it
     - `orchestrator/AGENTS.md` holds the shared policy every host loads
 
-```mermaid
-flowchart TD
-    Q{"What kind of<br/>request is this?"} -->|"clear enough to build"| IM["Build it<br/>(/acstack:implement)"]
-    Q -->|"something stopped working"| QF["Find the root cause first<br/>(/acstack:fix)"]
-    Q -->|"still has open questions"| MP["Answer them first<br/>(/acstack:map)"]
-    MP -->|"once the questions are answered"| IM
-    IM --> C["Review and commit<br/>(/acstack:commit)"]
-    QF --> C
-```
-
 ## Install
 
-ACStack supports [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex), and [pi](https://pi.dev). Each needs Node.js 20 or later.
+ACStack supports [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex), and [pi](https://pi.dev). Each needs Node.js 22 or later.
 
 After installing, use `/acstack:implement`, `/acstack:fix`, or `/acstack:map` in any Git repository. Without project configuration, ACStack follows repository instructions and discovers tooling from manifests, tests, and CI. Run `/acstack:setup` only when you want saved project settings or features that need storage, such as maps.
 
@@ -60,10 +50,10 @@ codex plugin add acstack@ac-agentic-coding
 
 ### pi
 
-ACStack on pi delegates through `@tintinweb/pi-subagents` or `pi-subagents`.
+ACStack on pi delegates through `ac-teams`, `@tintinweb/pi-subagents`, or `pi-subagents`. Install one of them:
 
 ```
-pi install npm:@tintinweb/pi-subagents
+pi install npm:ac-teams
 pi install npm:acstack
 ```
 
@@ -80,9 +70,10 @@ When an ACStack skill or the ACStack orchestrator says to launch a subagent, you
     - It links the CLI at `~/.claude/acstack/bin/acstack`
     - It adds the orchestrator instructions in Git repositories and re-injects a handoff after a compaction
     - It suggests compacting or handing off as the context fills: first at 200k tokens or half the window, urgently at 500k tokens or 80% of the window, whichever is lower
-- Both subagent packages find ACStack's agents through `pi.subagents` in `package.json`
+- `@tintinweb/pi-subagents` and `pi-subagents` find ACStack's agents through `pi.subagents` in `package.json`
     - The agents use your subagent package's default model
-    - ACStack warns at session start when pi offers neither the `Agent` nor the `subagent` tool
+    - ac-teams does not load agents by name; the brief carries the role (see [docs/host-tools.md](docs/host-tools.md))
+    - ACStack warns at session start when pi offers none of the `team_agent`, `Agent`, or `subagent` tools
     - For `pi-subagents`, set `"toolActivation": "eager"` in `~/.pi/agent/extensions/subagent/config.json` to offer `subagent` from the first turn, then restart pi
 - With `@juicesharp/rpiv-ask-user-question` and Herdr's pi integration installed, Herdr shows the session as blocked while pi waits for your answer
 
@@ -91,26 +82,10 @@ When an ACStack skill or the ACStack orchestrator says to launch a subagent, you
 Pick by what is in your way: nothing, a bug, or an unanswered question.
 
 - **The request is clear enough to build**: run `/acstack:implement`
-    - It works solo or as a team, using ACStack's agents where they help
-    - A one-line change stays a one-line change
-- **Something already built stopped working**: run `/acstack:fix`
-    - The agent finds the root cause before it edits anything
-- **The request still has open questions**: run `/acstack:map`
-    - The agent interviews you one round at a time
-    - Each round asks every question that can be answered next, each with the agent's recommended answer, so you react instead of writing from scratch
-    - If the repository keeps decisions, the agent records each one under `.acstack/decisions/`
-    - When one conversation cannot settle every question, the agent stores them as a map you work through across sessions
+- **Something already built stopped working**: run `/acstack:fix`; the agent finds the root cause before it edits anything
+- **The request still has open questions**: run `/acstack:map`; the agent interviews you in rounds, each question with a recommended answer, and keeps questions one conversation cannot settle as a map you work through across sessions
 
-### What a map holds
-
-A **map** is a to-do graph ACStack keeps for one piece of work. Each **node** on it is one question to answer or one piece of work to do.
-
-- Each node has a status (`fog`, `open`, `claimed`, `resolved`, or `out-of-scope`) and says who answers it
-- Each node links to the answer that raised it and to the nodes that must finish first
-- The **frontier** is the open nodes with nothing unfinished blocking them: what is ready to start
-- Nodes live in GitHub issues, or in markdown files under `<project folder>/maps/`, chosen with you on first use; `workflow.maps.tracker` in `project.yaml` records the choice
-
-[docs/workflows.md](docs/workflows.md) links each step to the skill that owns it and defines the map vocabulary.
+[docs/workflows.md](docs/workflows.md) shows the full route, which skill owns each step, and what a map holds.
 
 ## Configure a project and a machine
 

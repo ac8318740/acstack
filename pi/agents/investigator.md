@@ -1,5 +1,5 @@
 ---
-# Generated from agents/investigator.md by scripts/gen-pi-agents.mjs.
+# Generated from agents/investigator.md by scripts/gen-agents.mjs.
 # Do not edit. Change the markdown and re-run the generator.
 name: investigator
 description: Read-only investigator. Answers one bounded question about a codebase or source, keeping raw discovery out of the parent's context, and reports findings with evidence.

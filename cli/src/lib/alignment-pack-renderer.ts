@@ -27,7 +27,7 @@ export function renderAlignmentPackHtml(pack: AlignmentPack): string {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${escapeHtml(pack.source.map.id)} · ${pack.documentKind === 'design' ? 'Design document' : 'Alignment review'}</title>
+  <title>${escapeHtml(pack.source.map.id)} · Design document</title>
   <style>${VIEWER_CSS}</style>
 </head>
 <body>

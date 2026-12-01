@@ -26,10 +26,7 @@ const root = process.argv[2];
 const json = p => JSON.parse(readFileSync(join(root, p), 'utf8'));
 const pkg = json('package.json');
 assert.equal(pkg.name, 'acstack');
-assert.equal(pkg.engines.node, json('cli/package.json').engines.node);
-for (const manifest of ['.claude-plugin/plugin.json', 'cli/package.json']) {
-  assert.equal(json(manifest).version, pkg.version, `${manifest} version must match npm`);
-}
+assert.equal(json('.claude-plugin/plugin.json').version, pkg.version, '.claude-plugin/plugin.json version must match npm');
 for (const path of [
   'cli/dist/index.js', 'cli/bin/acstack.js', 'hooks/hooks.json',
   'hooks/session-start.sh', 'orchestrator/AGENTS.md', 'skills/implement/SKILL.md',

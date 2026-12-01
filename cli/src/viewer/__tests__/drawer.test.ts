@@ -3,15 +3,16 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import { pack } from '../pack.js';
 import type { DrawerView } from '../drawer.js';
-import { commentScopeOptions, clampDrawerWidth, CommentForm, Comments, Details, DocumentOverview, Drawer as ActualDrawer, drawerWidthForKey, drawerWidthLimit, commentContext } from '../drawer.js';
+import { CommentEditor } from '../comment-editor.js';
+import { commentScopeOptions, clampDrawerWidth, Comments, Details, DocumentOverview, Drawer as ActualDrawer, drawerWidthForKey, drawerWidthLimit, commentContext } from '../drawer.js';
 
-vi.mock('../pack.js', () => ({
+vi.mock('../pack.js', () => {
+  const mock = {
   liveComments: false,
   useReviewAnnotations: () => ({ annotations: [], setAnnotations: vi.fn(), syncState: undefined, flush: undefined, retry: vi.fn() }),
   targetLabel: () => 'Project developer',
-  diagramId: () => 'item:author',
+  diagramId: (target: { type: string; id: string }) => `${target.type === 'node' ? 'item' : target.type}:${target.id}`,
   pack: {
-    documentKind: 'design',
     designDocument: { name: 'Checkout design', summary: 'Customers place an order', detail: '## Customer journey\n\nReview the **basket**, then pay.\n\n| Decision | Status |\n| --- | --- |\n| Native conversion | **Blocked** |\n\n<script>alert(1)</script>' },
     graph: {
       groups: [{ id: 'owned', ownerNodeId: 'author', label: 'Owned group' }, { id: 'legacy', label: 'Legacy group' }],
@@ -26,7 +27,9 @@ vi.mock('../pack.js', () => ({
     },
     source: { references: [] },
   },
-}));
+  };
+  return { ...mock, labelOf: (id: string) => mock.pack.graph.nodes.find(node => node.id === id)?.label ?? id };
+});
 
 function Drawer(props: Omit<ComponentProps<typeof ActualDrawer>, 'view' | 'commentScope' | 'setCommentScope' | 'questionScope' | 'setQuestionScope'> & { view: DrawerView | 'all-comments' | 'document-comments'; commentScope?: string }) {
   const { view } = props;
@@ -164,7 +167,7 @@ it('keeps bidirectional meaning explicit with labeled endpoint rows', () => {
 });
 
 it('labels the comment field visibly and exposes the posting action and shortcut', () => {
-  const html = renderToStaticMarkup(createElement(CommentForm, { onSave: vi.fn() }));
+  const html = renderToStaticMarkup(createElement(CommentEditor, { onSave: vi.fn() }));
   expect(html).toMatch(/<label\b[^>]*\sfor="([^"]+)"[^>]*>Your comment<\/label><textarea\b[^>]*\sid="\1"/);
   expect(html).toContain('Post comment');
   expect(html).toContain('<kbd>Enter</kbd>');

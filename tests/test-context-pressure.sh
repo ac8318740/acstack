@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local test harness for context-pressure.sh (Stop / SessionStart hook).
+# Local test harness for context-pressure.mjs (Stop / SessionStart hook).
 #
 # Simulates exactly what Claude Code sends the hook (a JSON payload on stdin)
 # and asserts the hook's behavior end-to-end: the stop_hook_active
@@ -36,7 +36,7 @@
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-HOOK="${SCRIPT_DIR}/../hooks/context-pressure.sh"
+HOOK="${SCRIPT_DIR}/../hooks/context-pressure.mjs"
 HOOKS_JSON="${SCRIPT_DIR}/../hooks/hooks.json"
 
 WORK="$(mktemp -d)"
@@ -247,7 +247,7 @@ run_hook() {
     STATE_SEQ=$((STATE_SEQ + 1))
     dir="$WORK/state_$STATE_SEQ"
   fi
-  OUT="$(printf '%s' "$payload" | env "$@" ACSTACK_CONTEXT_PRESSURE_DIR="$dir" bash "$HOOK" 2>"$WORK/stderr.log")"
+  OUT="$(printf '%s' "$payload" | env "$@" ACSTACK_CONTEXT_PRESSURE_DIR="$dir" node "$HOOK" 2>"$WORK/stderr.log")"
   RC=$?
   ERR="$(cat "$WORK/stderr.log" 2>/dev/null)"
   if [ -n "$ERR" ]; then
@@ -327,9 +327,9 @@ json.loads(os.environ["ACSTACK_TEST_OUT"])
 # ---------------------------------------------------------------------------
 # Case 0: hook script exists and is valid bash
 # ---------------------------------------------------------------------------
-echo "Case 0: hook script exists and is valid bash"
-check "hooks/context-pressure.sh exists"   '[ -f "$HOOK" ]'
-check "hooks/context-pressure.sh passes bash -n" 'bash -n "$HOOK" 2>/dev/null'
+echo "Case 0: hook script exists and is valid JavaScript"
+check "hooks/context-pressure.mjs exists"   '[ -f "$HOOK" ]'
+check "hooks/context-pressure.mjs passes node --check" 'node --check "$HOOK" 2>/dev/null'
 
 # ---------------------------------------------------------------------------
 # Case 1: hooks.json registers the hook under Stop and SessionStart only
@@ -337,7 +337,7 @@ check "hooks/context-pressure.sh passes bash -n" 'bash -n "$HOOK" 2>/dev/null'
 # SubagentStop is deliberately absent: the hook never nudges a subagent or a
 # teammate, so registering it there would only burn a process on every agent
 # that finishes.
-echo "Case 1: hooks.json registers context-pressure.sh under Stop and SessionStart, not SubagentStop"
+echo "Case 1: hooks.json registers context-pressure.mjs under Stop and SessionStart, not SubagentStop"
 HOOKS_JSON_CHECK="$(ACSTACK_HOOKS_JSON="$HOOKS_JSON" python3 -c '
 import json, os
 
@@ -353,7 +353,7 @@ def has_registration(event):
     for entry in data.get("hooks", {}).get(event, []):
         for h in entry.get("hooks", []):
             cmd = h.get("command", "")
-            if h.get("type") == "command" and "context-pressure.sh" in cmd and "CLAUDE_PLUGIN_ROOT" in cmd:
+            if h.get("type") == "command" and "context-pressure.mjs" in cmd and "CLAUDE_PLUGIN_ROOT" in cmd:
                 return True
     return False
 
