@@ -42,7 +42,7 @@ beforeEach(() => {
   hooks.slots = [];
   hooks.cursor = 0;
   hooks.effects = [];
-  vi.stubGlobal('document', { querySelector: () => null, getElementById: () => ({ textContent: JSON.stringify({ packVersion: 'v1', viewState: {}, reviewState: {}, source: { map: { id: 'design' } }, graph: { nodes: [], groups: [], edges: [] } }) }) });
+  vi.stubGlobal('document', { querySelector: () => null, getElementById: () => ({ textContent: JSON.stringify({ packVersion: 'v1', viewState: {}, source: { map: { id: 'design' } }, graph: { nodes: [], groups: [], edges: [] } }) }) });
 });
 afterEach(() => { vi.unstubAllGlobals(); });
 it('shares one main callback across both surfaces, changes only comment, and reloads existing storage', async () => {

@@ -171,5 +171,5 @@ if [ "$(node -p 'process.features.typescript || ""' 2>/dev/null)" != strip ]; th
   skipped=$((skipped + 1))
   exit 0
 fi
-node --no-warnings "$ROOT/tests/integration/herdr-pi-status.mjs" "$WORK/herdr-agent-state.ts"
+node --no-warnings "$ROOT/tests/herdr-pi-status.mjs" "$WORK/herdr-agent-state.ts"
 passed=$((passed + 1))

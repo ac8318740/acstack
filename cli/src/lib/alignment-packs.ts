@@ -117,34 +117,14 @@ const ViewStateSchema = z
   })
   .strict();
 
-export const REVIEW_STATUSES = ['approved', 'changes-requested'] as const;
-export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
-
-const ApprovalSchema = z
-  .object({
-    packVersion: z.string().min(1),
-    status: z.enum(REVIEW_STATUSES),
-    approvedBy: z.string().min(1).optional(),
-    approvedAt: z.string().min(1).optional(),
-  })
-  .strict();
-
-// Shared by the pack and by a review posted back to `acstack align-viewer`, so the two cannot drift.
-export const ReviewStateSchema = z
-  .object({
-    approval: ApprovalSchema.optional(),
-  })
-  .strict()
-  .default({});
-
-// One reviewer comment. Same shape as AnnotationEvent in alignment-feedback.ts, which reads them back.
+// One reviewer comment.
 export const ReviewAnnotationSchema = z
   .object({
     packVersion: z.string().min(1),
     target: z.object({ type: z.enum(['node', 'group', 'edge', 'aggregateEdge']), id: z.string().min(1) }).strict(),
     selectedText: z.string().min(1).optional(),
     sourceRef: z.string().min(1).optional(),
-    // A comment on an element's mock anchors here (bridge spec, comment targets). No selections means the whole mock.
+    // A comment on an element's mock anchors here. No selections means the whole mock.
     mock: z.object({
       path: z.string().min(1),
       variant: z.string().min(1).max(1024).optional(),
@@ -164,8 +144,6 @@ export type ReviewAnnotation = z.infer<typeof ReviewAnnotationSchema>;
 
 export const AlignmentPackSchema = z
   .object({
-    // Optional so legacy alignment packs keep their existing framing.
-    documentKind: z.literal('design').optional(),
     designDocument: z.object({
       id: z.string().min(1), name: z.string().min(1), summary: z.string().min(1), detail: z.string().optional(),
       questions: z.array(MapQuestionSchema).max(100).optional(),
@@ -184,7 +162,6 @@ export const AlignmentPackSchema = z
       .strict(),
     graph: AlignmentGraphSchema,
     viewState: ViewStateSchema,
-    reviewState: ReviewStateSchema,
   })
   .strict()
   .superRefine((pack, ctx) => {
@@ -198,13 +175,6 @@ export const AlignmentPackSchema = z
       if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['graph', 'groups', index, 'ownerNodeId'], message });
       owners.add(group.ownerNodeId);
     }
-    if (pack.reviewState.approval && pack.reviewState.approval.packVersion !== pack.packVersion) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['reviewState', 'approval', 'packVersion'],
-        message: 'approval pack version must match pack version',
-      });
-    }
   });
 
 export type SourceReference = z.infer<typeof SourceReferenceSchema>;
@@ -215,62 +185,3 @@ export type AggregateEdge = z.infer<typeof AggregateEdgeSchema>;
 export type AlignmentGraph = z.infer<typeof AlignmentGraphSchema>;
 export type AlignmentPack = z.infer<typeof AlignmentPackSchema>;
 export type ViewState = z.infer<typeof ViewStateSchema>;
-
-function aggregateKey(fromGroupId: string, toGroupId: string): string {
-  return `${fromGroupId}\u0000${toGroupId}`;
-}
-
-function generatedAggregateLabel(fromGroup: AlignmentGroup, toGroup: AlignmentGroup): string {
-  return `${fromGroup.label} affects ${toGroup.label}`;
-}
-
-function aggregateId(fromGroupId: string, toGroupId: string): string {
-  return `aggregate-${fromGroupId}-to-${toGroupId}`;
-}
-
-function groupIsExpanded(groupId: string, viewState: ViewState): boolean {
-  return viewState.globalDepth > 1 || viewState.expandedGroups.includes(groupId);
-}
-
-export function deriveAggregateEdges(graph: AlignmentGraph, viewState: ViewState): AggregateEdge[] {
-  const groupsById = new Map(graph.groups.map(group => [group.id, group]));
-  const nodesById = new Map(graph.nodes.map(node => [node.id, node]));
-  const declaredAggregates = new Map(
-    graph.aggregateEdges.map(edge => [aggregateKey(edge.fromGroupId, edge.toGroupId), edge])
-  );
-  const aggregates = new Map<string, AggregateEdge>();
-
-  for (const edge of graph.edges) {
-    const fromNode = nodesById.get(edge.fromNodeId);
-    const toNode = nodesById.get(edge.toNodeId);
-    if (!fromNode || !toNode || fromNode.groupId === toNode.groupId) continue;
-
-    const fromGroup = groupsById.get(fromNode.groupId);
-    const toGroup = groupsById.get(toNode.groupId);
-    if (!fromGroup || !toGroup) continue;
-    if (groupIsExpanded(fromGroup.id, viewState) && groupIsExpanded(toGroup.id, viewState)) continue;
-
-    const key = aggregateKey(fromGroup.id, toGroup.id);
-    const declared = declaredAggregates.get(key);
-    const existing = aggregates.get(key);
-
-    if (existing) {
-      existing.childEdgeIds.push(edge.id);
-      existing.sourceRefs = [...new Set([...existing.sourceRefs, ...edge.sourceRefs])];
-      if (!declared?.label && !existing.label && edge.aggregateLabel) existing.label = edge.aggregateLabel;
-      continue;
-    }
-
-    aggregates.set(key, {
-      id: declared?.id ?? aggregateId(fromGroup.id, toGroup.id),
-      fromGroupId: fromGroup.id,
-      toGroupId: toGroup.id,
-      childEdgeIds: [edge.id],
-      label: declared?.label ?? edge.aggregateLabel ?? generatedAggregateLabel(fromGroup, toGroup),
-      summary: declared?.summary ?? edge.summary,
-      sourceRefs: [...new Set([...(declared?.sourceRefs ?? []), ...edge.sourceRefs])],
-    });
-  }
-
-  return [...aggregates.values()];
-}

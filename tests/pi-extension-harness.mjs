@@ -13,6 +13,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const work = process.env.ACSTACK_TEST_WORK;
 const home = process.env.HOME;
 const ext = await import(path.join(root, 'pi', 'extension.ts'));
+const pressure = await import(path.join(root, 'hooks', 'context-pressure.mjs'));
+const { consumeHandoff } = await import(path.join(root, 'hooks', 'session-start-handoff.mjs'));
 
 function check(name, cond, detail = '') {
   console.log(cond ? `ok ${name}` : `not ok ${name}${detail ? `: ${detail}` : ''}`);
@@ -381,11 +383,11 @@ for (const delegated of [false, true]) {
   const hookHome = path.join(work, 'hook-home');
   fs.mkdirSync(path.join(hookHome, '.claude'), { recursive: true });
   fs.writeFileSync(path.join(hookHome, '.claude', 'settings.json'), '{"outputStyle": "acstack:ac-writing-style"}\n');
-  const hookOut = execFileSync('bash', [path.join(root, 'hooks', 'ac-writing-style-reminder.sh')], {
-    cwd: work, input: '', env: { ...process.env, HOME: hookHome, CLAUDE_PLUGIN_ROOT: root },
+  const hookOut = execFileSync('node', [path.join(root, 'hooks', 'communication-standard.mjs')], {
+    cwd: work, input: '{"hook_event_name":"UserPromptSubmit"}', env: { ...process.env, HOME: hookHome, CLAUDE_PLUGIN_ROOT: root },
   }).toString();
   const hookContext = JSON.parse(hookOut).hookSpecificOutput.additionalContext;
-  check('the default reminder matches hooks/ac-writing-style-reminder.sh', onResult?.message?.content === hookContext);
+  check('the default reminder matches hooks/communication-standard.mjs', onResult?.message?.content === hookContext);
 
   await reg.commands['acstack-writing-style'].handler('off', ctx);
   const off = promptEvent();
@@ -488,14 +490,21 @@ for (const delegated of [false, true]) {
   check('the default severe mark caps at 80% of a small window',
     (await settleSmall(170000))?.entries[0].content.includes('past the 160,000 severe mark'));
 
-  check('reads flow-style thresholds',
-    JSON.stringify(ext.readHandoffConfig('workflow:\n  handoff:\n    context_thresholds: [40%, 600000]\n').context_thresholds)
-      === '["40%","600000"]');
+  const flow = newProject('pressure-flow');
+  fs.writeFileSync(path.join(projectFolder(flow), 'project.yaml'),
+    'workflow:\n  handoff:\n    context_thresholds: [40%, 600000]\n    memory_mb: 4096\n');
+  const flowCfg = pressure.handoffConfig(flow);
+  check('reads flow-style thresholds', JSON.stringify(flowCfg.context_thresholds) === '["40%","600000"]');
+  check('reads memory_mb', flowCfg.memory_mb === 4096);
+  const userConfig = path.join(process.env.ACSTACK_HOME, 'config.json');
+  const savedUserConfig = fs.existsSync(userConfig) ? fs.readFileSync(userConfig, 'utf8') : undefined;
+  fs.writeFileSync(userConfig, '{"workflow":{"handoff":{"nudge_warn":7,"context_thresholds":["40%",600000]}}}');
   check('reads handoff preferences from the user-level config.json',
-    JSON.stringify(ext.readUserHandoffConfig('{"workflow":{"handoff":{"nudge_warn":7,"context_thresholds":["40%",600000]}}}'))
-      === '{"nudge_warn":7,"context_thresholds":["40%","600000"]}');
-  check('ignores a malformed user-level config.json',
-    JSON.stringify(ext.readUserHandoffConfig('{not json')) === '{}');
+    JSON.stringify(pressure.handoffConfig(newProject('pressure-user'))) === '{"nudge_warn":7,"context_thresholds":["40%","600000"]}');
+  fs.writeFileSync(userConfig, '{not json');
+  check('ignores a malformed user-level config.json', JSON.stringify(pressure.handoffConfig(newProject('pressure-bad-user'))) === '{}');
+  if (savedUserConfig === undefined) fs.rmSync(userConfig);
+  else fs.writeFileSync(userConfig, savedUserConfig);
 }
 
 // --- memory pressure and the restart tool -----------------------------------------
@@ -504,7 +513,6 @@ for (const delegated of [false, true]) {
   check('reads RSS plus swap in MB', ext.processMemoryMb('Name:\tpi\nVmRSS:\t 2097152 kB\nVmSwap:\t 1048576 kB\n') === 3072);
   check('memory without swap is RSS alone', ext.processMemoryMb('VmRSS:\t 1048576 kB\n') === 1024);
   check('no memory reading without VmRSS', ext.processMemoryMb('') === undefined);
-  check('reads memory_mb', ext.readHandoffConfig('workflow:\n  handoff:\n    memory_mb: 4096\n').memory_mb === 4096);
   check('memory nudge shows MB below 1 GB', ext.memoryNudge(200, { memory_mb: 1 }, undefined, true, 's')?.reason.includes('about 200 MB'));
   check('restart keeps launch options but not the session or messages',
     JSON.stringify(ext.relaunchArgs(['-ne', '-e', 'x.ts', '--session', 'old', '--model=m', '-c', '@f.md', 'hello', '--', '--tools']))
@@ -598,7 +606,7 @@ for (const delegated of [false, true]) {
 // --- context pressure: parity with the Claude hook ------------------------------
 
 {
-  // The same tokens and project.yaml through hooks/context-pressure.sh and
+  // The same tokens and project.yaml through hooks/context-pressure.mjs and
   // through the extension must produce the same nudge.
   const reg = load();
   const dir = newProject('pressure-parity');
@@ -612,7 +620,7 @@ for (const delegated of [false, true]) {
     const usage = { input_tokens: tokens - 1000, cache_read_input_tokens: 600, cache_creation_input_tokens: 400 };
     fs.writeFileSync(transcript,
       `${JSON.stringify({ type: 'assistant', message: { model: 'claude-opus-5-5', usage } })}\n`);
-    const out = execFileSync('bash', [path.join(root, 'hooks', 'context-pressure.sh')], {
+    const out = execFileSync('node', [path.join(root, 'hooks', 'context-pressure.mjs')], {
       cwd: dir,
       input: JSON.stringify({ hook_event_name: 'Stop', session_id: sessionId, transcript_path: transcript }),
       env: { ...process.env, ACSTACK_CONTEXT_PRESSURE_DIR: hookState },
@@ -625,12 +633,12 @@ for (const delegated of [false, true]) {
 
   const warnHook = hookReason(210000, 'parity-warn');
   const warnPi = await piReason(210000, 'parity-warn');
-  check('the warn nudge matches hooks/context-pressure.sh',
+  check('the warn nudge matches hooks/context-pressure.mjs',
     warnHook !== undefined && warnHook === warnPi && warnHook.startsWith('Context check: '), `hook: ${warnHook}\npi:   ${warnPi}`);
 
   const severeHook = hookReason(310000, 'parity-severe');
   const severePi = await piReason(310000, 'parity-severe');
-  check('the severe nudge matches hooks/context-pressure.sh',
+  check('the severe nudge matches hooks/context-pressure.mjs',
     severeHook !== undefined && severeHook === severePi && severeHook.startsWith('Context check (urgent)'), `hook: ${severeHook}\npi:   ${severePi}`);
 }
 
@@ -654,12 +662,12 @@ for (const delegated of [false, true]) {
   const parityFile = path.join(projectFolder(parity), 'HANDOFF.md');
   const anchor = '---\nacstack_handoff: 1\nmap: parity\ncreated: 2026-10-11T05:00:00Z\n---\n\n## Next action\nShip it\n';
   fs.writeFileSync(parityFile, anchor);
-  const hookOut = execFileSync('bash', [path.join(root, 'hooks', 'session-start-handoff.sh')], {
+  const hookOut = execFileSync('node', [path.join(root, 'hooks', 'session-start-handoff.mjs')], {
     cwd: parity, input: '{"source":"compact"}',
   }).toString();
   const hookContext = JSON.parse(hookOut).hookSpecificOutput.additionalContext;
   fs.writeFileSync(parityFile, anchor);
-  check('the handoff message matches hooks/session-start-handoff.sh', ext.consumeHandoff(path.join(projectFolder(parity))) === hookContext);
+  check('the handoff message matches hooks/session-start-handoff.mjs', consumeHandoff(path.join(projectFolder(parity))) === hookContext);
 
   fs.writeFileSync(active, '# my own notes\n');
   await fire(reg, 'session_compact', { type: 'session_compact' }, makeCtx(dir));

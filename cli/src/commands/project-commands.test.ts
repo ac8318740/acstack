@@ -12,7 +12,6 @@
 // be read, a file that cannot be read, a directory that cannot be written
 // into.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { spawnSync } from 'node:child_process';
 import {
   mkdtempSync,
   mkdirSync,
@@ -23,25 +22,12 @@ import {
   chmodSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { trackProject } from '../test-project.js';
+import { join } from 'node:path';
+import { runCli, trackProject } from '../test-project.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const CLI_BIN = join(__dirname, '..', '..', 'bin', 'acstack.js');
 
 /** The refusal `requireProject` prints when no ancestor holds an acstack/ directory. */
 const NOT_A_PROJECT = 'Not in an ACStack project. Run `/acstack:setup` first.';
-
-function runCli(args: string[], opts: { cwd?: string } = {}) {
-  return spawnSync(process.execPath, [CLI_BIN, ...args], {
-    encoding: 'utf-8',
-    cwd: opts.cwd,
-    env: { ...process.env },
-    // Bounded so a hung child can never hang the test run.
-    timeout: 10_000,
-  });
-}
 
 /** The shape `acstack list --json` prints for one entry. */
 interface ListItemJson {

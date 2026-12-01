@@ -1,10 +1,10 @@
-import { randomBytes } from 'node:crypto';
-import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, opendirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, opendirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve, dirname, basename } from 'node:path';
 import { z } from 'zod';
 import { type AlignmentPack, type MapQuestion, ReviewAnnotationSchema } from './alignment-packs.js';
 import { ReviewHttpError } from './review-server.js';
 import { nap } from './utils.js';
+import { replaceFileAtomically } from './atomic-file.js';
 
 // A reload or a write to a file-backed map holds the lock for milliseconds, so a second process that overlaps one waits this long.
 // A hold that spans GitHub calls can outlast the wait and is still reported.
@@ -117,22 +117,6 @@ export function readDesignReviewHistories(root: string, identity: string): Map<s
   return histories;
 }
 
-function atomicWrite(path: string, text: string): void {
-  const temporary = `${path}.${randomBytes(16).toString('hex')}.tmp`;
-  let created = false;
-  try {
-    // Flush the bytes before the rename and the rename itself, so a power loss never leaves an empty review.
-    const file = openSync(temporary, 'wx', 0o600);
-    created = true;
-    try { writeFileSync(file, text); fsyncSync(file); } finally { closeSync(file); }
-    renameSync(temporary, path);
-    try {
-      const directory = openSync(dirname(path), 'r');
-      try { fsyncSync(directory); } finally { closeSync(directory); }
-    } catch { /* Some platforms, such as Windows, cannot fsync a directory; the file itself is already durable. */ }
-  } finally { if (created) rmSync(temporary, { force: true }); }
-}
-
 export function openDesignReview(root: string, pack: AlignmentPack): {
   reviewPath: string;
   get: () => DesignReviewSnapshot;
@@ -191,7 +175,7 @@ export function openDesignReview(root: string, pack: AlignmentPack): {
       validate(snapshot);
       const serialized = JSON.stringify(StoredReviewSchema.parse(snapshot));
       if (Buffer.byteLength(serialized) > 1_000_000) throw new Error('Review too large');
-      if (serialized !== before) atomicWrite(canonical, serialized);
+      if (serialized !== before) replaceFileAtomically(canonical, serialized, undefined, 0o600);
     }
   } finally { release(); }
   return {
@@ -204,7 +188,7 @@ export function openDesignReview(root: string, pack: AlignmentPack): {
         const result = operation(saved);
         const next = JSON.stringify(StoredReviewSchema.parse(saved));
         if (Buffer.byteLength(next) > 1_000_000) throw new Error('Review too large');
-        if (next !== before) atomicWrite(canonical, next);
+        if (next !== before) replaceFileAtomically(canonical, next, undefined, 0o600);
         return result;
       } finally { release(); }
     },
@@ -230,7 +214,7 @@ export function openDesignReview(root: string, pack: AlignmentPack): {
         const next = { ...snapshot, ...incoming, revision: snapshot.revision + 1 };
         const serialized = JSON.stringify(next);
         if (Buffer.byteLength(serialized) > 1_000_000) throw new Error('Review too large');
-        atomicWrite(canonical, serialized);
+        replaceFileAtomically(canonical, serialized, undefined, 0o600);
         snapshot = next;
         return DesignReviewSnapshotSchema.parse({ packVersion: snapshot.packVersion, revision: snapshot.revision, annotations: snapshot.annotations });
       } finally { release(); }

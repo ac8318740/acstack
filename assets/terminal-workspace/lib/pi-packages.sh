@@ -129,30 +129,13 @@ bili_client() {  # bili_client install|remove <client>
   fi
 }
 
-pi_question_bridge() {  # pi_question_bridge install|remove
-  local fresh=0 rc
-  if [ "$1" = "install" ]; then
-    if { [ -e "$PI_QUESTION_BRIDGE" ] || [ -L "$PI_QUESTION_BRIDGE" ]; } \
-        && ! pi_state owns file "$PI_QUESTION_BRIDGE"; then
-      say "pi: $PI_QUESTION_BRIDGE already exists, so the question bridge was left alone"
-      return 0
-    fi
-    [ -e "$PI_QUESTION_BRIDGE" ] || [ -L "$PI_QUESTION_BRIDGE" ] || fresh=1
-    mkdir -p "$(dirname "$PI_QUESTION_BRIDGE")" \
-      && cp "$SCRIPT_DIR/pi/acstack-question-blocked.ts" "$PI_QUESTION_BRIDGE" || return $?
-    if pi_state own file "$PI_QUESTION_BRIDGE"; then
-      say "pi: question blocked bridge written to $PI_QUESTION_BRIDGE"
-    else
-      rc=$?
-      [ "$fresh" = 1 ] && rm -f "$PI_QUESTION_BRIDGE"
-      say "pi: question blocked bridge ownership registration failed for $PI_QUESTION_BRIDGE"
-      return "$rc"
-    fi
-  elif pi_state owns file "$PI_QUESTION_BRIDGE"; then
-    rm -f "$PI_QUESTION_BRIDGE" \
-      && pi_state disown file "$PI_QUESTION_BRIDGE" \
-      && say "pi: question blocked bridge removed"
-  fi
+# The question bridge ships in the ACStack pi package (package.json pi.extensions).
+# Older setups copied it into pi's extensions folder; remove that owned copy.
+pi_question_bridge_remove() {
+  pi_state owns file "$PI_QUESTION_BRIDGE" || return 0
+  rm -f "$PI_QUESTION_BRIDGE" \
+    && pi_state disown file "$PI_QUESTION_BRIDGE" \
+    && say "pi: old question blocked bridge copy removed"
 }
 
 apply_pi() {
@@ -206,11 +189,10 @@ apply_pi() {
     pi_state merge "$BILLION_CONFIG" billion '{"pi.subagents": null}'
     pi_drop "$PI_BILLION"
   fi
+  pi_question_bridge_remove
   if [ "$(cfg_get pi.question_tool true)" = "true" ]; then
     pi_add npm:@juicesharp/rpiv-ask-user-question npm:@juicesharp/rpiv-ask-user-question
-    pi_question_bridge install
   else
-    pi_question_bridge remove
     pi_drop npm:@juicesharp/rpiv-ask-user-question
   fi
   if [ "$(cfg_get pi.web_access true)" = "true" ]; then
@@ -299,7 +281,7 @@ apply_pi() {
 remove_pi() {
   find_pi
   patch_herdr_pi_status --remove
-  pi_question_bridge remove
+  pi_question_bridge_remove
   if pi_state parses "$PI_SETTINGS"; then
     pi_unpin "$PI_ACSTACK"
     pi_drop "$PI_ACSTACK"

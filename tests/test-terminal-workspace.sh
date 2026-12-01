@@ -70,7 +70,7 @@ nor() { if [ "$RENDERS_HTML" = "1" ]; then no "$1"; else skip "${2:-${1%% (rc=*}
 
 # Helper names the setup installs, and the retired ones it cleans up.
 installed=$(find "$TW_HELPERS" -maxdepth 1 -type f -name 'acstack-*' -printf '%f\n' | sort)
-retired=$(sed -n '/rm -f "\$BIN"\/acstack-/,/^$/p' "$TW_LIB/helper-install.sh" \
+retired=$(sed -n '/rm -f "\$BIN"\/acstack-/,/^$/p' "$TW_LIB/core.sh" \
           | grep -oE '\$BIN"/[a-z-]+' | sed 's|.*/||')
 
 extract_heredoc_after() {  # extract_heredoc_after <needle> <out> [end-marker]

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local test harness for ac-writing-style-reminder.sh (UserPromptSubmit hook).
+# Local test harness for the UserPromptSubmit reminder in communication-standard.mjs.
 #
 # The hook re-injects the ac-writing-style output style's own words on every
 # turn, because a file-based output style cannot carry a turnReminder field.
@@ -19,7 +19,7 @@ set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${SCRIPT_DIR}/.."
-HOOK="${ROOT}/hooks/ac-writing-style-reminder.sh"
+HOOK="${ROOT}/hooks/communication-standard.mjs"
 HOOKS_JSON="${ROOT}/hooks/hooks.json"
 STYLE="${ROOT}/output-styles/ac-writing-style.md"
 
@@ -47,7 +47,7 @@ run_hook() {
   mkdir -p "$home/.claude"
   printf '{"outputStyle": "%s"}\n' "$style" > "$home/.claude/settings.json"
   ( cd "$WORK" && HOME="$home" CLAUDE_PLUGIN_ROOT="$root" \
-      bash "$HOOK" </dev/null 2>"$WORK/stderr" )
+      node "$HOOK" <<<'{"hook_event_name":"UserPromptSubmit"}' 2>"$WORK/stderr" )
 }
 
 # Print the additionalContext string the hook emitted, or nothing.
@@ -82,7 +82,7 @@ check "leaves stderr empty" '[ ! -s "$WORK/stderr" ]'
 home="$WORK/home_nostyle"
 mkdir -p "$home/.claude"
 echo '{}' > "$home/.claude/settings.json"
-out="$( cd "$WORK" && HOME="$home" CLAUDE_PLUGIN_ROOT="$ROOT" bash "$HOOK" </dev/null 2>/dev/null )"
+out="$( cd "$WORK" && HOME="$home" CLAUDE_PLUGIN_ROOT="$ROOT" node "$HOOK" <<<'{"hook_event_name":"UserPromptSubmit"}' 2>/dev/null )"
 check "stays silent when no output style is set" '[ "$out" = "{}" ]'
 
 echo ""
@@ -206,13 +206,12 @@ check "registers the hook on UserPromptSubmit" \
 import json
 d = json.load(open(\"$HOOKS_JSON\"))
 cmds = [h[\"command\"] for e in d[\"hooks\"].get(\"UserPromptSubmit\", []) for h in e[\"hooks\"]]
-raise SystemExit(0 if any(\"ac-writing-style-reminder.sh\" in c for c in cmds) else 1)
+raise SystemExit(0 if any(\"communication-standard.mjs\" in c for c in cmds) else 1)
 "'
 
 check "addresses the script through CLAUDE_PLUGIN_ROOT" \
-  'grep -q "CLAUDE_PLUGIN_ROOT}/hooks/ac-writing-style-reminder.sh" "$HOOKS_JSON"'
+  'grep -q "CLAUDE_PLUGIN_ROOT}/hooks/communication-standard.mjs" "$HOOKS_JSON"'
 
-check "the script is executable" '[ -x "$HOOK" ]'
 
 echo ""
 printf 'Result: %d passed, %d failed\n' "$pass" "$fail"

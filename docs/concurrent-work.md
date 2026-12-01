@@ -15,7 +15,7 @@ A task may need an accepted upstream result before it can start. Another may alr
 
 For the client, publish the draft's revision, request and response examples, unresolved error behavior, and affected callers. The client can implement agreed fields and write focused tests now. It pauses the error-handling branch if that input is missing. Before acceptance, reconcile the accepted API and run client/server integration checks.
 
-In AC Teams, existing `dependencies` remain start prerequisites. `completionDependencies` express final prerequisites; `completionBlockedBy` reports which are unfinished. Use these mechanics only on hosts that support them. ACStack map `blocked-by` links still block start; they do not gain completion-only semantics.
+[`host-tools.md`](host-tools.md) maps start and completion prerequisites to each host's task tool; use completion-only prerequisites only on hosts that support them. ACStack map `blocked-by` links still block start; they do not gain completion-only semantics.
 
 Keep the two meaningful tasks. Do not split them into artificial stages just to make the tracker allow concurrency, remove a real blocker, or mark unfinished work accepted.
 

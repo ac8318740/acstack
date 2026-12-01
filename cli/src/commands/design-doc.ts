@@ -10,7 +10,6 @@ import { designWatchRoots, notifyDesign, watchDesign } from '../lib/design-watch
 import { mockPath, loadMockContent } from '../lib/design-mocks.js';
 import { checkoutRoot } from '../lib/project.js';
 import { DiagramOrientationSchema, type DiagramOrientation } from '../lib/alignment-packs.js';
-import { ANNOTATIONS_PATH } from '../lib/alignment-review-protocol.js';
 
 export function generateDesignDoc(root: string, map: string, output: string, markdown?: string, orientation: DiagramOrientation = 'top-to-bottom'): void {
   const { doc } = loadMapDesign(root, map);
@@ -49,7 +48,7 @@ export function liveDesignDoc(root: string, map: string, orientation: DiagramOri
       events.send({ type: 'error', message: error instanceof Error ? error.message : String(error) });
     }
   };
-  const server = createReviewServer({ handoffPrompt: prompt, html: () => html, events, path: ANNOTATIONS_PATH, mode: 'comments', designReview: { get: () => lifecycle.status(), post: body => {
+  const server = createReviewServer({ handoffPrompt: prompt, html: () => html, events, designReview: { get: () => lifecycle.status(), post: body => {
     if (body && typeof body === 'object' && 'questionId' in body) return lifecycle.answer(body);
     if (body && typeof body === 'object' && 'lock' in body) return lifecycle.lock(body);
     if (body && typeof body === 'object' && 'chooseVariant' in body) return lifecycle.chooseVariant(body);

@@ -1,5 +1,7 @@
 # Bind design approval to exact inputs
 
+Superseded in part by [0023](0023-the-map-is-the-only-design-doc-source.md): approval binds element content, not authored files or contributions.
+
 Design approval binds to exact authored files, saved comments, and declared map contributions. Parsed-content versions still locate review files. YAML formatting changes invalidate approval without separating existing comments from their design.
 
 ## Consequences

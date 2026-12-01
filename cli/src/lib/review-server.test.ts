@@ -8,7 +8,7 @@ afterEach(() => { for (const server of servers.splice(0)) server.close(); });
 
 async function start() {
   const post = vi.fn(() => ({ ok: true }));
-  const server = createReviewServer({ html: '<html><head></head></html>', path: '/api/review', post });
+  const server = createReviewServer({ html: '<html><head></head></html>', post });
   servers.push(server);
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as AddressInfo).port;
@@ -17,7 +17,7 @@ async function start() {
   const send = (origin?: string) => new Promise<number | undefined>((resolve, reject) => {
     const headers: Record<string, string> = { host: `127.0.0.1:${port}`, 'content-type': 'application/json', 'x-review-token': token };
     if (origin !== undefined) headers.origin = origin;
-    request({ host: '127.0.0.1', port, path: '/api/review', method: 'POST', headers }, response => { response.resume(); resolve(response.statusCode); })
+    request({ host: '127.0.0.1', port, path: '/api/annotations', method: 'POST', headers }, response => { response.resume(); resolve(response.statusCode); })
       .on('error', reject).end('{}');
   });
   return { port, post, send };
@@ -37,7 +37,7 @@ it('rejects a write with a missing, null, or foreign Origin', async () => {
 
 it('serves mock content only with the page token', async () => {
   const mocks = vi.fn((query: URLSearchParams) => Promise.resolve({ kind: 'html', html: `<p>${query.get('path')}</p>` }));
-  const server = createReviewServer({ html: '<html><head></head></html>', path: '/api/review', post: vi.fn(), mocks });
+  const server = createReviewServer({ html: '<html><head></head></html>', post: vi.fn(), mocks });
   servers.push(server);
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

@@ -3,6 +3,7 @@ import { parse } from 'yaml';
 import { z } from 'zod';
 import { AlignmentPackSchema, type AlignmentPack, type DiagramOrientation, type MockSummary, type MapQuestion } from './alignment-packs.js';
 import { DIAGRAM_END, DIAGRAM_START } from './diagram.js';
+import { DESIGN_ROOT_GROUP } from './alignment-review-protocol.js';
 import { MockEntrySchema, type MockEntry } from './design-mocks.js';
 import { bareId, isSettled, normalizeId, type GraphNode } from './nodes.js';
 
@@ -265,19 +266,19 @@ export function designDocToPack(doc: DesignDoc, orientation: DiagramOrientation 
   const edges = doc.items.flatMap(item => item.relationships);
   const version = doc.sourceRevision.slice(0, 16);
   return AlignmentPackSchema.parse({
-    documentKind: 'design', packVersion: `${doc.id}@${version}`,
+    packVersion: `${doc.id}@${version}`,
     designDocument: { id: doc.id, name: doc.name, summary: doc.summary, detail: doc.detailText, questions: doc.questions },
     source: { map: { id: doc.name, version }, references: doc.items.map(item => ({ id: item.id, kind: 'design-element', title: item.name, uri: item.source ?? `Map node ${item.id}` })) },
     graph: {
-      groups: [{ id: 'design:root', label: doc.name, summary: doc.summary, sourceRefs: [] }, ...doc.items.filter(item => containers.has(item.id)).map(item => ({ id: `design:container:${item.id}`, parentGroupId: item.parent ? `design:container:${item.parent}` : 'design:root', label: item.name, ownerNodeId: item.id, summary: item.summary, sourceRefs: [item.id] }))],
+      groups: [{ id: DESIGN_ROOT_GROUP, label: doc.name, summary: doc.summary, sourceRefs: [] }, ...doc.items.filter(item => containers.has(item.id)).map(item => ({ id: `design:container:${item.id}`, parentGroupId: item.parent ? `design:container:${item.parent}` : DESIGN_ROOT_GROUP, label: item.name, ownerNodeId: item.id, summary: item.summary, sourceRefs: [item.id] }))],
       nodes: doc.items.map(item => ({
-        id: item.id, groupId: containers.has(item.id) ? `design:container:${item.id}` : item.parent ? `design:container:${item.parent}` : 'design:root', label: item.name, summary: item.summary,
+        id: item.id, groupId: containers.has(item.id) ? `design:container:${item.id}` : item.parent ? `design:container:${item.parent}` : DESIGN_ROOT_GROUP, label: item.name, summary: item.summary,
         elementKind: item.kind, channels: item.channels, locked: item.locked, ...(item.change && { change: item.change }), technicalSummary: itemDetail(doc, item) || undefined, sourceRefs: [item.id],
         ...(item.mockSummaries?.length && { mocks: item.mockSummaries }), ...(item.progress && { progress: item.progress }),
       })),
       edges: edges.map(edge => ({ id: edge.id, fromNodeId: edge.from, toNodeId: edge.to, direction: edge.direction, relationship: 'design', label: edge.label, summary: edge.label, sourceRefs: [edge.from, edge.to] })), aggregateEdges: [],
     },
-    viewState: { orientation, globalDepth: 1, expandedGroups: [], semanticZoom: 'business' }, reviewState: {},
+    viewState: { orientation, globalDepth: 1, expandedGroups: [], semanticZoom: 'business' },
   });
 }
 // Both the GitHub companion and HTML derive from the same map nodes.

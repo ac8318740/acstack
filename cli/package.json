@@ -1,37 +1,12 @@
 {
-  "name": "acstack-cli",
-  "version": "0.65.2",
-  "description": "CLI for the ACStack agentic coding stack",
+  "private": true,
   "type": "module",
-  "license": "MIT",
-  "author": {
-    "name": "ac8318740"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/ac8318740/acstack.git",
-    "directory": "cli"
-  },
-  "bin": {
-    "acstack": "./bin/acstack.js"
-  },
-  "files": [
-    "dist/index.js",
-    "bin/",
-    "LICENSE",
-    "README.md"
-  ],
-  "engines": {
-    "node": ">=20.0.0"
-  },
   "scripts": {
-    "build": "npm run sync-version && node scripts/build-viewer.mjs && node build.mjs",
+    "build": "node build.mjs",
     "dev": "node build.mjs --watch",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src/",
-    "test": "vitest run --pool=vmThreads",
-    "prepublishOnly": "npm run build",
-    "sync-version": "node scripts/sync-version.mjs"
+    "test": "vitest run --pool=vmThreads"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
@@ -59,14 +34,5 @@
     "vitest": "^3.0.0",
     "yaml": "^2.7.0",
     "zod": "^3.24.0"
-  },
-  "homepage": "https://github.com/ac8318740/acstack/tree/main/cli",
-  "keywords": [
-    "agentic-coding",
-    "acstack",
-    "planning",
-    "agent",
-    "claude",
-    "cli"
-  ]
+  }
 }

@@ -1,8 +1,8 @@
 /**
  * ACStack on pi.
  *
- * The pi port of the Claude Code hooks in hooks/. Claude Code and Codex never
- * load this file, and nothing in hooks/ depends on it.
+ * The pi port of the Claude Code hooks in hooks/, sharing their code where it can.
+ * Claude Code and Codex never load this file, and nothing in hooks/ depends on it.
  *
  *   session_start        symlink the CLI, warn once if delegation is
  *                        unavailable, and print the setup reminder outside a
@@ -11,14 +11,14 @@
  *                        session, and add orchestrator/AGENTS.md in a
  *                        acstack project            (hooks/session-start.sh)
  *                        add the writing style and its per-turn reminder
- *                        from the SSOT style file   (hooks/ac-writing-style-reminder.sh)
+ *                        from the SSOT style file   (hooks/communication-standard.mjs)
  *   agent_before_settle  nudge with a continuity-versus-freshness checkpoint
- *                        as context fills          (hooks/context-pressure.sh),
+ *                        as context fills          (hooks/context-pressure.mjs),
  *                        and suggest a restart as process memory grows
  *   agent_settled        run a restart that acstack_restart_session scheduled
  *   session_compact      re-inject <project folder>/HANDOFF.md after a compaction, and
- *                        restart the nudge ladder   (hooks/session-start-handoff.sh,
- *                                                    hooks/context-pressure.sh)
+ *                        restart the nudge ladder   (hooks/session-start-handoff.mjs,
+ *                                                    hooks/context-pressure.mjs)
  *   tool_call            block a main agent's first whole read of a large
  *                        file                       (hooks/read-guard.mjs),
  *                        and a `git commit` that adds a table, endpoint,
@@ -41,6 +41,14 @@ import { spawn, spawnSync } from "node:child_process";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 // @ts-ignore -- plain ESM shared with hooks/read-guard.mjs, no type declarations
 import { decide, envSaysNotMain, readGuardSettings } from "../hooks/lib/read-guard.mjs";
+// @ts-ignore -- plain ESM shared with the Claude Code and Codex hooks, no type declarations
+import { communicationBlock } from "../hooks/lib/communication-standard.mjs";
+// @ts-ignore -- plain ESM shared with hooks/session-start.sh, no type declarations
+import { orchestratorContext } from "../hooks/lib/orchestrator.mjs";
+// @ts-ignore -- plain ESM that is also the Claude Code and Codex hook, no type declarations
+import { contextNudge, handoffConfig, keyPart, ladderStep, pressureStateDir } from "../hooks/context-pressure.mjs";
+// @ts-ignore -- plain ESM that is also the Claude Code and Codex hook, no type declarations
+import { consumeHandoff } from "../hooks/session-start-handoff.mjs";
 // @ts-ignore -- plain ESM that is also the Claude Code and Codex hook, no type declarations
 import { shapeGate } from "../hooks/shape-gate.mjs";
 
@@ -68,6 +76,25 @@ function projectFolder(ctx: ExtensionContext | undefined, cwd: string): string |
 	}
 	projectFolders.set(key, folder);
 	return folder;
+}
+
+/**
+ * A config-derived value for cwd, recomputed only when project.yaml or the
+ * user-level config.json changes, so pi's hot paths skip the CLI spawn.
+ */
+const configCache = new Map<string, { stamp: string; value: unknown }>();
+function cachedConfig<T>(name: string, cwd: string, compute: (cwd: string) => T): T {
+	const folder = projectFolder(undefined, cwd);
+	const home = process.env.ACSTACK_HOME || path.join(os.homedir(), ".acstack");
+	const stamp = [folder && path.join(folder, "project.yaml"), path.join(home, "config.json")]
+		.map((file) => { try { return file ? fs.statSync(file).mtimeMs : 0; } catch { return 0; } })
+		.join();
+	const key = `${name}\0${path.resolve(cwd)}`;
+	const hit = configCache.get(key);
+	if (hit?.stamp === stamp) return hit.value as T;
+	const value = compute(cwd);
+	configCache.set(key, { stamp, value });
+	return value;
 }
 
 /** pi-subagents' background runner sets this in every child process. */
@@ -250,18 +277,16 @@ function stripFrontmatter(text: string): string {
 /**
  * The per-turn reminder, extracted from the style file on every call so it
  * cannot drift. The bundled style uses a complete marked communication block,
- * matching hooks/ac-writing-style-reminder.sh. Keep the older heading-based
+ * the block hooks/communication-standard.mjs injects. Keep the older heading-based
  * extraction below for user-owned custom styles.
  */
 export function extractWritingReminder(style: string): string | undefined {
-	const start = "<!-- acstack:communication:start -->\n";
-	const end = "<!-- acstack:communication:end -->";
-	const startAt = style.indexOf(start);
-	if (startAt !== -1) {
-		const endAt = style.indexOf(end, startAt + start.length);
-		if (endAt === -1) return undefined;
-		const shared = style.slice(startAt + start.length, endAt);
-		return shared.trim() ? `ac-writing-style reminder\n\n${shared}` : undefined;
+	if (style.includes("<!-- acstack:communication:start -->")) {
+		try {
+			return `ac-writing-style reminder\n\n${communicationBlock(style, "the writing style")}\n`;
+		} catch {
+			return undefined;
+		}
 	}
 	const out: string[] = [];
 	let persona = false;
@@ -298,182 +323,9 @@ export function extractWritingReminder(style: string): string | undefined {
 // Context pressure
 // --------------------------------------------------------------------------
 
-const DEFAULT_WARN = 200000;
-const DEFAULT_SEVERE = 500000;
-const DEFAULT_STEP = 100000;
-const LARGE_CONTEXT_WINDOW = 1000000;
-
-const AGENCY =
-	"The call is yours. If you have a strong view either way, act on it " +
-	"without asking. Either keep continuity in this session, or choose " +
-	"freshness with /acstack:handoff. Ask the user with the host's question " +
-	"tool if you don't know which route would make the work go better.";
-
-const STANDING_AGREEMENT =
-	"If you are partway through a long run of tasks and the user already " +
-	"agreed to a handoff earlier in this session, including in a handoff " +
-	"or compaction summary you resumed from, use /acstack:handoff without " +
-	"asking again.";
-
-const DECIDE_TAIL =
-	`${AGENCY} ${STANDING_AGREEMENT}` +
-	" If you do ask and the user chooses continuity, drop it for now" +
-	" and revisit freshness once the current run of work wraps up.";
-
+/** The workflow.handoff settings hooks/context-pressure.mjs reads, memory_mb included. */
 interface HandoffConfig {
-	nudge_warn?: number;
-	nudge_severe?: number;
-	nudge_step?: number;
-	context_window?: number;
-	context_thresholds?: string[];
 	memory_mb?: number;
-}
-
-function flowList(value: string): string[] {
-	let inner = value.trim();
-	if (inner.startsWith("[")) inner = inner.slice(1);
-	if (inner.endsWith("]")) inner = inner.slice(0, -1);
-	return inner
-		.split(",")
-		.map((part) => part.trim().replace(/^["']+|["']+$/g, ""))
-		.filter(Boolean);
-}
-
-/**
- * The workflow.handoff keys from <project folder>/project.yaml. A port of read_config
- * in hooks/context-pressure.sh, hand-rolled for the same reason: no YAML
- * library is guaranteed to be installed.
- */
-export function readHandoffConfig(yaml: string | undefined): HandoffConfig {
-	const cfg: HandoffConfig = {};
-	if (yaml === undefined) return cfg;
-	const stack: Array<[number, string]> = [];
-	let collecting: number | undefined;
-	for (const raw of yaml.split("\n")) {
-		if (!raw.trim() || raw.trimStart().startsWith("#")) continue;
-		const stripped = raw.replace(/^ +/, "");
-		const indent = raw.length - stripped.length;
-
-		if (collecting !== undefined) {
-			if (stripped.startsWith("- ") && indent >= collecting) {
-				const item = stripped.slice(2).split("#")[0].trim().replace(/^["']+|["']+$/g, "");
-				if (item) cfg.context_thresholds?.push(item);
-				continue;
-			}
-			collecting = undefined;
-		}
-
-		if (stripped.startsWith("- ") || !stripped.includes(":")) continue;
-		const sep = stripped.indexOf(":");
-		const key = stripped.slice(0, sep).trim().replace(/^["']+|["']+$/g, "");
-		const value = stripped.slice(sep + 1).split("#")[0].trim().replace(/^["']+|["']+$/g, "");
-
-		while (stack.length && stack[stack.length - 1][0] >= indent) stack.pop();
-		const keyPath = [...stack.map(([, k]) => k), key];
-
-		if (!value) {
-			stack.push([indent, key]);
-			if (keyPath.join(".") === "workflow.handoff.context_thresholds") {
-				cfg.context_thresholds = [];
-				collecting = indent;
-			}
-			continue;
-		}
-
-		if (keyPath.length !== 3 || keyPath[0] !== "workflow" || keyPath[1] !== "handoff") continue;
-		if (key === "context_thresholds") {
-			cfg.context_thresholds = flowList(value);
-		} else if (key === "nudge_warn" || key === "nudge_severe" || key === "nudge_step" || key === "context_window" || key === "memory_mb") {
-			const n = Number.parseInt(value, 10);
-			if (/^-?\d+$/.test(value) && Number.isFinite(n)) cfg[key] = n;
-		}
-	}
-	return cfg;
-}
-
-/**
- * workflow.handoff from the user-level config.json, the personal default that
- * project.yaml overrides key by key. Mirrors read_user_config in the hook.
- */
-export function readUserHandoffConfig(json: string | undefined): HandoffConfig {
-	const cfg: HandoffConfig = {};
-	let handoff: unknown;
-	try {
-		handoff = json === undefined ? undefined : JSON.parse(json)?.workflow?.handoff;
-	} catch {
-		return cfg;
-	}
-	if (!handoff || typeof handoff !== "object") return cfg;
-	const h = handoff as Record<string, unknown>;
-	for (const key of ["nudge_warn", "nudge_severe", "nudge_step", "context_window", "memory_mb"] as const) {
-		if (Number.isInteger(h[key])) cfg[key] = h[key] as number;
-	}
-	if (Array.isArray(h.context_thresholds)) cfg.context_thresholds = h.context_thresholds.map(String);
-	return cfg;
-}
-
-/**
- * The nudge for `tokens`, or undefined when no new rung was crossed. Same
- * ladder as hooks/context-pressure.sh. pi reports the model's real context
- * window, so a percentage rung resolves against that instead of a guess from
- * the model id.
- */
-export function contextNudge(
-	tokens: number,
-	contextWindow: number,
-	cfg: HandoffConfig,
-	lastRung: number | undefined,
-	_inHerdr: boolean,
-): { rung: number; reason: string } | undefined {
-	const window = cfg.context_window && cfg.context_window > 0 ? cfg.context_window : contextWindow;
-	// Unlike Claude Code, pi auto-compacts about 16k tokens short of the
-	// window, so a 200k mark on a 200k model never fires. An unset mark
-	// therefore also stays at or below half (warn) and 80% (severe) of the
-	// window.
-	const warnAt = Math.max(cfg.nudge_warn ?? Math.min(DEFAULT_WARN, Math.floor(window * 0.5)), 1);
-	const severeAt = Math.max(cfg.nudge_severe ?? Math.min(DEFAULT_SEVERE, Math.floor(window * 0.8)), warnAt);
-	const rawStep = cfg.nudge_step ?? DEFAULT_STEP;
-	const step = rawStep < 1 ? undefined : rawStep;
-
-	const resolve = (item: string): number | undefined => {
-		const s = item.trim().replace(/^["']+|["']+$/g, "");
-		if (s.endsWith("%")) {
-			const percent = Number.parseFloat(s.slice(0, -1));
-			return Number.isFinite(percent) ? Math.round((window * percent) / 100) : undefined;
-		}
-		return /^-?\d+$/.test(s) ? Number.parseInt(s, 10) : undefined;
-	};
-
-	let rungs = (cfg.context_thresholds ?? [])
-		.map(resolve)
-		.filter((r): r is number => r !== undefined && r >= 1);
-	if (rungs.length === 0) rungs = [warnAt, severeAt];
-	rungs = [...new Set(rungs)].sort((a, b) => a - b);
-
-	const top = rungs[rungs.length - 1];
-	let rung: number | undefined;
-	if (tokens >= top) rung = step === undefined ? top : top + Math.floor((tokens - top) / step) * step;
-	else rung = rungs.filter((r) => r <= tokens).pop();
-	if (rung === undefined) return undefined;
-	if (lastRung !== undefined && rung <= lastRung) return undefined;
-
-	const used = tokens.toLocaleString("en-US");
-	const limit = rung.toLocaleString("en-US");
-	let continuity = "Continuity: if your working context is useful, keep going in this same session";
-	if (window >= LARGE_CONTEXT_WINDOW) continuity += " and rely on billion-context";
-	continuity += ", with ACP compression as an in-place option if the host offers it.";
-	const freshness = "Freshness: if a fresh context window or an independent read would help more, use /acstack:handoff.";
-	const head =
-		rung >= severeAt
-			? `Context check (urgent): this session has used about ${used} tokens, ` +
-				`past the ${limit} severe mark, so it is close to the wall. Treat high ` +
-				`context as a continuity-versus-freshness checkpoint. ${continuity} ` +
-				`${freshness} If you ask the user, say plainly that context is nearly ` +
-				"gone so they can decide quickly."
-			: `Context check: this session has used about ${used} tokens, past the ` +
-				`${limit} mark. Treat high context as a continuity-versus-freshness ` +
-				`checkpoint. ${continuity} ${freshness}`;
-	return { rung, reason: `${head} ${DECIDE_TAIL}` };
 }
 
 const DEFAULT_MEMORY_MB = 2048;
@@ -556,15 +408,6 @@ export function relaunchArgs(argv: string[]): string[] {
 	return kept;
 }
 
-/**
- * Ladder state shares its directory and file names with
- * hooks/context-pressure.sh. The handoff skill writes <session id>.quiet
- * there once the work is handed over.
- */
-function pressureStateDir(): string {
-	return process.env.ACSTACK_CONTEXT_PRESSURE_DIR || path.join(process.env.TMPDIR || "/tmp", "acstack-context-pressure");
-}
-
 /** Why this process cannot replace itself in its herdr pane, or undefined when it can. */
 function restartBlocker(ctx: ExtensionContext): string | undefined {
 	if (process.env.HERDR_ENV !== "1" || !process.env.HERDR_PANE_ID) return "Pi is not running in a herdr pane";
@@ -587,69 +430,9 @@ function herdrAgentName(pane: string): string {
 	}
 }
 
+/** The ladder-state key hooks/context-pressure.mjs uses, from the pi session id. */
 function sessionKey(ctx: ExtensionContext): string | undefined {
-	const id = ctx.sessionManager.getSessionId();
-	if (!id || id.includes("\0")) return undefined;
-	const key = path.basename(id.replace(/[\\/]/g, "_"));
-	return key && key !== "." && key !== ".." ? key : undefined;
-}
-
-// --------------------------------------------------------------------------
-// Handoff reload
-// --------------------------------------------------------------------------
-
-const HANDOFF_PREAMBLE =
-	"The session was just compacted. The following ACStack handoff captures " +
-	"load-bearing work state the summary may have compressed. Treat it as " +
-	"authoritative for what to do next.\n\n" +
-	'Resume now: when the user\'s next message is "continue" (or any short ' +
-	"nudge), pick up the work immediately from the Next action below - do not " +
-	"wait for further instruction. If anything in this handoff or the " +
-	"compaction summary is ambiguous or underspecified, ask the user " +
-	"to resolve it before acting rather than guessing. Ask liberally: a " +
-	"wrong assumption taken after compaction is expensive to unwind.\n\n";
-
-/**
- * Consume <project folder>/HANDOFF.md the way hooks/session-start-handoff.sh does:
- * only a file carrying the acstack_handoff marker, moved into a per-map
- * archive so it is never injected twice. Returns the text to inject.
- */
-export function consumeHandoff(folder: string, now: Date = new Date()): string | undefined {
-	const active = path.join(folder, "HANDOFF.md");
-	const raw = readText(active);
-	if (!raw?.trim()) return undefined;
-
-	if (!raw.startsWith("---")) return undefined;
-	const lines = raw.split("\n");
-	const end = lines.findIndex((line, i) => i > 0 && line.trim() === "---");
-	if (end === -1) return undefined;
-	const meta: Record<string, string> = {};
-	for (const line of lines.slice(1, end)) {
-		const sep = line.indexOf(":");
-		if (sep !== -1) meta[line.slice(0, sep).trim()] = line.slice(sep + 1).trim();
-	}
-	const body = lines.slice(end + 1).join("\n").replace(/^\n+/, "");
-	if (!("acstack_handoff" in meta) || !body.trim()) return undefined;
-
-	let map = (meta.map || meta.change || "ad-hoc").replace(/[^A-Za-z0-9._-]/g, "-");
-	if (!map.replace(/^\.+|\.+$/g, "")) map = "ad-hoc";
-	let stamp = (meta.created || "").replace(/[^A-Za-z0-9._-]/g, "-");
-	if (!stamp) stamp = now.toISOString().replace(/\.\d+Z$/, "Z").replace(/:/g, "-");
-
-	const changeDir = path.join(folder, "changes", map);
-	const archiveDir =
-		map !== "ad-hoc" && fs.existsSync(changeDir)
-			? path.join(changeDir, "handoffs")
-			: path.join(folder, "handoffs", map);
-	try {
-		fs.mkdirSync(archiveDir, { recursive: true });
-		let dest = path.join(archiveDir, `${stamp}.md`);
-		for (let n = 2; fs.existsSync(dest); n++) dest = path.join(archiveDir, `${stamp}-${n}.md`);
-		fs.renameSync(active, dest);
-	} catch {
-		// Best effort: inject anyway so the resume is not lost.
-	}
-	return HANDOFF_PREAMBLE + body;
+	return keyPart(ctx.sessionManager.getSessionId()) || undefined;
 }
 
 // --------------------------------------------------------------------------
@@ -743,18 +526,6 @@ export function skillsSection(skills: Map<string, SkillInfo>): string | undefine
 }
 
 /**
- * The orchestrator text for one kind of session. orchestrator/AGENTS.md marks
- * the lead-only and delegated-only blocks; each session keeps its own block
- * and drops the other.
- */
-export function orchestratorFor(text: string, role: "lead" | "delegated"): string {
-	const other = role === "lead" ? "delegated" : "lead";
-	return text
-		.replace(new RegExp(`<!-- acstack:${other}:start -->[\\s\\S]*?<!-- acstack:${other}:end -->\\n?`, "g"), "")
-		.replace(new RegExp(`<!-- acstack:${role}:(start|end) -->\\n?`, "g"), "");
-}
-
-/**
  * The user message for one ACStack skill, in the same shape pi's own
  * /skill:<name> expansion produces. Built from this package's file, so a
  * generic name such as map or commit that another package's skill took
@@ -810,7 +581,7 @@ export default function acstack(pi: ExtensionAPI): void {
 		const folder = projectFolder(undefined, ctx.cwd);
 		if (folder !== null) {
 			const orchestrator = readText(orchestratorFile);
-			if (orchestrator) sections["acstack-orchestrator"] = `${orchestratorFor(orchestrator, delegated ? "delegated" : "lead")}\n\nThis repository's ACStack project folder: ${folder}\nACStack plugin root: ${packageRoot}\n`;
+			if (orchestrator) sections["acstack-orchestrator"] = orchestratorContext(orchestrator, delegated ? "delegated" : "lead", folder, packageRoot);
 			else report(ctx, `acstack: could not read ${orchestratorFile}`, "warning");
 		}
 
@@ -842,33 +613,18 @@ export default function acstack(pi: ExtensionAPI): void {
 		if (!key) return;
 		const dir = pressureStateDir();
 		if (fs.existsSync(path.join(dir, `${key}.quiet`))) return;
-		const acstackHome = process.env.ACSTACK_HOME || path.join(os.homedir(), ".acstack");
-		const cfg = {
-			...readUserHandoffConfig(readText(path.join(acstackHome, "config.json"))),
-			...readHandoffConfig(readText(path.join(projectFolder(undefined, ctx.cwd) ?? "/nonexistent", "project.yaml"))),
-		};
+		const cfg = cachedConfig("handoff", ctx.cwd, handoffConfig);
 
-		// Record each rung before speaking. A nudge it cannot remember firing
-		// would repeat on every settle.
 		const entries: Array<{ type: "custom_message"; customType: string; content: string; display: boolean }> = [];
 		const ladder = (suffix: string, customType: string, nudge: (last: number | undefined) => { rung: number; reason: string } | undefined) => {
-			const file = path.join(dir, key + suffix);
-			const text = readText(file)?.trim();
-			const found = nudge(text && /^\d+$/.test(text) ? Number.parseInt(text, 10) : undefined);
-			if (!found) return;
-			try {
-				fs.mkdirSync(dir, { recursive: true });
-				fs.writeFileSync(file, `${found.rung}\n`, "utf-8");
-			} catch {
-				return;
-			}
-			entries.push({ type: "custom_message", customType, content: found.reason, display: true });
+			const reason = ladderStep(dir, key, suffix, nudge);
+			if (reason) entries.push({ type: "custom_message", customType, content: reason, display: true });
 		};
 
 		const usage = ctx.getContextUsage();
 		if (usage && usage.tokens !== null) {
 			const tokens = usage.tokens;
-			ladder(".last", "acstack-context-pressure", (last) => contextNudge(tokens, usage.contextWindow, cfg, last, process.env.HERDR_ENV === "1"));
+			ladder(".last", "acstack-context-pressure", (last) => contextNudge(tokens, usage.contextWindow, cfg, last, true));
 		}
 		const mb = processMemoryMb(readText("/proc/self/status") ?? "");
 		// The rung survives a restart, so a process that starts above the
@@ -989,7 +745,7 @@ export default function acstack(pi: ExtensionAPI): void {
 		if (!main) return;
 		let ledger = readLedgers.get(sessionId);
 		if (!ledger) readLedgers.set(sessionId, (ledger = new Set()));
-		const result = decide({ toolName: event.toolName, toolInput: event.input, cwd: ctx.cwd, main, ledger, settings: readGuardSettings(ctx.cwd, projectFolder(ctx, ctx.cwd)) });
+		const result = decide({ toolName: event.toolName, toolInput: event.input, cwd: ctx.cwd, main, ledger, settings: cachedConfig("readGuard", ctx.cwd, readGuardSettings) });
 		if (result.block) return { block: true, reason: result.message };
 	});
 

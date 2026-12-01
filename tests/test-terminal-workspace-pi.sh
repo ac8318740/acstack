@@ -750,10 +750,15 @@ PY
   printf '{}\n' > "$ISET"
   pi_cfg ""
   iw apply >/dev/null
-  bridge_harness="$SCRIPT_DIR/integration/question-blocked-bridge.mjs"
+  # The bridge ships in the ACStack pi package. The harness loads every
+  # extension under <dir>/extensions, so give it the packaged file alone.
+  packaged_bridge="$ROOT/pi/acstack-question-blocked.ts"
+  mkdir -p "$IWORK/bridge-package/extensions"
+  cp "$packaged_bridge" "$IWORK/bridge-package/extensions/"
+  bridge_harness="$SCRIPT_DIR/question-blocked-bridge.mjs"
   bridge_run() {
     env HOME="$IHOME" PI_CODING_AGENT_DIR="$IAGENT" \
-      node --no-warnings "$bridge_harness" "$IAGENT" "$1" 2>&1
+      node --no-warnings "$bridge_harness" "$IWORK/bridge-package" "$1" 2>&1
   }
   if [ "$(node -p 'process.features.typescript || ""' 2>/dev/null)" = "strip" ]; then
     for scenario in pristine-answer pristine-cancel pristine-error pristine-unrelated dual-unrelated; do
@@ -765,155 +770,107 @@ PY
     skip "question event contracts require Node TypeScript stripping"
   fi
 
-  # Lifecycle checks need only the ownership ledger, never a TypeScript import.
-  # agentic-retro is the other extension installed by this fixture's stub.
-  bridge_locate() {
-    python3 - "$IHOME/.acstack/terminal-workspace.pi.json" "$1" <<'PYBRIDGE'
+  # Older setups copied the bridge into pi's extensions folder and recorded it
+  # in the ownership ledger. Seed that legacy state; setup now only removes it.
+  ledger="$IHOME/.acstack/terminal-workspace.pi.json"
+  bridge_seed() {  # bridge_seed <agent dir>: an owned legacy copy
+    local copy="$1/extensions/acstack-question-blocked.ts"
+    mkdir -p "$1/extensions"
+    cp "$packaged_bridge" "$copy"
+    python3 - "$ledger" "$copy" <<'PYBRIDGE'
 import json, os, sys
-with open(sys.argv[1]) as ledger:
-    files = json.load(ledger).get("files", [])
-extensions = os.path.join(sys.argv[2], "extensions") + os.sep
-for file in files:
-    if file.startswith(extensions) and os.path.basename(file) != "agentic-retro.ts":
-        print(file)
+data = json.load(open(sys.argv[1])) if os.path.exists(sys.argv[1]) else {}
+files = data.setdefault("files", [])
+if sys.argv[2] not in files:
+    files.append(sys.argv[2])
+json.dump(data, open(sys.argv[1], "w"))
 PYBRIDGE
   }
-  bridge=$(bridge_locate "$IAGENT")
+  bridge="$IAGENT/extensions/acstack-question-blocked.ts"
 
-  # Discover the owned asset without prescribing its basename.
-  if [ -f "$bridge" ]; then
-    original=$(cat "$bridge")
-    iw apply >/dev/null
-    repeated=$(cat "$bridge")
-    printf '\n// stale owned test fixture\n' >> "$bridge"
-    iw apply >/dev/null
-    refreshed=$(cat "$bridge")
-    if [ "$original" = "$repeated" ] && [ "$original" = "$refreshed" ]; then
-      ok "question bridge apply is idempotent and refreshes its owned asset"
-    else
-      no "question bridge apply is idempotent and refreshes its owned asset"
-    fi
+  bridge_seed "$IAGENT"
+  iw apply >/dev/null
+  if [ ! -e "$bridge" ] && ! grep -qF "$bridge" "$ledger"; then
+    ok "question bridge apply removes the owned legacy copy and its ledger entry"
   else
-    no "question bridge apply is idempotent and refreshes its owned asset (no installed public-event bridge)"
+    no "question bridge apply removes the owned legacy copy and its ledger entry"
   fi
 
-  # Toggling off and both removal entrypoints must release the managed bridge,
+  # Toggling off and both removal entrypoints must release the legacy bridge,
   # but not an unrelated workaround the user had installed themselves.
   user_workaround="$IAGENT/extensions/user-question-workaround.ts"
   printf '// user-owned rpiv:ask-user:blocked workaround\n' > "$user_workaround"
   for removal in toggle disable uninstall; do
     pi_cfg ""
     iw apply >/dev/null
-    present=0
-    [ -n "$bridge" ] && [ -f "$bridge" ] && present=1
+    bridge_seed "$IAGENT"
     case "$removal" in
       toggle) pi_cfg "  question_tool: false"; iw apply >/dev/null ;;
       disable) iw disable pi >/dev/null ;;
       uninstall) iw uninstall >/dev/null ;;
     esac
-    if [ "$present" = "1" ] && [ ! -e "$bridge" ] \
+    if [ ! -e "$bridge" ] \
        && [ "$(cat "$user_workaround" 2>/dev/null)" = '// user-owned rpiv:ask-user:blocked workaround' ]; then
       ok "question bridge $removal removes only its owned asset"
     else
-      no "question bridge $removal removes only its owned asset (installed before removal: $present)"
+      no "question bridge $removal removes only its owned asset"
     fi
   done
 
-  # A collision at the actual installation path is the user's, regardless of
-  # basename. Neither reapply nor either removal command may claim it.
-  if [ -n "$bridge" ]; then
-    mkdir -p "$(dirname "$bridge")"
-    printf '// my same-path question workaround\n' > "$bridge"
-    preserved=1
-    for action in apply apply 'disable pi' apply uninstall; do
-      pi_cfg ""
-      iw $action >/dev/null
-      [ "$(cat "$bridge" 2>/dev/null)" = '// my same-path question workaround' ] || preserved=0
-    done
-    if [ "$preserved" = "1" ]; then ok "question bridge preserves same-path user workaround on apply and removal"
-    else no "question bridge preserves same-path user workaround on apply and removal"; fi
-    rm -f "$bridge"
-  else
-    no "question bridge preserves same-path user workaround on apply and removal (no installed public-event bridge)"
-  fi
+  # A file at the legacy path that setup does not own is the user's. Neither
+  # apply nor either removal command may claim it.
+  mkdir -p "$(dirname "$bridge")"
+  printf '// my same-path question workaround\n' > "$bridge"
+  preserved=1
+  for action in apply apply 'disable pi' apply uninstall; do
+    pi_cfg ""
+    iw $action >/dev/null
+    [ "$(cat "$bridge" 2>/dev/null)" = '// my same-path question workaround' ] || preserved=0
+  done
+  if [ "$preserved" = "1" ]; then ok "question bridge preserves same-path user workaround on apply and removal"
+  else no "question bridge preserves same-path user workaround on apply and removal"; fi
+  rm -f "$bridge"
 
   # A dangling symlink is still a user path, not an absent asset.
-  if [ -n "$bridge" ]; then
-    ln -s "$IWORK/missing-question-extension.ts" "$bridge"
-    out=$(iw status)
-    if printf '%s' "$out" | grep -i 'question.*bridge' | grep -qi 'user' \
-       && ! printf '%s' "$out" | grep -i 'question.*bridge' | grep -qi 'absent'; then
-      ok "question bridge status reports a dangling user symlink as preserved"
-    else
-      no "question bridge status reports a dangling user symlink as preserved (said: $(flat "$out"))"
-    fi
-    rm -f "$bridge"
+  ln -s "$IWORK/missing-question-extension.ts" "$bridge"
+  out=$(iw status)
+  if printf '%s' "$out" | grep -i 'question.*bridge' | grep -qi 'user' \
+     && ! printf '%s' "$out" | grep -i 'question.*bridge' | grep -qi 'absent'; then
+    ok "question bridge status reports a dangling user symlink as preserved"
   else
-    no "question bridge status reports a dangling user symlink as preserved (no installed bridge path)"
+    no "question bridge status reports a dangling user symlink as preserved (said: $(flat "$out"))"
   fi
+  rm -f "$bridge"
 
-  # Deny writes to the ledger while leaving extensions writable, as on a
-  # machine where ownership registration fails after the copy succeeds.
+  # apply installs nothing into pi's extensions folder; the package carries it.
   pi_cfg ""
   iw apply >/dev/null
-  ledger="$IHOME/.acstack/terminal-workspace.pi.json"
-  ledger_dir=$(dirname "$ledger")
-  registration_safe=1
-  registration_details=""
-  for prior in new owned; do
-    cp "$ledger" "$IWORK/bridge-ledger.json"
-    if [ "$prior" = new ]; then
-      rm -f "$bridge"
-      python3 - "$ledger" "$bridge" <<'PYBRIDGE'
-import json, sys
-with open(sys.argv[1]) as source:
-    data = json.load(source)
-data["files"] = [file for file in data.get("files", []) if file != sys.argv[2]]
-with open(sys.argv[1], "w") as target:
-    json.dump(data, target)
-PYBRIDGE
-    fi
-    chmod a-w "$ledger" "$ledger_dir"
-    out=$(iw apply); rc=$?
-    chmod u+w "$ledger_dir" "$ledger"
-    reported=0
-    if [ "$rc" -ne 0 ] || printf '%s' "$out" | grep -Eqi 'cannot|could not|failed|unable|error|permission denied'; then
-      reported=1
-    fi
-    if [ "$prior" = new ]; then
-      [ ! -e "$bridge" ] && [ ! -L "$bridge" ] && [ "$reported" = 1 ] || registration_safe=0
-    else
-      [ -f "$bridge" ] && [ "$(cat "$bridge")" = "$original" ] && [ "$reported" = 1 ] || registration_safe=0
-    fi
-    registration_details="$registration_details [$prior: rc=$rc, asset=$([ -e "$bridge" ] && echo present || echo absent), reported=$reported]"
-    cp "$IWORK/bridge-ledger.json" "$ledger"
-    iw apply >/dev/null
-  done
-  iw disable pi >/dev/null
-  if [ "$registration_safe" = 1 ]; then
-    ok "question bridge registration failure cleans new assets, preserves owned assets, and reports failure"
+  if [ ! -e "$bridge" ] && ! grep -qF 'acstack-question-blocked' "$ledger" \
+     && grep -qF '"./pi/acstack-question-blocked.ts"' "$ROOT/package.json"; then
+    ok "question bridge ships in the ACStack pi package, never copied by apply"
   else
-    no "question bridge registration failure cleans new assets, preserves owned assets, and reports failure ($registration_details)"
+    no "question bridge ships in the ACStack pi package, never copied by apply"
   fi
+  iw disable pi >/dev/null
 
-  # Pi's override determines extension discovery; never leak a second bridge
-  # into the default agent directory while installing under the override.
+  # Pi's override determines extension discovery; clean the legacy copy there
+  # and leave the default agent directory alone.
   ALT="$IWORK/bridge-alt-agent"
   mkdir -p "$ALT"
   printf '{}\n' > "$ALT/settings.json"
+  printf '// default-dir file setup does not own\n' > "$bridge"
+  bridge_seed "$ALT"
   pi_cfg ""
   PI_CODING_AGENT_DIR="$ALT" iw apply >/dev/null
-  alternate=$(bridge_locate "$ALT")
-  default=$(bridge_locate "$IAGENT")
   PI_CODING_AGENT_DIR="$ALT" iw disable pi >/dev/null
-  if [ -f "${alternate:-/nonexistent}" ]; then
-    no "question bridge honors PI_CODING_AGENT_DIR and cleans up there (alternate asset remains)"
-  elif [ -n "$alternate" ] && [ -z "$default" ] \
-       && [ "$(cat "$user_workaround" 2>/dev/null)" = '// user-owned rpiv:ask-user:blocked workaround' ]; then
+  if [ ! -e "$ALT/extensions/acstack-question-blocked.ts" ] \
+     && [ "$(cat "$bridge" 2>/dev/null)" = '// default-dir file setup does not own' ] \
+     && [ "$(cat "$user_workaround" 2>/dev/null)" = '// user-owned rpiv:ask-user:blocked workaround' ]; then
     ok "question bridge honors PI_CODING_AGENT_DIR and cleans up there"
   else
-    no "question bridge honors PI_CODING_AGENT_DIR and cleans up there (no alternate bridge or default path changed)"
+    no "question bridge honors PI_CODING_AGENT_DIR and cleans up there"
   fi
+  rm -f "$bridge"
 else
   printf '  note: apply installs x86_64 binaries only and reads its config with\n'
   printf '        PyYAML, so the pi checks are skipped\n'
