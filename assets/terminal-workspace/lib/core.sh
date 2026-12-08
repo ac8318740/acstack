@@ -39,14 +39,14 @@ print(d if d is not None else sys.argv[2])
 PY
 }
 
-# neovim, pi and rex write into a config the user built, so they start off.
+# neovim and rex write into a config the user built, so they start off.
 # Every other component owns its files outright and starts on.
 enabled_default() {  # enabled_default <component>
-  case "$1" in neovim|pi|rex) echo false ;; *) echo true ;; esac
+  case "$1" in neovim|rex) echo false ;; *) echo true ;; esac
 }
 
 # Every component with an enabled key, in the order status lists them.
-COMPONENTS="herdr gh_dash diffnav delta tuicr lazygit harlequin pi neovim rex yazi markdown remote"
+COMPONENTS="herdr gh_dash diffnav delta tuicr lazygit harlequin neovim rex yazi markdown remote"
 
 on() {  # on <component> - true when the master switch and the component are both on
   [ "$(cfg_get enabled true)" = "true" ] \
@@ -99,9 +99,6 @@ PY
 # stamp read it, so resolve it once.
 EXAMPLE="$SCRIPT_DIR/config.example.yaml"
 STAMP="$(dirname "$CFG")/terminal-workspace.applied"
-# What the pi component changed, so disable undoes that and nothing else. A
-# package or a setting the user already had is theirs, and stays.
-PI_OWNED="$(dirname "$CFG")/terminal-workspace.pi.json"
 
 # Reads a yaml list into one item per line. cfg_get prints a python list repr
 # for a list value, which no caller can use.

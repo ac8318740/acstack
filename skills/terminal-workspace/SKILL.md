@@ -1,6 +1,6 @@
 ---
 name: terminal-workspace
-description: "Install and configure the optional terminal workspace, which runs several coding agents side by side in one terminal. It installs five tools the user drives – herdr, gh-dash, diffnav, lazygit and harlequin – plus five that support them, two helpers of ACStack's own, and the pi coding agent with ACStack installed into it. One YAML file holds every config. Use when the user asks to set up parallel agents in the terminal, or mentions herdr, gh-dash, diffnav, yazi, harlequin or pi. Use it too when the user wants agents that keep running after they close the terminal, or asks to turn any of these on or off. Every component toggles on its own, and every change is reversible."
+description: "Install and configure the optional terminal workspace, which runs several coding agents side by side in one terminal. It installs five tools the user drives – herdr, gh-dash, diffnav, lazygit and harlequin – plus five that support them, and two helpers of ACStack's own. One YAML file holds every config. Use when the user asks to set up parallel agents in the terminal, or mentions herdr, gh-dash, diffnav, yazi or harlequin. Use it too when the user wants agents that keep running after they close the terminal, or asks to turn any of these on or off. Every component toggles on its own, and every change is reversible."
 argument-hint: "[status | apply | outdated | upgrade [tool...] | disable <component> | uninstall]"
 disable-model-invocation: true
 ---
@@ -15,7 +15,7 @@ $ARGUMENTS
 
 The user drives several coding agents from one terminal, on a machine they reach over the network. This skill installs herdr, a terminal multiplexer that keeps sessions alive after a disconnect, plus the tools that read diffs, pull requests, files and databases around it. One YAML file holds every config.
 
-ACStack does not need any of this. Offer it, do not assume it.
+ACStack does not need any of this. Offer it, do not assume it. pi, the coding agent, has a skill of its own: `/acstack:pi-setup`.
 
 It is **machine-level, not per-project**: it installs binaries and writes keybindings for the user account, so it does not belong in the project folder's `project.yaml`.
 
@@ -49,7 +49,7 @@ On a machine that already has the workspace, run `bash "$SETUP" outdated` first.
     mkdir -p ~/.acstack && cp "$(dirname "$SETUP")/config.example.yaml" ~/.acstack/terminal-workspace.yaml
     ```
 
-3. **Apply.** It installs any missing binary for an enabled component, writes the helpers, the herdr keymap and the gh-dash config, and sets delta as the git pager. It is safe to repeat; run it again after every config edit. With `enabled: false` at the top of the config, it installs nothing
+3. **Apply.** It installs any missing binary for an enabled component, writes the helpers, the herdr keymap and the gh-dash config, and sets delta as the git pager. It is safe to repeat; run it again after every config edit. With `enabled: false` at the top of the config, it turns every component off
 
     ```bash
     bash "$SETUP" apply

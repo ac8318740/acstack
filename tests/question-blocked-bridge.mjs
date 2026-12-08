@@ -1,5 +1,5 @@
 // Drives installed Pi extensions through the published event contracts only.
-// Run by test-terminal-workspace-pi.sh, with HOME pointing at its offline fixture.
+// Run by test-pi-setup.sh, with HOME pointing at its offline fixture.
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { readdir } from 'node:fs/promises';

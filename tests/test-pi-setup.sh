@@ -1,21 +1,17 @@
 #!/usr/bin/env bash
-# The terminal workspace's pi component: apply, status, outdated, upgrade,
+# pi setup (assets/pi-setup/setup.sh): apply, status, outdated, upgrade,
 # disable and uninstall, each against stubbed pi, npm and agentic-retro.
-# Split from test-terminal-workspace.sh so pi work can run it alone.
 #
-# Run it:  bash tests/test-terminal-workspace-pi.sh
+# Run it:  bash tests/test-pi-setup.sh
 # Exit code is 0 when every check passes, 1 otherwise.
 
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${SCRIPT_DIR}/.."
-TW_DIR="${ROOT}/assets/terminal-workspace"
-SETUP="${TW_DIR}/setup.sh"
-TW_LIB="${TW_DIR}/lib"
-# The docs are an entry page plus the pages under docs/terminal-workspace/,
-# checked as one text.
-DOC_FILES=("${ROOT}/docs/terminal-workspace.md" "${ROOT}/docs/terminal-workspace/"*.md)
+PI_EXAMPLE="${ROOT}/assets/pi-setup/config.example.yaml"
+SETUP="${ROOT}/assets/pi-setup/setup.sh"
+DOC_FILES=("${ROOT}/docs/pi-setup.md")
 
 for f in "$SETUP" "${DOC_FILES[@]}"; do
   [ -f "$f" ] || { echo "FATAL: missing $f" >&2; exit 1; }
@@ -54,7 +50,7 @@ IMD="$IAGENT/AGENTS.md"
 IRETRO="$IAGENT/extensions/agentic-retro.ts"
 IBILLION="$IHOME/.config/billion-context/billion-context.json"
 ILENS="$IHOME/.pi-lens/config.json"
-ICFG="$IHOME/.acstack/terminal-workspace.yaml"
+ICFG="$IHOME/.acstack/pi-setup.yaml"
 IVER=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' \
   "$ROOT/.claude-plugin/plugin.json")
 mkdir -p "$ISTUB" "$INPM/bin" "$IHOME/.acstack" "$IAGENT"
@@ -142,18 +138,6 @@ chmod +x "$ISTUB"/* "$IRETROBIN"/*
 
 pi_cfg() {  # pi_cfg <extra yaml for the pi block>
   cat > "$ICFG" <<ICFGEOF
-enabled: true
-herdr: {enabled: false}
-gh_dash: {enabled: false}
-diffnav: {enabled: false}
-delta: {enabled: false}
-tuicr: {enabled: false}
-lazygit: {enabled: false}
-harlequin: {enabled: false}
-yazi: {enabled: false}
-markdown: {enabled: false}
-remote: {enabled: false}
-neovim: {enabled: false}
 pi:
   enabled: true
 $1
@@ -166,7 +150,7 @@ iw() {
   local saved=""; [ "$1" = disable ] && saved=$(cat "$ICFG" 2>/dev/null)
   env HOME="$IHOME" PATH="$path" \
       ACSTACK_TW_BIN="$IHOME/.local/bin" \
-      ACSTACK_TW_CONFIG="$ICFG" \
+      ACSTACK_PI_CONFIG="$ICFG" \
       GIT_CONFIG_GLOBAL="$IWORK/gitconfig" \
       ACSTACK_TW_OFFLINE=1 \
       bash "$SETUP" "$@" 2>&1
@@ -375,7 +359,7 @@ if [ "$PI_APPLY" = "1" ]; then
 
   # disable takes back what apply added and nothing else.
   : > "$IHOME/pi.log"; : > "$IHOME/bili.log"
-  out=$(iw disable pi)
+  out=$(iw disable)
   if [ "$(jget "$ISET" deviceId)" = '"dev-1"' ] && grep -qF '"note": "café"' "$ISET" \
      && [ "$(jget "$ISET" hideThinkingBlock)" = "MISSING" ] \
      && [ "$(jget "$ISET" markdown)" = "MISSING" ] \
@@ -410,13 +394,13 @@ if [ "$PI_APPLY" = "1" ]; then
   else
     no "apply skips billion-context when its acp_delegate setting cannot be written (said: $(flat "$out"); packages: $(jget "$ISET" packages); bili: $(flat "$(cat "$IHOME/bili.log")"))"
   fi
-  iw disable pi >/dev/null
+  iw disable >/dev/null
 
   # Older setup-owned tools retire only once their replacement is available.
   for replacement in failed installed; do
     printf '{"packages": ["npm:pi-subagents", "npm:@juicesharp/rpiv-todo"]}\n' > "$ISET"
     printf '{"toolActivation": "eager", "maxDepth": 2}\n' > "$ISUB"
-    printf '{"packages": ["npm:pi-subagents", "npm:@juicesharp/rpiv-todo"], "subagent": {"toolActivation": "eager"}, "subagent_prior": {"toolActivation": "dynamic"}}\n' > "$IHOME/.acstack/terminal-workspace.pi.json"
+    printf '{"packages": ["npm:pi-subagents", "npm:@juicesharp/rpiv-todo"], "subagent": {"toolActivation": "eager"}, "subagent_prior": {"toolActivation": "dynamic"}}\n' > "$IHOME/.acstack/pi-setup.json"
     [ "$replacement" = failed ] && touch "$IHOME/fail-teams-install"
     iw apply >/dev/null
     pkgs=$(jget "$ISET" packages)
@@ -438,7 +422,7 @@ if [ "$PI_APPLY" = "1" ]; then
       no "ac-teams replaces setup-owned tools and restores prior delegation config (packages: $pkgs)"
     fi
     rm -f "$IHOME/fail-teams-install"
-    iw disable pi >/dev/null
+    iw disable >/dev/null
   done
 
   # What the user had before apply stays theirs: their pi-subagents, their
@@ -469,7 +453,7 @@ if [ "$PI_APPLY" = "1" ]; then
      && ! printf '%s' "$pkgs" | grep -qF 'pi-compact-tools' \
      && [ -f "$IRETRO" ] && [ -x "$INPM/bin/pi" ] \
      && [ "$(jget "$IBILLION" pi.subagents)" = "true" ] && [ "$(jget "$IBILLION" keep)" = "1" ] \
-     && [ ! -e "$IHOME/.acstack/terminal-workspace.pi.json" ]; then
+     && [ ! -e "$IHOME/.acstack/pi-setup.json" ]; then
     ok "uninstall leaves pi, and every package and file the user had before apply"
   else
     no "uninstall leaves pi, and every package and file the user had before apply (packages: $pkgs; billion: $(flat "$(cat "$IBILLION" 2>/dev/null)"))"
@@ -482,7 +466,7 @@ if [ "$PI_APPLY" = "1" ]; then
   iw uninstall >/dev/null
   if ! grep -q '^bili plugin install' "$IHOME/bili.log" \
      && ! grep -q '^bili plugin remove' "$IHOME/bili.log" \
-     && [ ! -e "$IHOME/.acstack/terminal-workspace.pi.json" ]; then
+     && [ ! -e "$IHOME/.acstack/pi-setup.json" ]; then
     ok "apply and uninstall leave pre-existing billion-context client plugins alone"
   else
     no "apply and uninstall leave pre-existing billion-context client plugins alone (bili: $(flat "$(cat "$IHOME/bili.log")"))"
@@ -492,7 +476,7 @@ if [ "$PI_APPLY" = "1" ]; then
   # An older setup enabled bili for Claude Code and Codex. apply now undoes it.
   printf '{}\n' > "$ISET"
   mkdir -p "$IHOME/.acstack"
-  printf '{"files": ["bili:claude", "bili:codex"]}\n' > "$IHOME/.acstack/terminal-workspace.pi.json"
+  printf '{"files": ["bili:claude", "bili:codex"]}\n' > "$IHOME/.acstack/pi-setup.json"
   : > "$IHOME/bili.log"
   iw apply >/dev/null
   if grep -q '^bili plugin remove claude' "$IHOME/bili.log" \
@@ -512,7 +496,7 @@ if [ "$PI_APPLY" = "1" ]; then
   else
     no "apply never moves a newer ACStack pin back (packages: $(jget "$ISET" packages))"
   fi
-  iw disable pi >/dev/null
+  iw disable >/dev/null
 
   # PR #331: the old git install source is not one apply owns. Keep it in
   # settings.json, and tell the user the exact command that removes it.
@@ -528,7 +512,7 @@ if [ "$PI_APPLY" = "1" ]; then
   else
     no "apply warns about the old ACStack git pi package without removing it (said: $(flat "$out"); packages: $pkgs; pi: $(flat "$(cat "$IHOME/pi.log")"))"
   fi
-  iw disable pi >/dev/null
+  iw disable >/dev/null
 
   # A settings.json pi cannot parse concedes the whole component: pi rewrites
   # that file on install, so even one install call puts the user's file at risk.
@@ -545,7 +529,7 @@ if [ "$PI_APPLY" = "1" ]; then
   else
     no "apply leaves an unparseable settings.json alone, installs nothing, and names the file (said: $(flat "$out"))"
   fi
-  out=$(iw disable pi); rc=$?
+  out=$(iw disable); rc=$?
   if [ "$(cat "$ISET")" = '{ "theme": "dark", oops }' ] \
      && [ ! -e "$IBILLION" ] \
      && printf '%s' "$out" | grep -qF 'does not parse'; then
@@ -565,7 +549,7 @@ if [ "$PI_APPLY" = "1" ]; then
   else
     no "an unparseable subagent config is left alone while the rest of pi applies (said: $(flat "$out"))"
   fi
-  iw disable pi >/dev/null
+  iw disable >/dev/null
   rm -f "$ISUB"
 
   # Without agentic-retro on PATH, the extension is skipped and the user told
@@ -599,13 +583,13 @@ if [ "$PI_APPLY" = "1" ]; then
 
   # A value the user had before apply goes back on disable, not away. Their
   # own legacy toolActivation stays untouched throughout.
-  iw disable pi >/dev/null
+  iw disable >/dev/null
   printf '{\n  "theme": "dark",\n  "markdown": {"mermaid": "final"}\n}\n' > "$ISET"
   printf '{\n  "toolActivation": "dynamic"\n}\n' > "$ISUB"
   printf '{\n  "app.message.dequeue": "ctrl+r"\n}\n' > "$IAGENT/keybindings.json"
   iw apply >/dev/null
   mid="$(jget "$ISET" theme) $(jget "$ISET" markdown.mermaid) $(jget "$ISUB" toolActivation) $(jget_key "$IAGENT/keybindings.json" app.message.dequeue)"
-  iw disable pi >/dev/null
+  iw disable >/dev/null
   after="$(jget "$ISET" theme) $(jget "$ISET" markdown.mermaid) $(jget "$ISUB" toolActivation) $(jget_key "$IAGENT/keybindings.json" app.message.dequeue)"
   if [ "$mid" = '"alex-mid-grey" "streaming" "dynamic" "ctrl+enter"' ] && [ "$after" = '"dark" "final" "dynamic" "ctrl+r"' ]; then
     ok "disable restores settings and keybindings while leaving legacy delegation config alone"
@@ -619,7 +603,7 @@ if [ "$PI_APPLY" = "1" ]; then
 import json, sys
 d = json.load(open(sys.argv[1])); d["theme"] = "light"; json.dump(d, open(sys.argv[1], "w"))
 PY
-  iw disable pi >/dev/null
+  iw disable >/dev/null
   if [ "$(jget "$ISET" theme)" = '"light"' ]; then
     ok "disable leaves a value the user changed after apply"
   else
@@ -634,11 +618,11 @@ PY
 import json, sys
 d = json.load(open(sys.argv[1])); d.pop("markdown"); json.dump(d, open(sys.argv[1], "w"))
 PY
-  iw disable pi >/dev/null
-  if [ ! -e "$IHOME/.acstack/terminal-workspace.pi.json" ]; then
+  iw disable >/dev/null
+  if [ ! -e "$IHOME/.acstack/pi-setup.json" ]; then
     ok "disable forgets a key whose parent object the user deleted"
   else
-    no "disable forgets a key whose parent object the user deleted ($(flat "$(cat "$IHOME/.acstack/terminal-workspace.pi.json")"))"
+    no "disable forgets a key whose parent object the user deleted ($(flat "$(cat "$IHOME/.acstack/pi-setup.json")"))"
   fi
 
   # YAML reads a bare off as false. pi wants the string, and a value pi does
@@ -661,12 +645,12 @@ PY
     no "a mermaid value pi does not accept is left alone and named ($(flat "$(cat "$ISET")"); said: $(flat "$out"))"
   fi
   pi_cfg ""
-  iw disable pi >/dev/null
+  iw disable >/dev/null
 
   # An AGENTS.md with no final newline comes back exactly as it was.
   printf '# Mine\nno newline at the end' > "$IMD"
   iw apply >/dev/null
-  iw disable pi >/dev/null
+  iw disable >/dev/null
   if [ "$(od -c "$IMD")" = "$(printf '# Mine\nno newline at the end' | od -c)" ]; then
     ok "disable hands back an AGENTS.md with no final newline byte for byte"
   else
@@ -738,8 +722,8 @@ PY
   rm -f "$IRETRO"
   ALT="$IWORK/alt-agent"; mkdir -p "$ALT"
   PI_CODING_AGENT_DIR="$ALT" iw apply >/dev/null
-  owned=$(jget "$IHOME/.acstack/terminal-workspace.pi.json" files)
-  PI_CODING_AGENT_DIR="$ALT" iw disable pi >/dev/null
+  owned=$(jget "$IHOME/.acstack/pi-setup.json" files)
+  PI_CODING_AGENT_DIR="$ALT" iw disable >/dev/null
   if printf '%s' "$owned" | grep -qF "$IRETRO" && [ ! -e "$IRETRO" ]; then
     ok "the agentic-retro extension is found where agentic-retro writes it, whatever pi's override"
   else
@@ -750,7 +734,7 @@ PY
   IHOME="$IWORK/bridge-home"
   IAGENT="$IHOME/.pi/agent"
   ISET="$IAGENT/settings.json"
-  ICFG="$IHOME/.acstack/terminal-workspace.yaml"
+  ICFG="$IHOME/.acstack/pi-setup.yaml"
   mkdir -p "$IAGENT/extensions" "$(dirname "$ICFG")"
   printf '{}\n' > "$ISET"
   pi_cfg ""
@@ -777,7 +761,7 @@ PY
 
   # Older setups copied the bridge into pi's extensions folder and recorded it
   # in the ownership ledger. Seed that legacy state; setup now only removes it.
-  ledger="$IHOME/.acstack/terminal-workspace.pi.json"
+  ledger="$IHOME/.acstack/pi-setup.json"
   bridge_seed() {  # bridge_seed <agent dir>: an owned legacy copy
     local copy="$1/extensions/acstack-question-blocked.ts"
     mkdir -p "$1/extensions"
@@ -811,7 +795,7 @@ PYBRIDGE
     bridge_seed "$IAGENT"
     case "$removal" in
       toggle) pi_cfg "  question_tool: false"; iw apply >/dev/null ;;
-      disable) iw disable pi >/dev/null ;;
+      disable) iw disable >/dev/null ;;
       uninstall) iw uninstall >/dev/null ;;
     esac
     if [ ! -e "$bridge" ] \
@@ -827,7 +811,7 @@ PYBRIDGE
   mkdir -p "$(dirname "$bridge")"
   printf '// my same-path question workaround\n' > "$bridge"
   preserved=1
-  for action in apply apply 'disable pi' apply uninstall; do
+  for action in apply apply disable apply uninstall; do
     pi_cfg ""
     iw $action >/dev/null
     [ "$(cat "$bridge" 2>/dev/null)" = '// my same-path question workaround' ] || preserved=0
@@ -856,7 +840,7 @@ PYBRIDGE
   else
     no "question bridge ships in the ACStack pi package, never copied by apply"
   fi
-  iw disable pi >/dev/null
+  iw disable >/dev/null
 
   # Pi's override determines extension discovery; clean the legacy copy there
   # and leave the default agent directory alone.
@@ -867,7 +851,7 @@ PYBRIDGE
   bridge_seed "$ALT"
   pi_cfg ""
   PI_CODING_AGENT_DIR="$ALT" iw apply >/dev/null
-  PI_CODING_AGENT_DIR="$ALT" iw disable pi >/dev/null
+  PI_CODING_AGENT_DIR="$ALT" iw disable >/dev/null
   if [ ! -e "$ALT/extensions/acstack-question-blocked.ts" ] \
      && [ "$(cat "$bridge" 2>/dev/null)" = '// default-dir file setup does not own' ] \
      && [ "$(cat "$user_workaround" 2>/dev/null)" = '// user-owned rpiv:ask-user:blocked workaround' ]; then
@@ -876,26 +860,40 @@ PYBRIDGE
     no "question bridge honors PI_CODING_AGENT_DIR and cleans up there"
   fi
   rm -f "$bridge"
+  echo "an install from the terminal workspace moves over once"
+  IHOME="$IWORK/migrate-home"
+  mkdir -p "$IHOME/.acstack" "$IHOME/.pi/agent"
+  printf '{}\n' > "$IHOME/.pi/agent/settings.json"
+  printf 'herdr:\n  enabled: true\npi:\n  enabled: true\n  lens: true\nneovim:\n  enabled: false\n' \
+    > "$IHOME/.acstack/terminal-workspace.yaml"
+  printf '{"files": []}\n' > "$IHOME/.acstack/terminal-workspace.pi.json"
+  out=$(env HOME="$IHOME" PATH="$ISTUB:/usr/bin:/bin" ACSTACK_TW_BIN="$IHOME/.local/bin" \
+        ACSTACK_TW_OFFLINE=1 bash "$SETUP" apply 2>&1)
+  if [ "$(cat "$IHOME/.acstack/pi-setup.yaml" 2>/dev/null | grep -v '^#')" = "$(printf 'pi:\n  enabled: true\n  lens: true')" ] \
+     && [ -f "$IHOME/.acstack/pi-setup.json" ] && [ ! -e "$IHOME/.acstack/terminal-workspace.pi.json" ] \
+     && printf '%s' "$out" | grep -q 'pi settings moved'; then
+    ok "apply moves the pi block and the ownership record out of the terminal workspace"
+  else
+    no "apply moves the pi block and the ownership record out of the terminal workspace (said: $(flat "$out"))"
+  fi
 else
   printf '  note: apply installs x86_64 binaries only and reads its config with\n'
   printf '        PyYAML, so the pi checks are skipped\n'
   skip "the pi component checks"
 fi
 
-# Off unless asked for, like neovim: an apply that never mentions pi must not
-# install it. Runs everywhere, because a config with pi off never reaches it.
-if [ "$(python3 -c 'import yaml,sys; print((yaml.safe_load(open(sys.argv[1]))["pi"] or {}).get("enabled"))' \
-       "$ROOT/assets/terminal-workspace/config.example.yaml" 2>/dev/null)" = "False" ] \
-   && grep -R -q 'neovim|pi|rex) echo false' "$TW_LIB"; then
-  ok "pi starts off, in the example config and in the script's own default"
+# pi left the terminal workspace: its apply must never touch pi again.
+if ! grep -q '^pi:' "$ROOT/assets/terminal-workspace/config.example.yaml" \
+   && ! grep -Rqw 'apply_pi\|remove_pi' "$ROOT/assets/terminal-workspace/lib"; then
+  ok "the terminal workspace no longer sets up pi"
 else
-  no "pi starts off, in the example config and in the script's own default"
+  no "the terminal workspace no longer sets up pi"
 fi
 
 billion_default=$(python3 -c 'import yaml,sys; print((yaml.safe_load(open(sys.argv[1]))["pi"] or {}).get("billion_context"))' \
-  "$ROOT/assets/terminal-workspace/config.example.yaml" 2>/dev/null)
+  "$PI_EXAMPLE" 2>/dev/null)
 if [ "$billion_default" = "True" ] \
-   && grep -q 'billion-context' "$ROOT/assets/terminal-workspace/config.example.yaml" \
+   && grep -q 'billion-context' "$PI_EXAMPLE" \
    && grep -q '`pi.billion_context: false`' "$DOCS" \
    && grep -q '`billion-context`' "$DOCS"; then
   ok "billion-context has a documented default toggle for pi"
@@ -904,9 +902,9 @@ else
 fi
 
 slash_default=$(python3 -c 'import yaml,sys; print((yaml.safe_load(open(sys.argv[1]))["pi"] or {}).get("slash_anywhere"))' \
-  "$ROOT/assets/terminal-workspace/config.example.yaml" 2>/dev/null)
+  "$PI_EXAMPLE" 2>/dev/null)
 if [ "$slash_default" = "True" ] \
-   && grep -q 'pi-slash-anywhere' "$ROOT/assets/terminal-workspace/config.example.yaml" \
+   && grep -q 'pi-slash-anywhere' "$PI_EXAMPLE" \
    && grep -q '`pi.slash_anywhere: false`' "$DOCS" \
    && grep -q '`pi-slash-anywhere`' "$DOCS"; then
   ok "pi-slash-anywhere has a documented default toggle for pi"
@@ -915,9 +913,9 @@ else
 fi
 
 lens_default=$(python3 -c 'import yaml,sys; print((yaml.safe_load(open(sys.argv[1]))["pi"] or {}).get("lens"))' \
-  "$ROOT/assets/terminal-workspace/config.example.yaml" 2>/dev/null)
+  "$PI_EXAMPLE" 2>/dev/null)
 if [ "$lens_default" = "False" ] \
-   && grep -q 'pi-lens' "$ROOT/assets/terminal-workspace/config.example.yaml" \
+   && grep -q 'pi-lens' "$PI_EXAMPLE" \
    && grep -q '`pi.lens: true`' "$DOCS" \
    && grep -q '`pi-lens`' "$DOCS"; then
   ok "pi-lens has a documented optional toggle for pi"

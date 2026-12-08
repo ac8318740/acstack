@@ -1,3 +1,9 @@
+# Every tool with a version worth comparing.
+#   name | component key | source | reference | release asset match
+# mermaid-ascii is deliberately absent: it has no version flag at all, so
+# nothing here can read what is installed. `upgrade mermaid-ascii` still works,
+# because upgrade_one carries an arm of its own for it. A tool that is in
+# neither place is one upgrade cannot reach, whatever the docs promise.
 version_table() {
   cat <<'T'
 delta	delta	github	dandavison/delta	x86_64-unknown-linux-gnu
@@ -10,21 +16,6 @@ glow	markdown	github	charmbracelet/glow	Linux_x86_64
 herdr	herdr	herdr	-	-
 gh-dash	gh_dash	ghext	dlvhdr/gh-dash	-
 harlequin	harlequin	pypi	harlequin	-
-pi	pi	npm	@earendil-works/pi-coding-agent	-
-ac-teams	pi	npm	ac-teams	-
-billion-context	pi	npm	billion-context	-
-pi-plugin-manager	pi	npm	pi-plugin-manager	-
-@juicesharp/rpiv-ask-user-question	pi	npm	@juicesharp/rpiv-ask-user-question	-
-pi-web-access	pi	npm	pi-web-access	-
-pi-lens	pi	npm	pi-lens	-
-pi-slash-anywhere	pi	npm	pi-slash-anywhere	-
-pi-compact-tools	pi	npm	pi-compact-tools	-
-pi-zentui	pi	npm	pi-zentui	-
-actionlint	pi	github	rhysd/actionlint	linux_amd64
-hadolint	pi	github	hadolint/hadolint	Linux-x86_64
-terraform-ls	pi	github	hashicorp/terraform-ls	linux_amd64
-tflint	pi	github	terraform-linters/tflint	linux_amd64
-terragrunt	pi	github	gruntwork-io/terragrunt	linux_amd64
 T
 }
 
@@ -53,22 +44,6 @@ installed_version() {  # installed_version <name> -> a bare version, or nothing
     gh-dash)   v=$(gh extension list 2>/dev/null | awk -F'\t' '$2=="dlvhdr/gh-dash"{print $3}') ;;
     # harlequin v2.13.0, then an indented line per command it installed
     harlequin) v=$(uv tool list 2>/dev/null | awk '$1=="harlequin"{print $2}') ;;
-    # 1.1.0
-    pi)        find_pi; v=$(pi --version 2>/dev/null | awk '{print $NF}') ;;
-    # actionlint version 1.7.7
-    actionlint) v=$(actionlint -version 2>/dev/null | awk '{print $2}') ;;
-    # Haskell Dockerfile Linter 2.12.0
-    hadolint)  v=$(hadolint --version 2>/dev/null | awk '{print $NF}') ;;
-    # terraform-ls version 0.36.5
-    terraform-ls) v=$(terraform-ls version 2>/dev/null | awk '{print $2}') ;;
-    # TFLint version 0.59.1
-    tflint)    v=$(tflint --version 2>/dev/null | awk 'NR==1{print $3}') ;;
-    # terragrunt version v0.91.2
-    terragrunt) v=$(terragrunt --version 2>/dev/null | awk '{print $NF}') ;;
-    # pi installs npm packages under its own directory, not npm's global one.
-    *) if pkg=$(pi_npm_package "$1"); then
-         v=$(json_field "$PI_DIR/npm/node_modules/${pkg#npm:}/package.json" version)
-       fi ;;
   esac
   printf '%s' "${v#v}"
 }
@@ -118,7 +93,6 @@ latest_version() {  # latest_version <source> <reference> -> a version, or nothi
 }
 
 outdated_report() {  # tab-separated rows on stdout, one per finding
-  local name key src ref inst latest
   # Components that arrived since the last apply. See write_stamp for why this
   # reads the stamp rather than the user's own config: a config that overrides
   # four keys and defaults the rest is normal, and diffing against it would
@@ -151,17 +125,21 @@ for k in (yaml.safe_load(open(sys.argv[1])) or {}):
         print("new\t%s\tnew component, not in your config" % k)
 PY
   fi
+  stale_report
+}
 
+# One row per installed tool in version_table that is behind its release.
+# pinned_note lets a caller report a tool its updater never moves.
+pinned_note() { return 1; }
+stale_report() {
+  local name key src ref inst latest note
   while IFS=$'\t' read -r name key src ref _; do
     [ "$(cfg_get "$key.enabled" "$(enabled_default "$key")")" = "true" ] || continue
     # A fork build's version comes from a local checkout, so a release tag says
     # nothing about it.
     [ "$name" = "tuicr" ] && [ "$(cfg_get tuicr.build_from_fork false)" = "true" ] && continue
-    # pi update never moves a pinned npm source, so a newer release is nothing
-    # upgrade could fetch. Say so once instead of reporting it stale forever.
-    if pi_npm_pin "$name"; then
-      printf 'unknown\t%s\tpinned to %s in pi, which pi update never moves\n' "$name" "$(pi_state pkg "$(pi_npm_package "$name")")"
-      continue
+    if note=$(pinned_note "$name"); then
+      printf 'unknown\t%s\t%s\n' "$name" "$note"; continue
     fi
     inst=$(installed_version "$name")
     [ -n "$inst" ] || continue          # not installed is apply's business, not this one
@@ -173,14 +151,6 @@ PY
       printf 'stale\t%s\t%s -> %s\n' "$name" "$inst" "$latest"
     fi
   done < <(version_table)
-
-  # The ACStack package on pi is pinned to a release, so it falls behind the
-  # moment this plugin updates. Both versions are local, so this needs no
-  # network and reports even offline.
-  if [ "$(cfg_get pi.enabled false)" = "true" ]; then
-    local behind; behind=$(pi_acstack_behind)
-    [ -n "$behind" ] && printf 'stale\tpi-acstack\t%s -> %s\n' "${behind%%$'\t'*}" "${behind#*$'\t'}"
-  fi
 }
 
 # Reinstalls over what is there, from the coordinates the table already holds.
@@ -199,9 +169,6 @@ upgrade_from_table() {  # upgrade_from_table <name>
 }
 
 upgrade_one() {  # upgrade_one <name>
-  if [ "$1" = "pi-acstack" ] || pi_npm_package "$1" >/dev/null; then
-    find_pi
-  fi
   case "$1" in
     herdr)     if herdr update >/dev/null 2>&1; then
                  say "herdr updated"
@@ -213,27 +180,11 @@ upgrade_one() {  # upgrade_one <name>
                  && say "gh-dash upgraded" || say "gh-dash upgrade failed" ;;
     harlequin) uv tool upgrade harlequin >/dev/null 2>&1 \
                  && say "harlequin upgraded" || say "harlequin upgrade failed" ;;
-    # With no target, pi update updates pi itself and no package.
-    pi)        if pi update >/dev/null 2>&1; then
-                 say "pi updated"
-                 patch_pi_win32_paste
-               else
-                 say "pi update failed"
-               fi ;;
-    # Only a pin behind this plugin. A newer pin is the user's choice, and an
-    # absent or unpinned ACStack is apply's business.
-    pi-acstack)
-      [ -n "$(pi_acstack_behind)" ] || { say "pi-acstack: nothing behind this plugin to move"; return 0; }
-      pi_add "$PI_ACSTACK@$(acstack_version)" "$PI_ACSTACK" ;;
     # Absent from the table, because it has no version flag for outdated to
     # read. Naming it is the only way to refresh it, so the arm it needs is
     # here rather than behind a table lookup that will never find it.
     mermaid-ascii)
       INSTALL_FORCE=1 install_binary mermaid-ascii AlexanderGrooff/mermaid-ascii Linux_x86_64 ;;
-    hadolint)
-      INSTALL_FORCE=1 install_plain_github_binary hadolint hadolint/hadolint Linux-x86_64 ;;
-    terragrunt)
-      INSTALL_FORCE=1 install_plain_github_binary terragrunt gruntwork-io/terragrunt linux_amd64 ;;
     # The fork build comes from a local checkout, so a release archive would
     # replace it with the stock binary and silently drop the patches it carries.
     # outdated already skips it; naming it here has to skip it too.
@@ -243,15 +194,6 @@ upgrade_one() {  # upgrade_one <name>
         return 0
       fi
       upgrade_from_table tuicr ;;
-    *) if pkg=$(pi_npm_package "$1"); then
-         if pi_npm_pin "$1"; then
-           say "$1 is pinned to $(pi_state pkg "$pkg") in pi, which pi update never moves"
-           return 0
-         fi
-         pi update "$pkg" >/dev/null 2>&1 \
-           && say "$1 updated" || say "$1 update failed"
-       else
-         upgrade_from_table "$1"
-       fi ;;
+    *) upgrade_from_table "$1" ;;
   esac
 }

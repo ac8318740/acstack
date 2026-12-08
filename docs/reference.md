@@ -44,6 +44,7 @@ A map's nodes are temporary. What an effort leaves behind is its tests, decision
 | `/acstack:new-worktree` | Create a git worktree off the remote base branch and continue the task inside it |
 | `/acstack:teardown-worktree` | Retire finished worktrees, delete their merged branches, and clean build outputs in worktrees that stay |
 | `/acstack:terminal-workspace` | Install the optional keyboard-only terminal workspace (see [terminal-workspace.md](terminal-workspace.md)) |
+| `/acstack:pi-setup` | Install pi, the terminal coding agent, with ACStack in it (see [pi-setup.md](pi-setup.md)) |
 
 ## Agents
 

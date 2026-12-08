@@ -302,27 +302,3 @@ apply_harlequin() {
     && say "harlequin installed with: $(echo $adapters)" \
     || say "harlequin install failed, run: uv tool install harlequin"
 }
-
-apply_lens_extra_tools() {
-  # A small machine-wide pi-lens toolbelt for common project ecosystems.
-  # Pi-lens can fall back to npx or prompt for some tools, but putting these
-  # on PATH makes them available in any repo without per-project setup.
-  if [ "$(cfg_get pi.lens_extra_tools.python false)" = "true" ]; then
-    install_uv_tool black black
-    install_uv_tool mypy mypy
-    install_npm_tool pyright pyright
-  fi
-  if [ "$(cfg_get pi.lens_extra_tools.docker false)" = "true" ]; then
-    install_plain_github_binary hadolint hadolint/hadolint Linux-x86_64
-    install_npm_tool docker-langserver dockerfile-language-server-nodejs
-  fi
-  if [ "$(cfg_get pi.lens_extra_tools.github_actions false)" = "true" ]; then
-    install_binary actionlint rhysd/actionlint linux_amd64
-    install_uv_tool zizmor zizmor
-  fi
-  if [ "$(cfg_get pi.lens_extra_tools.terraform false)" = "true" ]; then
-    install_binary terraform-ls hashicorp/terraform-ls linux_amd64
-    install_binary tflint terraform-linters/tflint linux_amd64
-    install_plain_github_binary terragrunt gruntwork-io/terragrunt linux_amd64
-  fi
-}

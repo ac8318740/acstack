@@ -1,3 +1,4 @@
+# The ACStack version running this script, which is the one pi should pin.
 acstack_version() {
   json_field "$SCRIPT_DIR/../../.claude-plugin/plugin.json" version
 }
@@ -269,18 +270,16 @@ apply_pi() {
   pi_state merge "$PI_KEYBINDINGS" keybindings '{"app.message.dequeue": "ctrl+enter"}'
   pi_state md write
   patch_pi_win32_paste
-  patch_herdr_pi_status
 
   # Logging in is interactive and stores a credential, so it stays the user's.
   [ -f "$PI_DIR/auth.json" ] || say "pi: not logged in yet. Run pi, then /login"
   return 0
 }
 
-# disable pi and uninstall both come here. It undoes what apply_pi recorded
+# pi.enabled: false and uninstall both come here. It undoes what apply_pi recorded
 # and leaves the pi binary, its logins and its sessions alone.
 remove_pi() {
   find_pi
-  patch_herdr_pi_status --remove
   pi_question_bridge_remove
   if pi_state parses "$PI_SETTINGS"; then
     pi_unpin "$PI_ACSTACK"
@@ -323,9 +322,26 @@ remove_pi() {
   return 0
 }
 
-# Every tool with a version worth comparing.
-#   name | component key | source | reference | release asset match
-# mermaid-ascii is deliberately absent: it has no version flag at all, so
-# nothing here can read what is installed. `upgrade mermaid-ascii` still works,
-# because upgrade_one carries an arm of its own for it. A tool that is in
-# neither place is one upgrade cannot reach, whatever the docs promise.
+apply_lens_extra_tools() {
+  # A small machine-wide pi-lens toolbelt for common project ecosystems.
+  # Pi-lens can fall back to npx or prompt for some tools, but putting these
+  # on PATH makes them available in any repo without per-project setup.
+  if [ "$(cfg_get pi.lens_extra_tools.python false)" = "true" ]; then
+    install_uv_tool black black
+    install_uv_tool mypy mypy
+    install_npm_tool pyright pyright
+  fi
+  if [ "$(cfg_get pi.lens_extra_tools.docker false)" = "true" ]; then
+    install_plain_github_binary hadolint hadolint/hadolint Linux-x86_64
+    install_npm_tool docker-langserver dockerfile-language-server-nodejs
+  fi
+  if [ "$(cfg_get pi.lens_extra_tools.github_actions false)" = "true" ]; then
+    install_binary actionlint rhysd/actionlint linux_amd64
+    install_uv_tool zizmor zizmor
+  fi
+  if [ "$(cfg_get pi.lens_extra_tools.terraform false)" = "true" ]; then
+    install_binary terraform-ls hashicorp/terraform-ls linux_amd64
+    install_binary tflint terraform-linters/tflint linux_amd64
+    install_plain_github_binary terragrunt gruntwork-io/terragrunt linux_amd64
+  fi
+}
