@@ -163,12 +163,17 @@ ICFGEOF
 iw() {
   local path="$ISTUB:/usr/bin:/bin"
   [ "${retro:-1}" = "1" ] && path="$IRETROBIN:$path"
+  local saved=""; [ "$1" = disable ] && saved=$(cat "$ICFG" 2>/dev/null)
   env HOME="$IHOME" PATH="$path" \
       ACSTACK_TW_BIN="$IHOME/.local/bin" \
       ACSTACK_TW_CONFIG="$ICFG" \
       GIT_CONFIG_GLOBAL="$IWORK/gitconfig" \
       ACSTACK_TW_OFFLINE=1 \
       bash "$SETUP" "$@" 2>&1
+  local rc=$?
+  # disable writes pi.enabled: false; put the case's config back for the next step.
+  [ "$1" = disable ] && [ -n "$saved" ] && printf '%s\n' "$saved" > "$ICFG"
+  return $rc
 }
 jget() {  # jget <file> <dotted.path> -> the value as JSON, or MISSING
   python3 - "$1" "$2" <<'PY'

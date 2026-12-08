@@ -213,7 +213,7 @@ apply_remote() {
   # anything that shells out to xclip fails. Put an xclip on PATH that speaks
   # OSC 52 to the terminal at the far end instead.
   [ "$(cfg_get remote.clipboard_shim true)" = "true" ] || {
-    say "clipboard: xclip stand-in not installed"; return 0; }
+    turn_off remote; say "clipboard: xclip stand-in not installed"; return 0; }
   local real
   # Only when the machine has neither a real xclip nor a display for one to
   # talk to. Shadowing a working clipboard would be a downgrade. A stand-in

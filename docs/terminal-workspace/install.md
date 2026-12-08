@@ -10,7 +10,7 @@ The `/acstack:terminal-workspace` skill runs `assets/terminal-workspace/setup.sh
 | `setup.sh status` | reports what this machine ended up with |
 | `setup.sh outdated` | reports which tools are behind and which components are new, and changes nothing |
 | `setup.sh upgrade [tool...]` | reinstalls what `outdated` reported, and adds any new component's config block to your file |
-| `setup.sh disable <component>` | removes one component's keys and config |
+| `setup.sh disable <component>` | writes `<component>.enabled: false` to your config, then runs `apply` |
 | `setup.sh uninstall` | removes everything `apply` wrote, in every config it touched |
 
 What `outdated` answers in its exit code:
@@ -21,15 +21,9 @@ What `outdated` answers in its exit code:
 - Name a tool on `upgrade` to skip the version comparison, which is the only way to refresh `mermaid-ascii`
     - `mermaid-ascii` has no version flag, so nothing can read the installed version
 
-What `uninstall` removes:
+Turning a component off means `enabled: false` and `apply`; `apply` removes what a disabled component wrote. `uninstall` turns every component off and deletes the helper scripts:
 
-- It strips the managed blocks from the herdr, tuicr, and yazi configs
-- It unsets the delta git settings
-- It deletes the helper scripts
-- It removes the keybindings it wrote into gh-dash
-- It deletes `~/.config/nvim/lua/plugins/acstack.lua`, a file it wrote whole
-- It takes back what the `pi` component added to pi (see [pi](#pi-acstack-in-a-second-coding-agent))
-- Your own settings in those files survive, and so does every tool binary
+- Your own settings in the files it edits survive, and so does every tool binary
     - harlequin is the exception, because uv owns its whole environment rather than one file in `~/.local/bin`
     - pi stays, because it holds your logins and sessions
 
