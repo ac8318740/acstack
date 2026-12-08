@@ -12,7 +12,7 @@
 #
 # What it still cannot do is arm the extension. That is a click inside a
 # third-party extension and nothing on either machine can press it.
-# Installed by acstack.
+# Ships with the bridge skill; run it as bash <plugin root>/skills/bridge/acstack-bridge.
 set -uo pipefail
 
 BRIDGE="${ACSTACK_BRIDGE_URL:-http://127.0.0.1:19988}"

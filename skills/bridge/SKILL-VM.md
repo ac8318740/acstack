@@ -280,9 +280,11 @@ restart the scheduled tasks the VM cannot reach.
 
 See "The opener" in `docs/terminal-workspace/clipboard-and-browser.md`.
 
+`acstack-bridge` sits beside this file, in `<plugin root>/skills/bridge/`.
+
 ```bash
-acstack-bridge status            # both machines' view, including the tasks
-acstack-bridge fix [relay|tunnel|both]
+bash <plugin root>/skills/bridge/acstack-bridge status   # both machines' view, including the tasks
+bash <plugin root>/skills/bridge/acstack-bridge fix [relay|tunnel|both]
 ```
 
 `fix` reports success only once the relay answers on the VM again. The opener

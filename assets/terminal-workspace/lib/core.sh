@@ -234,7 +234,7 @@ write_helpers() {
   mkdir -p "$BIN"
   # Helpers this script used to write and no longer does. Upgrading otherwise
   # leaves them on PATH, shadowing nothing but confusing everything.
-  rm -f "$BIN"/acstack-files "$BIN"/acstack-files-tab \
+  rm -f "$BIN"/acstack-files "$BIN"/acstack-files-tab "$BIN"/acstack-bridge \
         "$BIN"/acstack-yazi-tab "$BIN"/acstack-tab "$BIN"/acstack-renumber
 
   local src name written=()
