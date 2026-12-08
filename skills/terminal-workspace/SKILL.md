@@ -26,7 +26,7 @@ ACStack does not need any of this. Offer it, do not assume it.
 
 ```mermaid
 flowchart TD
-    IN["Twelve components, one YAML file<br/>(machine-level, not per-project)"] --> ST["See what this machine has<br/>(setup.sh status)"]
+    IN["Thirteen components, one YAML file<br/>(machine-level, not per-project)"] --> ST["See what this machine has<br/>(setup.sh status)"]
     ST --> CF["Copy the config, walk the choices<br/>(~/.acstack/terminal-workspace.yaml)"]
     CF --> AP["Install binaries, write the keys<br/>(setup.sh apply)"]
     AP --> Q{"How does the user reach<br/>this machine?"}
@@ -41,7 +41,7 @@ flowchart TD
 
 | Step in the diagram                   | Detail |
 | ------------------------------------- | ------ |
-| Twelve components, one YAML file      | [Twelve components](#twelve-components-installed-for-a-user-account-and-not-for-a-project) |
+| Thirteen components, one YAML file    | [Thirteen components](#thirteen-components-installed-for-a-user-account-and-not-for-a-project) |
 | See what this machine has             | [Run `status` first](#run-status-first-always) |
 | Copy the config, walk the choices     | [Copy the config](#copy-the-config-then-walk-the-user-through-the-choices) |
 | Install binaries, write the keys      | [`apply`](#apply-installs-the-binaries-and-writes-the-keys) |
@@ -52,16 +52,16 @@ flowchart TD
 | Turn one component off                | [Turning one component off](#turning-one-component-off-or-all-of-them) |
 | Fetch what has moved on               | [Keeping it current](#keeping-it-current) |
 
-## Twelve components, installed for a user account and not for a project
+## Thirteen components, installed for a user account and not for a project
 
-*Twelve config components install thirteen tools. herdr holds the terminals and pi is a coding agent. The rest read diffs, pull requests, files and databases, and commit the result.*
+*Thirteen config components install thirteen tools. herdr holds the terminals and pi is a coding agent. The rest read diffs, pull requests, files and databases, and commit the result.*
 
 This is **machine-level, not per-project**. It installs binaries and writes
 keybindings for the user account, so it does not belong in
 the project folder's `project.yaml`.
 
 Count components when you mean config keys, and tools when you mean binaries.
-The config holds twelve component sections, plus an `enabled` master switch
+The config holds thirteen component sections, plus an `enabled` master switch
 above them. Eleven of those sections install thirteen tools between them:
 
 - Five tools the user drives day to day: herdr, gh-dash, diffnav, lazygit and harlequin. tuicr joins them once a review starts
@@ -69,10 +69,11 @@ above them. Eleven of those sections install thirteen tools between them:
 - Two helpers of ACStack's own: acstack-md, and the acstack-clip and acstack-open pair
 - The pi coding agent, with ACStack and ac-teams installed into it
 
-The twelfth, `neovim`, installs nothing. It writes one file into a neovim config
-the user already has. `neovim` and `pi` both start off, because each writes into a config the user built.
+The other two install nothing. `neovim` writes one file into a neovim config
+the user already has, and `rex` adds worktree keys to the Rex terminal app's config.
+`neovim`, `pi` and `rex` start off, because each writes into a config the user built.
 
-Read [`components.md`](components.md) when the user asks what a component does, which key turns it on, or why a key sits where it does. It holds the table of all twelve and the two letters the setup reserves.
+Read [`components.md`](components.md) when the user asks what a component does, which key turns it on, or why a key sits where it does. It holds the table of all thirteen and the two letters the setup reserves.
 
 The two files this skill works with:
 

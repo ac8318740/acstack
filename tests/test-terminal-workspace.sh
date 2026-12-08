@@ -139,6 +139,8 @@ for name in $(grep -oE '\bacstack-[a-z][a-z-]*[a-z]\b' "$DOCS" | sort -u); do
   grep -R -qE "exec -a $name|NAME=$name\\b" "$TW_DIR" && continue
   # A family prefix such as acstack-herdr- names a convention, not a command.
   echo "$installed" | grep -q "^$name-" && continue
+  # A Lua module setup.sh copies for Rex, which loads it by name.
+  [ -f "$TW_DIR/rex/$name.lua" ] && continue
   unknown="$unknown $name"
 done
 if [ -z "$unknown" ]; then ok "every acstack-* in docs is installed"
@@ -3855,26 +3857,26 @@ done
 # A name that is not a component at all takes the same silent path today.
 out=$(tw disable bogus); rc=$?
 missing=""
-for c in herdr delta diffnav gh_dash harlequin lazygit neovim pi tuicr; do
+for c in herdr delta diffnav gh_dash harlequin lazygit neovim pi rex tuicr; do
   printf '%s' "$out" | grep -qF "$c" || missing="$missing $c"
 done
 if [ "$rc" != "0" ] && [ -z "$missing" ]; then
-  ok "disable rejects an unknown component and lists the nine it supports"
+  ok "disable rejects an unknown component and lists the ten it supports"
 else
-  no "disable rejects an unknown component and lists the nine it supports (rc=$rc, unlisted:${missing:- none}; said: $(flat "$out"))"
+  no "disable rejects an unknown component and lists the ten it supports (rc=$rc, unlisted:${missing:- none}; said: $(flat "$out"))"
 fi
 
 # tuicr gained a disable branch without reaching the usage line, so the one
 # place a user goes to find out what they may type still omits it.
 out=$(tw disable); rc=$?
 missing=""
-for c in herdr delta diffnav gh_dash harlequin lazygit neovim pi tuicr; do
+for c in herdr delta diffnav gh_dash harlequin lazygit neovim pi rex tuicr; do
   printf '%s' "$out" | grep -qF "$c" || missing="$missing $c"
 done
 if [ "$rc" != "0" ] && [ -z "$missing" ]; then
-  ok "the usage line for disable lists all nine supported components"
+  ok "the usage line for disable lists all ten supported components"
 else
-  no "the usage line for disable lists all nine supported components (rc=$rc, unlisted:${missing:- none}; said: $(flat "$out"))"
+  no "the usage line for disable lists all ten supported components (rc=$rc, unlisted:${missing:- none}; said: $(flat "$out"))"
 fi
 
 
@@ -4468,6 +4470,53 @@ else
   skip "every herdr popup runs as argv with PATH=/usr/bin:/bin, and its target finds tools in \$BIN"
   skip "every herdr popup runs through sh -c with PATH=/usr/bin:/bin, and its target finds tools in \$BIN"
   skip "the herdr popups reach every target they name, arguments intact"
+fi
+
+
+echo "rex worktree keys install and come off cleanly"
+# apply writes a module beside Rex's init.lua and one managed region that
+# loads it. Running it twice must not stack regions, the user's own lines must
+# survive, and disable must take both away. A stub rex stands in for the real
+# one, so this needs no Rex; with a real one, rex config check also loads it.
+RWORK="$WORK/rex-run"
+mkdir -p "$RWORK/home/.acstack" "$RWORK/home/.config/rex" "$RWORK/stub"
+RINIT="$RWORK/home/.config/rex/init.lua"
+REAL_REX=$(command -v rex 2>/dev/null)
+printf '#!/bin/sh\nexit 0\n' > "$RWORK/stub/rex"; chmod +x "$RWORK/stub/rex"
+rw() {
+  env HOME="$RWORK/home" PATH="$RWORK/stub:$PATH" \
+      ACSTACK_TW_BIN="$RWORK/home/.local/bin" \
+      ACSTACK_TW_CONFIG="$RWORK/home/.acstack/terminal-workspace.yaml" \
+      ACSTACK_TW_NO_MAIN=1 \
+      bash -c '. "$1"; shift; "$@"' _ "$SETUP" "$@" 2>&1
+}
+printf 'rex:\n  enabled: true\n  new_key: "alt+n"\nherdr:\n  worktrees_directory: "~/wt"\n' \
+  > "$RWORK/home/.acstack/terminal-workspace.yaml"
+printf 'rex.bind("alt+t", "pane.split")\n' > "$RINIT"
+out=$(rw apply_rex); rw apply_rex >/dev/null
+if [ "$(grep -c '^-- >>> acstack terminal-workspace >>>' "$RINIT")" = "1" ] \
+   && grep -qF 'pane.split' "$RINIT" \
+   && grep -qF 'setup{ worktrees = "~/wt", new_key = "alt+n", remove_key = "alt+shift+r" }' "$RINIT" \
+   && [ -f "$RWORK/home/.config/rex/acstack-worktree.lua" ] \
+   && printf '%s' "$out" | grep -qF 'rex cp <host>:.config/rex/acstack-worktree.lua .'; then
+  ok "apply_rex writes the module and one managed region, keeping the user's lines"
+else
+  no "apply_rex writes the module and one managed region (init.lua: $(flat "$(cat "$RINIT")"); said: $(flat "$out"))"
+fi
+if [ -n "$REAL_REX" ]; then
+  checked=$(REX_CONFIG="$RINIT" "$REAL_REX" config check 2>&1)
+  if printf '%s' "$checked" | grep -q '^actions: 2' && printf '%s' "$checked" | grep -q '^bindings: 3'
+  then ok "rex config check loads the module, its two actions and keys"
+  else no "rex config check loads the module (said: $(flat "$checked"))"; fi
+else
+  skip "rex config check loads the module, its two actions and keys"
+fi
+rw acstack_tw_main disable rex >/dev/null
+if ! grep -qF 'acstack' "$RINIT" && grep -qF 'pane.split' "$RINIT" \
+   && [ ! -e "$RWORK/home/.config/rex/acstack-worktree.lua" ]; then
+  ok "disable rex removes the module and the region, keeping the user's lines"
+else
+  no "disable rex removes the module and the region (init.lua: $(flat "$(cat "$RINIT")"))"
 fi
 
 

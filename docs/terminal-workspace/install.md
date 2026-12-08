@@ -36,13 +36,15 @@ What `uninstall` removes:
 What the config holds:
 
 - The script reads `~/.acstack/terminal-workspace.yaml`, which the skill copies from `assets/terminal-workspace/config.example.yaml`
-- The config holds twelve components, each with its own `enabled` key
+- The config holds thirteen components, each with its own `enabled` key
     - You turn a part off there and run `apply` again
 - Eight components name a tool this setup installs: `herdr`, `gh_dash`, `diffnav`, `delta`, `tuicr`, `lazygit`, `yazi`, and `harlequin`
 - `neovim` names an editor you installed yourself, and writes one file into its config
     - It starts off, and [LazyVim](#lazyvim-a-dot-for-unsaved-changes-and-copy-over-ssh) says why
 - `pi` names a coding agent, which npm installs, and ACStack then installs into
     - It starts off too, and [pi](#pi-acstack-in-a-second-coding-agent) says why
+- `rex` names the Rex terminal app you installed yourself, and adds worktree keys to its config
+    - It starts off too, and [Rex worktree keys](keys.md#rex-worktree-keys) covers Windows
 - The other two name a feature
     - `markdown` covers `acstack-md` with mermaid-ascii and glow
     - `remote` covers the clipboard and browser helpers

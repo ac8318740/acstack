@@ -4,7 +4,7 @@
 #   setup.sh apply      install and configure everything enabled in the config
 #   setup.sh outdated   what has a newer version, and what components are new
 #   setup.sh upgrade    reinstall whatever outdated reported
-#   setup.sh disable <herdr|delta|diffnav|gh_dash|harlequin|lazygit|neovim|pi|tuicr>
+#   setup.sh disable <herdr|delta|diffnav|gh_dash|harlequin|lazygit|neovim|pi|rex|tuicr>
 #   setup.sh uninstall  remove every managed block, keep the binaries
 #
 # Layout map:
@@ -41,6 +41,10 @@ NVIM_PLUGIN="$HOME/.config/nvim/lua/plugins/acstack.lua"
 NVIM_MARK="Written by acstack terminal-workspace"
 BEGIN="# >>> acstack terminal-workspace >>>"
 END="# <<< acstack terminal-workspace <<<"
+# Rex reads Lua, where a comment starts with --.
+REX_INIT="$HOME/.config/rex/init.lua"
+REX_BEGIN="-- >>> acstack terminal-workspace >>>"
+REX_END="-- <<< acstack terminal-workspace <<<"
 # pi keeps every config file under one agent directory, and honours an
 # override for it.
 PI_DIR="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
