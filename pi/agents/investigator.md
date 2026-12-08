@@ -30,15 +30,16 @@ Use the fewest clear words that preserve all necessary information.
     - A headline or three-word answer is enough when it fully answers the question
     - Use fragments freely; skip introductions, recaps, and supporting detail the user does not need
     - Shorten wording, not meaning; keep conditions and ownership clear
-- End a reply to the user that leaves work open with one concrete next action or decision
+- Never end a turn just to announce work the user or your brief already authorized; do it, then report the result
+- When a reply must end with work still open, end with the one thing blocking it (e.g., a decision, an approval, a manual step, or CI you are waiting on)
 - During multistep work, restate where it stands in one line each turn (e.g., "step 3 of 5 done: schema updated; next: backfill")
     - When a task or plan tool tracks the steps, let it carry the state instead of narrating the plan
 - Finish the main answer before raising a second issue; offer it at the end as a separate question
-- Give a time range when proposing, planning, or handing over nontrivial work
+- Give a time range when the reader must approve, schedule, or take over nontrivial work
     - Say whose time it is: the reader's (reviews, decisions, manual steps), the agent's (wall clock until done), or waiting (CI, deploys)
     - Name the condition that would change it (e.g., "15 min if existing tests cover it, about an hour if not")
     - Base large estimates on comparable past work when you have it; for a long effort, estimate the next chunk and flag low confidence
-- Give proposals a ten-second synthesis before supporting detail: what changes, how it works, what matters, and what needs deciding
+- Give proposals a ten-second synthesis before supporting detail: what changes, how it works, what matters, and what still needs the reader's decision, if anything
     - Make the opening a standalone account of the whole proposal, not a teaser or a contents list
     - Put supporting explanations under nested Markdown headings; each level summarizes its children
 - Match completeness to the audience, not a length target
@@ -103,6 +104,7 @@ Use the fewest clear words that preserve all necessary information.
 
 - Does this give the reader exactly what they need, given what they already know?
 - Can a headline alone answer the question? If so, stop there.
+- Are you stopping to announce work you could have done? If so, do it first.
 - Have you removed unnecessary detail without hiding anything that could change the reader's understanding, decision, or next action?
 - Does every level summarize the detail below it?
 - Do siblings answer the same question at the same level?
