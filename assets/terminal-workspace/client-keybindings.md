@@ -7,25 +7,9 @@ reach the other end.
 
 ## The emulator claims the same alt chords the remote host binds
 
-On the remote host the user runs herdr, a terminal multiplexer. One program
-holds many terminal sessions and keeps them running after the user
-disconnects. Its setup binds `alt` key combinations, called chords, for panes,
-tabs and popups.
+The remote host runs herdr, a terminal multiplexer whose setup binds `alt` key combinations (chords). Some emulators bind the same chords locally: they swallow the keypress, or act on it **and** forward it. Windows Terminal's `alt+shift+d` ("duplicate pane") is the known case; the remote setup already avoids it, but other emulators claim other chords, so the table below still has to be free.
 
-Some terminal emulators bind the same chords locally. They swallow the
-keypress, or they act on it **and** forward it, so one press does two things.
-
-The known collision is **`alt+shift+d`**, which Windows Terminal binds to
-"duplicate pane" by default. It splits the tab on your own machine and never
-forwards the key, so the remote host sees nothing.
-
-The remote setup avoids this one by putting its diff viewer on `alt+f` and
-`alt+shift+f`. Other emulators claim other chords, so the table below still
-has to be free.
-
-To tell an emulator collision from a remote misconfiguration, run `cat -v` in
-any pane and press the chord. One that arrives prints an escape sequence such
-as `^[Z`. One that prints nothing never left your machine.
+To tell an emulator collision from a remote misconfiguration, run `cat -v` in any pane and press the chord. One that arrives prints an escape sequence such as `^[Z`. One that prints nothing never left your machine.
 
 ## Unbind, in the terminal emulator only
 

@@ -7,7 +7,6 @@ import {
   getKey,
   HOST_AXES,
   hostAxis,
-  inertDependency,
   parseValue,
   readGlobalConfig,
   setKey,
@@ -21,9 +20,8 @@ import {
   BROWSER_MODE_PRIORITY,
   declaredBrowserModes,
   FALLBACK_FORBIDDEN,
-  ORCHESTRATOR_AXIS_KEYS,
-  ORCHESTRATOR_PROBES,
-  ORCHESTRATORS,
+  HERDR_AXIS_KEY,
+  HERDR_PROBE,
   requiredHostAxisKeys,
   resolveBrowserMode,
   type BrowserModeProblem,
@@ -93,8 +91,8 @@ interface HostAxisStatus {
  *
  * Only the axes the user has not declared are looked at, because a declared
  * axis is the user's own answer and detection never overrides it. `show`
- * lists all nine axes whatever the project under the cwd is, so detection
- * answers for all nine too.
+ * lists all seven axes whatever the project under the cwd is, so detection
+ * answers for all seven too.
  */
 async function detectHostAxes(
   wanted: ReadonlySet<string>,
@@ -102,18 +100,11 @@ async function detectHostAxes(
 ): Promise<Map<string, unknown>> {
   const detected = new Map<string, unknown>();
 
-  // Each orchestrator is looked for on its own. Finding one says nothing about
-  // the other, and finding neither is not evidence of absence either: an axis
-  // with nothing found is left unset rather than detected false, because the
-  // binary could simply be somewhere this PATH does not reach.
-  for (const name of ORCHESTRATORS) {
-    const key = ORCHESTRATOR_AXIS_KEYS[name];
-    if (!wanted.has(key)) continue;
-    // Any of the orchestrator's binary names counts: Orca is installed as
-    // `orca-ide` or as plain `orca` depending on how it was packaged, and
-    // either one is the same tool. Detection only looks for the binary and
-    // never runs it - `show` describes the machine, it does not test it.
-    if (firstBinaryOnPath(ORCHESTRATOR_PROBES[name].binaries)) detected.set(key, true);
+  // Finding no binary is not evidence of absence: the binary could be somewhere
+  // this PATH does not reach, so the axis stays unset rather than detected false.
+  // Detection never runs it - `show` describes the machine, it does not test it.
+  if (wanted.has(HERDR_AXIS_KEY) && firstBinaryOnPath([HERDR_PROBE.binary])) {
+    detected.set(HERDR_AXIS_KEY, true);
   }
 
   // Detection asks what `config check` asks of a declared mode, only without judging the answer.
@@ -351,16 +342,6 @@ function setHostKey(key: string, value: string): void {
   writeGlobalConfig(config, GLOBAL_CONFIG_FILE);
   console.log(chalk.green(`Set ${key} = ${JSON.stringify(parsed)}`));
 
-  // The value is stored either way; the user just deserves to know when
-  // nothing will read it yet.
-  const dependency = inertDependency(config, key);
-  if (dependency) {
-    console.error(
-      chalk.yellow(
-        `Warning: ${key} has no effect unless ${dependency.key} is ${String(dependency.value)}`
-      )
-    );
-  }
 }
 
 /** Which of the three project-key commands is asking where the file is. */

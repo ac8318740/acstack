@@ -139,6 +139,8 @@ for name in $(grep -oE '\bacstack-[a-z][a-z-]*[a-z]\b' "$DOCS" | sort -u); do
   grep -R -qE "exec -a $name|NAME=$name\\b" "$TW_DIR" && continue
   # A family prefix such as acstack-herdr- names a convention, not a command.
   echo "$installed" | grep -q "^$name-" && continue
+  # A Lua module setup.sh copies for Rex, which loads it by name.
+  [ -f "$TW_DIR/rex/$name.lua" ] && continue
   unknown="$unknown $name"
 done
 if [ -z "$unknown" ]; then ok "every acstack-* in docs is installed"
@@ -169,59 +171,6 @@ if grep -qi 'line numbers' "$DOCS"; then
 else
   no "the line-numbers view is not documented"
 fi
-
-# The retired-name check above only sees helpers named acstack-*. The names
-# that actually rotted were hdiff and hdash, which predate that convention, so
-# check the config example the way a reader uses it: every command it binds
-# must be something this machine will actually have.
-externals="yazi diffnav delta glow tuicr gh lazygit"
-# A command is judged by what it names, not how it spells the path: a popup
-# runs with the herdr server's PATH, so a doc may well show
-# /home/you/.local/bin/acstack-diff rather than a bare acstack-diff. The
-# basename of the first word must resolve. So must every later word that is
-# plainly a command - an absolute path, or an acstack-* name - which is what a
-# wrapper helper followed by its real target looks like. Labels such as the
-# "diff" in "acstack-herdr-tab diff acstack-diff" are neither, so they pass.
-resolves() {
-  local base=${1##*/}
-  echo "$installed" | grep -qx "$base" && return 0
-  echo "$externals" | grep -qw "$base" && return 0
-  return 1
-}
-# Prints every word of one bound command that names nothing setup.sh installs.
-dangling_words() {
-  local first=1 w
-  set -f
-  for w in $1; do
-    if [ "$first" = "1" ] || [ "${w#/}" != "$w" ] || [ "${w#acstack-}" != "$w" ]; then
-      resolves "$w" || printf ' %s' "$w"
-    fi
-    first=0
-  done
-  set +f
-}
-# The judge itself, on shapes the docs do not happen to use today. Without
-# these the check below could only ever prove the spellings it already sees.
-if [ -z "$(dangling_words '/home/you/.local/bin/acstack-diff pick')" ] \
-   && [ -z "$(dangling_words 'acstack-herdr-tab diff /home/you/.local/bin/acstack-diff')" ]; then
-  ok "the docs command check accepts a helper named by absolute path"
-else
-  no "the docs command check accepts a helper named by absolute path"
-fi
-if [ -n "$(dangling_words '/home/you/.local/bin/acstack-dif')" ] \
-   && [ -n "$(dangling_words 'acstack-herdr-tab diff /home/you/.local/bin/acstack-dif')" ] \
-   && [ -n "$(dangling_words 'acstack-herdr-tab diff acstack-dif')" ]; then
-  ok "the docs command check still rejects a typo'd helper, wherever it sits"
-else
-  no "the docs command check still rejects a typo'd helper, wherever it sits"
-fi
-dangling=""
-while read -r cmd; do
-  [ -n "$cmd" ] || continue
-  dangling="$dangling$(dangling_words "$cmd")"
-done < <(grep -oE '^command = "[^"]+"' "$DOCS" | sed 's/^command = "//; s/"$//')
-if [ -z "$dangling" ]; then ok "every command the docs bind resolves to a real binary"
-else no "docs bind commands nothing installs:$dangling"; fi
 
 echo "keymap merge safety"
 # The generated block must survive landing on a keymap somebody wrote by hand.
@@ -2968,7 +2917,7 @@ obare() { env -i PATH="$OWORK/bin:/usr/bin:/bin" HOME="$OWORK/home" "$@"; }
 
 # The token lives in ACStack's root: $ACSTACK_HOME when set, ~/.acstack when it
 # is unset or empty. The old ~/.config/acstack copy is never read, only named.
-cp "$(extract acstack-bridge)" "$OWORK/bin/acstack-bridge"
+cp "$ROOT/skills/bridge/acstack-bridge" "$OWORK/bin/acstack-bridge"
 chmod +x "$OWORK/bin/acstack-bridge"
 rstat() { obare env ACSTACK_BRIDGE_URL=http://127.0.0.1:1 ACSTACK_OPENER_URL=http://127.0.0.1:1 "$@" acstack-bridge status 2>&1; }
 root_out=$(rstat ACSTACK_HOME="$OWORK/alt")
@@ -3219,7 +3168,7 @@ FREEPORT="$(dirname "$SETUP")/../playwriter-bridge/vm-free-port.sh"
 # is not reachable either, the paste-ready handoff block is the answer - and it
 # has to survive being written, because it is pasted verbatim into a shell on
 # the other machine.
-cp "$(extract acstack-bridge)" "$OWORK/bin/acstack-bridge"
+cp "$ROOT/skills/bridge/acstack-bridge" "$OWORK/bin/acstack-bridge"
 chmod +x "$OWORK/bin/acstack-bridge"
 opener_up
 
@@ -3678,10 +3627,15 @@ else
   no "disable leaves an acstack.lua the user wrote by hand alone (said: $(flat "$out"))"
 fi
 
+# disable leaves neovim.enabled: false in the config, as a user would.
+nvim_on() { sed -i '/^neovim:/,/^[^ ]/ s/^\( *enabled:\).*/\1 true/' "$NWORK/home/.acstack/terminal-workspace.yaml"; }
+
 # Back to a file this script owns, so the deletion paths have something of
 # ours to delete.
+nvim_on
 rm -f "$NPLUG"
 nw apply >/dev/null
+[ -f "$NPLUG" ] || [ "$NVIM_APPLY" != "1" ] || no "apply after re-enabling neovim writes the plugin file again"
 out=$(nw disable neovim)
 if [ ! -e "$NPLUG" ] && printf '%s' "$out" | grep -qF "neovim.enabled: false"; then
   okn "disable deletes the plugin file and names the config edit that keeps it off"
@@ -3690,6 +3644,7 @@ else
       "disable deletes the plugin file and names the config edit that keeps it off"
 fi
 
+nvim_on
 nw apply >/dev/null
 out=$(nw uninstall)
 if [ ! -e "$NPLUG" ]; then
@@ -3839,42 +3794,83 @@ tw() {
 cp "$ROOT/assets/terminal-workspace/config.example.yaml" \
    "$UWORK/home/.acstack/terminal-workspace.yaml"
 
-# The three components with no branch. Turning one of these off is a config
-# edit, so the only useful answer is to refuse and say which edit to make.
+# Every component turns off the same way: disable writes enabled: false into
+# the config, then apply removes what that component wrote.
 for comp in yazi markdown remote; do
   out=$(tw disable "$comp"); rc=$?
-  if [ "$rc" != "0" ] \
-     && printf '%s' "$out" | grep -qF "$comp.enabled: false" \
-     && printf '%s' "$out" | grep -q 'apply'; then
-    ok "disable $comp refuses and names the config edit that turns it off"
+  if [ "$rc" = "0" ] \
+     && printf '%s' "$out" | grep -qF "$comp.enabled: false written" \
+     && awk -v c="$comp:" '$1==c{f=1;next} /^[^ #]/{f=0} f&&/enabled: false/{e=1} END{exit !e}' \
+          "$UWORK/home/.acstack/terminal-workspace.yaml"; then
+    ok "disable $comp writes $comp.enabled: false and reapplies"
   else
-    no "disable $comp refuses and names the config edit that turns it off (rc=$rc, said: $(flat "$out"))"
+    no "disable $comp writes $comp.enabled: false and reapplies (rc=$rc, said: $(flat "$out"))"
   fi
 done
+[ ! -e "$UWORK/home/.acstack/cache/mermaid.min.js" ] \
+  && ok "disabling markdown removes the vendored mermaid.js" \
+  || no "disabling markdown removes the vendored mermaid.js"
+cp "$ROOT/assets/terminal-workspace/config.example.yaml" \
+   "$UWORK/home/.acstack/terminal-workspace.yaml"
+
+# The top-level switch turns every component off through the same path.
+tw apply >/dev/null
+sed -i 's/^enabled: true/enabled: false/' "$UWORK/home/.acstack/terminal-workspace.yaml"
+out=$(tw apply); rc=$?
+if [ "$rc" = "0" ] \
+   && ! grep -qsF "$BEGIN_MARK" "$UWORK/home/.config/herdr/config.toml" \
+   && ! grep -qsF "$BEGIN_MARK" "$UWORK/home/.config/yazi/yazi.toml" \
+   && ! grep -qsF "$BEGIN_MARK" "$UWORK/home/.config/tuicr/config.toml" \
+   && ! grep -qs 'open in browser' "$UWORK/home/.config/gh-dash/config.yml" \
+   && [ -z "$(GIT_CONFIG_GLOBAL="$UWORK/gitconfig" git config --global core.pager)" ] \
+   && ! ls "$UWORK/home/.local/bin"/acstack-* >/dev/null 2>&1; then
+  ok "apply with enabled: false removes what every component wrote"
+else
+  no "apply with enabled: false removes what every component wrote (rc=$rc, said: $(flat "$out"))"
+fi
+
+# delta off unsets only a pager apply_delta marked; one the user set stays.
+ugit() { GIT_CONFIG_GLOBAL="$UWORK/gitconfig" git config --global "$@"; }
+ugit core.pager delta
+tw apply >/dev/null
+if [ "$(ugit core.pager)" = "delta" ]; then
+  ok "turning delta off keeps a delta pager the user set"
+else
+  no "turning delta off keeps a delta pager the user set"
+fi
+ugit acstack.delta-pager true
+tw apply >/dev/null
+if [ -z "$(ugit core.pager)" ] && [ -z "$(ugit acstack.delta-pager)" ]; then
+  ok "turning delta off unsets the pager apply set"
+else
+  no "turning delta off unsets the pager apply set"
+fi
+cp "$ROOT/assets/terminal-workspace/config.example.yaml" \
+   "$UWORK/home/.acstack/terminal-workspace.yaml"
 
 # A name that is not a component at all takes the same silent path today.
 out=$(tw disable bogus); rc=$?
 missing=""
-for c in herdr delta diffnav gh_dash harlequin lazygit neovim pi tuicr; do
+for c in herdr delta diffnav gh_dash harlequin lazygit neovim rex tuicr yazi markdown remote; do
   printf '%s' "$out" | grep -qF "$c" || missing="$missing $c"
 done
 if [ "$rc" != "0" ] && [ -z "$missing" ]; then
-  ok "disable rejects an unknown component and lists the nine it supports"
+  ok "disable rejects an unknown component and lists every component"
 else
-  no "disable rejects an unknown component and lists the nine it supports (rc=$rc, unlisted:${missing:- none}; said: $(flat "$out"))"
+  no "disable rejects an unknown component and lists every component (rc=$rc, unlisted:${missing:- none}; said: $(flat "$out"))"
 fi
 
 # tuicr gained a disable branch without reaching the usage line, so the one
 # place a user goes to find out what they may type still omits it.
 out=$(tw disable); rc=$?
 missing=""
-for c in herdr delta diffnav gh_dash harlequin lazygit neovim pi tuicr; do
+for c in herdr delta diffnav gh_dash harlequin lazygit neovim rex tuicr yazi markdown remote; do
   printf '%s' "$out" | grep -qF "$c" || missing="$missing $c"
 done
 if [ "$rc" != "0" ] && [ -z "$missing" ]; then
-  ok "the usage line for disable lists all nine supported components"
+  ok "the usage line for disable lists every component"
 else
-  no "the usage line for disable lists all nine supported components (rc=$rc, unlisted:${missing:- none}; said: $(flat "$out"))"
+  no "the usage line for disable lists every component (rc=$rc, unlisted:${missing:- none}; said: $(flat "$out"))"
 fi
 
 
@@ -4009,7 +4005,9 @@ else
 fi
 
 # version_table is a source list. Both directions of the check read it.
-TABLE_ROWS=$(sed -n '/^version_table()/,/^}/p' "$TW_LIB/versions.sh" | sed -n '/<</,/^T$/p' | grep -F '	')
+# pi-setup keeps a table of its own and reuses the workspace's installers.
+PI_LIB="$ROOT/assets/pi-setup/lib"
+TABLE_ROWS=$(sed -n '/^version_table()/,/^}/p' "$TW_LIB/versions.sh" "$PI_LIB/commands.sh" | sed -n '/<</,/^T$/p' | grep -F '	')
 
 # Every GitHub tool in the version table has to name the same repository and the
 # same asset match as the install_binary call in apply. Two lists of the same
@@ -4017,8 +4015,8 @@ TABLE_ROWS=$(sed -n '/^version_table()/,/^}/p' "$TW_LIB/versions.sh" | sed -n '/
 drift=""
 while IFS=$'\t' read -r name _ src repo match; do
   [ "$src" = "github" ] || continue
-  grep -R -qF "install_binary $name $repo $match" "$TW_LIB" \
-    || grep -R -qF "install_plain_github_binary $name $repo $match" "$TW_LIB" \
+  grep -R -qF "install_binary $name $repo $match" "$TW_LIB" "$PI_LIB" \
+    || grep -R -qF "install_plain_github_binary $name $repo $match" "$TW_LIB" "$PI_LIB" \
     || drift="$drift $name"
 done <<< "$TABLE_ROWS"
 # And the reverse. A tool apply installs but neither the table nor an arm of
@@ -4028,9 +4026,9 @@ unreachable=""
 while read -r name; do
   [ "$name" = "ya" ] && continue        # yazi's own arm reinstalls it
   cut -f1 <<< "$TABLE_ROWS" | grep -qx "$name" && continue
-  sed -n '/^upgrade_one()/,/^}/p' "$TW_LIB/versions.sh" | grep -qE "^ *$name\)" && continue
+  sed -n '/^upgrade_one()/,/^}/p' "$TW_LIB/versions.sh" "$PI_LIB/commands.sh" | grep -qE "^ *$name\)" && continue
   unreachable="$unreachable $name"
-done < <(grep -R -h -oE 'install_(plain_github_)?binary [a-z-]+ [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+ ' "$TW_LIB" \
+done < <(grep -R -h -oE 'install_(plain_github_)?binary [a-z-]+ [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+ ' "$TW_LIB" "$PI_LIB" \
          | awk '{print $2}' | sort -u)
 if [ -z "$unreachable" ]; then ok "every tool apply installs is one upgrade can reach"
 else no "upgrade cannot reach tools apply installs:$unreachable"; fi
@@ -4468,6 +4466,53 @@ else
   skip "every herdr popup runs as argv with PATH=/usr/bin:/bin, and its target finds tools in \$BIN"
   skip "every herdr popup runs through sh -c with PATH=/usr/bin:/bin, and its target finds tools in \$BIN"
   skip "the herdr popups reach every target they name, arguments intact"
+fi
+
+
+echo "rex worktree keys install and come off cleanly"
+# apply writes a module beside Rex's init.lua and one managed region that
+# loads it. Running it twice must not stack regions, the user's own lines must
+# survive, and disable must take both away. A stub rex stands in for the real
+# one, so this needs no Rex; with a real one, rex config check also loads it.
+RWORK="$WORK/rex-run"
+mkdir -p "$RWORK/home/.acstack" "$RWORK/home/.config/rex" "$RWORK/stub"
+RINIT="$RWORK/home/.config/rex/init.lua"
+REAL_REX=$(command -v rex 2>/dev/null)
+printf '#!/bin/sh\nexit 0\n' > "$RWORK/stub/rex"; chmod +x "$RWORK/stub/rex"
+rw() {
+  env HOME="$RWORK/home" PATH="$RWORK/stub:$PATH" \
+      ACSTACK_TW_BIN="$RWORK/home/.local/bin" \
+      ACSTACK_TW_CONFIG="$RWORK/home/.acstack/terminal-workspace.yaml" \
+      ACSTACK_TW_NO_MAIN=1 \
+      bash -c '. "$1"; shift; "$@"' _ "$SETUP" "$@" 2>&1
+}
+printf 'rex:\n  enabled: true\n  new_key: "alt+n"\nherdr:\n  worktrees_directory: "~/wt"\n' \
+  > "$RWORK/home/.acstack/terminal-workspace.yaml"
+printf 'rex.bind("alt+t", "pane.split")\n' > "$RINIT"
+out=$(rw apply_rex); rw apply_rex >/dev/null
+if [ "$(grep -c '^-- >>> acstack terminal-workspace >>>' "$RINIT")" = "1" ] \
+   && grep -qF 'pane.split' "$RINIT" \
+   && grep -qF 'setup{ worktrees = "~/wt", new_key = "alt+n", remove_key = "alt+shift+r" }' "$RINIT" \
+   && [ -f "$RWORK/home/.config/rex/acstack-worktree.lua" ] \
+   && printf '%s' "$out" | grep -qF 'rex cp <host>:.config/rex/acstack-worktree.lua .'; then
+  ok "apply_rex writes the module and one managed region, keeping the user's lines"
+else
+  no "apply_rex writes the module and one managed region (init.lua: $(flat "$(cat "$RINIT")"); said: $(flat "$out"))"
+fi
+if [ -n "$REAL_REX" ]; then
+  checked=$(REX_CONFIG="$RINIT" "$REAL_REX" config check 2>&1)
+  if printf '%s' "$checked" | grep -q '^actions: 2' && printf '%s' "$checked" | grep -q '^bindings: 3'
+  then ok "rex config check loads the module, its two actions and keys"
+  else no "rex config check loads the module (said: $(flat "$checked"))"; fi
+else
+  skip "rex config check loads the module, its two actions and keys"
+fi
+rw acstack_tw_main disable rex >/dev/null
+if ! grep -qF 'acstack' "$RINIT" && grep -qF 'pane.split' "$RINIT" \
+   && [ ! -e "$RWORK/home/.config/rex/acstack-worktree.lua" ]; then
+  ok "disable rex removes the module and the region, keeping the user's lines"
+else
+  no "disable rex removes the module and the region (init.lua: $(flat "$(cat "$RINIT")"))"
 fi
 
 

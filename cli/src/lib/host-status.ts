@@ -77,20 +77,15 @@ export function declaredBrowserModes(config: GlobalConfig): DeclaredBrowserModes
   return declared;
 }
 
-/** The orchestrators a host can run. Each has its own `host.orchestrators.*` boolean. */
-export type Orchestrator = 'herdr' | 'orca';
+/** The axis that declares whether herdr runs on this host. */
+export const HERDR_AXIS_KEY = 'host.orchestrators.herdr';
 
 /**
- * Every orchestrator, in the order callers report them, so a listing and a set
- * of probes always come out the same way round.
+ * How to ask herdr whether it is running. `herdr api snapshot` reads live state
+ * off the server's socket, so it fails outright when no server is behind it.
+ * Bare `herdr api` is a command group that exits 2 whether or not a server runs.
  */
-export const ORCHESTRATORS: readonly Orchestrator[] = ['herdr', 'orca'];
-
-/** The `host.orchestrators.*` axis that declares whether each one runs here. */
-export const ORCHESTRATOR_AXIS_KEYS: Readonly<Record<Orchestrator, string>> = {
-  herdr: 'host.orchestrators.herdr',
-  orca: 'host.orchestrators.orca',
-};
+export const HERDR_PROBE = { binary: 'herdr', args: ['api', 'snapshot'] } as const;
 
 /**
  * Narrow an unknown value to a plain object, or undefined when it is anything
@@ -101,78 +96,6 @@ function record(value: unknown): Record<string, unknown> | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
   return value as Record<string, unknown>;
 }
-
-/**
- * Whether Orca's `status --json` output says its runtime is up and usable.
- *
- * Orca's status command exits 0 whenever it can answer at all, including when
- * the runtime behind it is stopped or still starting, so the exit status alone
- * says nothing. The JSON body is where the real answer is: `reachable` says a
- * runtime responded, and `state` says what it responded with. Only a runtime
- * that is both reachable and in state `ready` can actually be driven.
- *
- * The output is whatever a binary on the user's PATH happened to print, so
- * every step is checked rather than assumed: text that is not JSON, JSON that
- * is not an object, and JSON missing `result.runtime` all mean not ready
- * rather than a crash.
- */
-export function orcaRuntimeIsReady(stdout: string): boolean {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(stdout) as unknown;
-  } catch {
-    return false;
-  }
-  const runtime = record(record(record(parsed)?.result)?.runtime);
-  return runtime?.reachable === true && runtime?.state === 'ready';
-}
-
-/**
- * How to ask one orchestrator whether it is actually running.
- *
- * Presence of the binary is not enough – an installed `herdr` with no server
- * behind it cannot be driven – so a probe is a command that only counts as an
- * answer when the thing behind it responds. What responding means differs from
- * one orchestrator to the next, so each one carries its own rule rather than
- * the code that runs the probes growing a branch per orchestrator.
- */
-export interface OrchestratorProbe {
-  /**
-   * Binary names to look for, most preferred first. Orca ships as `orca-ide`
-   * but is also installed as plain `orca`, and the two are the same tool.
-   */
-  binaries: readonly string[];
-  /** The arguments that ask it whether it is running. */
-  args: readonly string[];
-  /**
-   * Whether what the command printed counts as an answer, given that it has
-   * already exited 0. Exiting 0 is necessary for every orchestrator; this is
-   * the extra condition on top of that, and is simply always true for an
-   * orchestrator whose exit status is the whole answer.
-   */
-  answered: (stdout: string) => boolean;
-  /** Where to send a user whose probe failed, when there is a page for it. */
-  docs?: string;
-}
-
-/**
- * How to ask each orchestrator whether it is actually running. A host running
- * neither simply has nothing to probe.
- */
-export const ORCHESTRATOR_PROBES: Readonly<Record<Orchestrator, OrchestratorProbe>> = {
-  // `herdr api snapshot` reads live state off the server's socket, so it fails
-  // outright when no server is behind it and its exit status is the whole
-  // answer. The subcommand is the probe: bare `herdr api` is a command group
-  // that prints its subcommands and exits 2 whether or not a server is running,
-  // so it fails a host that is working fine.
-  herdr: { binaries: ['herdr'], args: ['api', 'snapshot'], answered: () => true },
-  orca: {
-    binaries: ['orca-ide', 'orca'],
-    args: ['status', '--json'],
-    answered: orcaRuntimeIsReady,
-    docs: 'https://github.com/stablyai/orca/blob/main/docs/reference/headless-linux-server.md',
-  },
-};
 
 /**
  * Binaries any of which means a Chromium-family browser is installed. Distros

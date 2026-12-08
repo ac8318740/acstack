@@ -51,7 +51,7 @@ By default, Codex 0.163.0 caps each hook's injected output at 2,500 tokens. The 
 
 *`assets/` holds what a skill installs rather than reads. One duplicate key there costs the user their whole config file.*
 
-Today that is `assets/terminal-workspace/setup.sh`, which installs the optional terminal workspace.
+Today that is `assets/terminal-workspace/setup.sh`, which installs the optional terminal workspace, and `assets/pi-setup/setup.sh`, which installs pi and reuses the workspace's `lib/core.sh` and `lib/versions.sh`.
 
 Two rules govern it.
 
@@ -267,7 +267,7 @@ Keep the markdown harness-neutral.
     - If a test needs isolation, use `--pool=vmThreads`
 - Run `bash tests/run-all.sh` for the hook suites
     - Run `bash tests/test-terminal-workspace.sh` for terminal workspace and docs checks; allow at least five minutes
-    - Run `bash tests/test-terminal-workspace-pi.sh` for the pi component alone
+    - Run `bash tests/test-pi-setup.sh` for `assets/pi-setup/setup.sh`
 
 ## Releasing
 

@@ -1,16 +1,103 @@
+turn_off() {  # turn_off <component> - undo what apply wrote for it; silent when nothing is there
+  case "$1" in
+    herdr)
+      patch_herdr_pi_status --remove
+      strip_block "$BEGIN" "$END" "$HERDR_CFG" && say "herdr: managed block removed"
+      if have herdr && herdr plugin list 2>/dev/null | grep -q "acstack.herdr-numbers"; then
+        herdr plugin unlink acstack.herdr-numbers >/dev/null 2>&1 && say "herdr: numbers plugin unlinked"
+      fi
+      rm -rf "$ACSTACK_ROOT/herdr-numbers" ;;
+    delta)
+      # Only a pager this script set, which apply_delta marks. One the user chose is theirs.
+      if [ "$(git config --global acstack.delta-pager 2>/dev/null)" = "true" ]; then
+        [ "$(git config --global core.pager 2>/dev/null)" = "delta" ] \
+          || git config --global --unset acstack.delta-pager
+      fi
+      if [ "$(git config --global acstack.delta-pager 2>/dev/null)" = "true" ]; then
+        for k in core.pager interactive.diffFilter delta.navigate delta.line-numbers acstack.delta-pager; do
+          git config --global --unset "$k" 2>/dev/null
+        done
+        say "delta unset as git pager"
+      fi ;;
+    gh_dash)
+      # gh-dash reads YAML that python rewrites whole, so a marker comment never
+      # survives the round trip. What identifies acstack's work there is the
+      # name on each keybinding, the same handle apply_ghdash uses to replace
+      # its own entries, plus the two page keys it binds. Sections, repo paths
+      # and every other keybinding belong to the user and stay.
+      [ -f "$GHDASH_CFG" ] && python3 -c 'import yaml' 2>/dev/null || return 0
+      py "$GHDASH_CFG" <<'PY' && say "gh-dash keybindings removed"
+import sys, yaml
+p = sys.argv[1]
+cfg = yaml.safe_load(open(p)) or {}
+MANAGED = ("review (tuicr)", "tree diff", "agent review", "open in browser")
+kbs = cfg.get("keybindings") or {}
+before = repr(kbs)
+for scope in ("prs", "issues"):
+    if scope in kbs:
+        kbs[scope] = [k for k in kbs[scope] or [] if k.get("name") not in MANAGED]
+        if not kbs[scope]:
+            del kbs[scope]
+if "universal" in kbs:
+    kbs["universal"] = [k for k in kbs["universal"] or []
+                        if k.get("builtin") not in ("pageUp", "pageDown")]
+    if not kbs["universal"]:
+        del kbs["universal"]
+if repr(kbs) == before:
+    sys.exit(1)
+if kbs:
+    cfg["keybindings"] = kbs
+else:
+    cfg.pop("keybindings", None)
+yaml.safe_dump(cfg, open(p, "w"), sort_keys=False, default_flow_style=False, width=200)
+PY
+      ;;
+    tuicr) strip_block "$BEGIN" "$END" "$HOME/.config/tuicr/config.toml" && say "tuicr: managed block removed" ;;
+    # Left behind, the yazi regions keep routing markdown at acstack-md.
+    yazi) strip_block "$BEGIN" "$END" "$HOME/.config/yazi/yazi.toml" "$HOME/.config/yazi/keymap.toml" \
+            && say "yazi: managed blocks removed" ;;
+    markdown)
+      [ -f "$ACSTACK_ROOT/cache/mermaid.min.js" ] && rm -f "$ACSTACK_ROOT/cache/mermaid.min.js" \
+        && say "markdown: vendored mermaid.js removed" ;;
+    remote)
+      grep -q "Installed by acstack" "$BIN/xclip" 2>/dev/null && rm -f "$BIN/xclip" \
+        && say "clipboard: xclip stand-in removed" ;;
+    neovim)
+      # A whole file of ours. One the user wrote under that name stays.
+      [ -e "$NVIM_PLUGIN" ] && nvim_ours && rm -f "$NVIM_PLUGIN" && say "neovim plugin file removed" ;;
+    rex)
+      local mod; mod="$(dirname "$REX_INIT")/acstack-worktree.lua"
+      local was=""; [ -e "$mod" ] && was=1
+      rm -f "$mod"
+      { strip_block "$REX_BEGIN" "$REX_END" "$REX_INIT" || [ -n "$was" ]; } \
+        && say "rex worktree keys removed; run: rex config reload" ;;
+    # Their only footprint is a herdr popup, which apply_herdr leaves out.
+    diffnav|lazygit|harlequin) ;;
+  esac
+  return 0
+}
+
+# pi moved to its own skill. A config that still carries a pi block is the
+# only trace of the old component, so point at the new home rather than act.
+pi_moved_notice() {
+  grep -q '^pi:' "$CFG" 2>/dev/null || return 0
+  say "pi is now set up by /acstack:pi-setup; the pi block in $CFG is ignored"
+  [ "$(cfg_get pi.enabled false)" = "true" ] || return 0
+  say "run: bash $(dirname "$SCRIPT_DIR")/pi-setup/setup.sh apply (it moves your pi settings over)"
+}
+
 acstack_tw_main() {
   ACTION="${1:-status}"
   case "$ACTION" in
   status)
     echo "config: $CFG $([ -f "$CFG" ] && echo '(found)' || echo '(missing, using defaults)')"
-    find_pi
-    for t in herdr delta diffnav fzf lazygit tuicr yazi glow mermaid-ascii harlequin gh nvim pi; do
+    for t in herdr delta diffnav fzf lazygit tuicr yazi glow mermaid-ascii harlequin gh nvim rex; do
       case "$t" in
         gh) k=gh_dash ;; glow|mermaid-ascii) k=markdown ;; fzf) k=diffnav ;;
         nvim) k=neovim ;;
         *) k="$t" ;;
       esac
-      # neovim and pi default to off, so reading them with the default every
+      # neovim and rex default to off, so reading them with the default every
       # other one takes would report them enabled when the config says nothing.
       printf '  %-13s %-14s enabled=%s\n' "$t" "$(have "$t" && echo installed || echo 'not installed')" \
         "$(cfg_get "$k.enabled" "$(enabled_default "$k")")"
@@ -49,30 +136,6 @@ acstack_tw_main() {
     esac
     [ -f "$HOME/.cache/acstack/open.log" ] \
       && say "last open: $(tail -1 "$HOME/.cache/acstack/open.log")"
-    # What the pi component set up, read from pi's own files. Shown whenever
-    # pi is here or asked for, because a pi installed by hand is still one the
-    # user may want to know about.
-    if have pi || [ "$(cfg_get pi.enabled false)" = "true" ]; then
-      echo
-      have pi && say "pi: $(installed_version pi)" || say "pi: not installed"
-      for id in "$PI_ACSTACK" $(version_table | awk -F'\t' '$2=="pi" && $3=="npm" && $1!="pi"{print $1}' | while read -r name; do pi_npm_package "$name"; done); do
-        src=$(pi_state pkg "$id") && say "pi package: $src" || say "pi package: $id not installed"
-      done
-      if [ -e "$PI_QUESTION_BRIDGE" ] || [ -L "$PI_QUESTION_BRIDGE" ]; then
-        pi_state owns file "$PI_QUESTION_BRIDGE" \
-          && say "pi question blocked bridge: managed ($PI_QUESTION_BRIDGE)" \
-          || say "pi question blocked bridge: user-owned path ($PI_QUESTION_BRIDGE)"
-      else
-        say "pi question blocked bridge: absent ($PI_QUESTION_BRIDGE)"
-      fi
-      [ -e "$PI_RETRO_EXT" ] && say "pi agentic-retro extension: present" \
-        || say "pi agentic-retro extension: absent"
-      grep -qsF "$PI_MD_BEGIN" "$PI_DIR"/AGENTS.override.md "$PI_DIR"/AGENTS.md "$PI_DIR"/AGENTS.MD \
-        "$PI_DIR"/CLAUDE.md "$PI_DIR"/CLAUDE.MD \
-        && say "pi delegation line: present" || say "pi delegation line: absent"
-      [ -f "$PI_DIR/auth.json" ] && say "pi login: logged in" \
-        || say "pi login: not logged in - run pi, then /login"
-    fi
     if [ "$(cfg_get tuicr.build_from_fork false)" = "true" ]; then
       echo
       say "tuicr: local fork build - this is meant to be temporary"
@@ -95,33 +158,43 @@ acstack_tw_main() {
     # not an error. Say so anyway: the alternative is a run that looks like it
     # read your settings and did not.
     [ -f "$CFG" ] || say "no config at $CFG, so every setting takes its default"
-    [ "$(cfg_get enabled true)" = "true" ] || { echo "terminal workspace disabled in config"; exit 0; }
-    if [ "$(cfg_get herdr.enabled true)" = "true" ] && ! have herdr; then
+    [ "$(cfg_get enabled true)" = "true" ] \
+      || say "terminal workspace disabled in config, so every component is turned off"
+    if on herdr && ! have herdr; then
       # herdr ships an installer that picks the right build and verifies a
       # checksum. Prefer it over matching release asset names ourselves.
       curl -fsSL https://herdr.dev/install.sh | sh >/dev/null 2>&1 \
         && say "herdr installed" || say "herdr install failed, see herdr.dev"
     fi
-    [ "$(cfg_get delta.enabled true)"   = "true" ] && install_binary delta dandavison/delta x86_64-unknown-linux-gnu
-    [ "$(cfg_get diffnav.enabled true)" = "true" ] && install_binary diffnav dlvhdr/diffnav Linux_x86_64
+    on delta   && install_binary delta dandavison/delta x86_64-unknown-linux-gnu
+    on diffnav && install_binary diffnav dlvhdr/diffnav Linux_x86_64
     # fzf drives the comparison picker behind acstack-diff pick.
-    [ "$(cfg_get diffnav.enabled true)" = "true" ] && install_binary fzf junegunn/fzf linux_amd64
-    [ "$(cfg_get lazygit.enabled true)" = "true" ] && install_binary lazygit jesseduffield/lazygit linux_x86_64
-    write_helpers
-    [ "$(cfg_get tuicr.enabled true)"   = "true" ] && apply_tuicr
-    apply_yazi
-    apply_markdown
-    apply_neovim
-    [ "$(cfg_get herdr.enabled true)"   = "true" ] && apply_herdr
-    [ "$(cfg_get herdr.enabled true)"   = "true" ] && apply_herdr_numbers
-    [ "$(cfg_get delta.enabled true)"   = "true" ] && apply_delta
-    [ "$(cfg_get remote.enabled true)" = "true" ] && apply_remote
-    [ "$(cfg_get gh_dash.enabled true)" = "true" ] && apply_ghdash
-    [ "$(cfg_get harlequin.enabled true)" = "true" ] && apply_harlequin
-    [ "$(cfg_get pi.enabled false)" = "true" ] && apply_pi
-    echo "done. open a herdr session and press prefix+? to see the keymap"
+    on diffnav && install_binary fzf junegunn/fzf linux_amd64
+    on lazygit && install_binary lazygit jesseduffield/lazygit linux_x86_64
+    # The master switch off means nothing of the workspace stays, helpers included.
+    if [ "$(cfg_get enabled true)" = "true" ]; then write_helpers; else rm -f "$BIN"/acstack-*; fi
+    # A component switched off loses what an earlier apply wrote for it, so
+    # enabled: false plus apply is the one way to turn anything off.
+    for c in $COMPONENTS; do on "$c" || turn_off "$c"; done
+    on tuicr     && apply_tuicr
+    on yazi      && apply_yazi
+    on markdown  && apply_markdown
+    on neovim    && apply_neovim
+    on herdr     && apply_herdr
+    on herdr     && apply_herdr_numbers
+    on delta     && apply_delta
+    on remote    && apply_remote
+    on gh_dash   && apply_ghdash
+    on harlequin && apply_harlequin
+    on rex       && apply_rex
+    if [ "$(cfg_get enabled true)" = "true" ]; then
+      echo "done. open a herdr session and press prefix+? to see the keymap"
+    else
+      echo "done. enabled is false, so every component is off and the helpers are gone"
+    fi
     # Last, so a run that died half way leaves no stamp claiming success.
     write_stamp
+    pi_moved_notice
     ;;
   outdated)
     # Exit 2 means "cannot tell", and a missing PyYAML is exactly that.
@@ -178,115 +251,22 @@ PY
     say "run apply to install anything new"
     ;;
   disable)
-    DISABLE_USAGE="usage: setup.sh disable <herdr|delta|diffnav|gh_dash|harlequin|lazygit|neovim|pi|tuicr>"
-    comp="${2:?$DISABLE_USAGE}"
-    case "$comp" in
-      delta) for k in core.pager interactive.diffFilter delta.navigate delta.line-numbers; do
-               git config --global --unset "$k" 2>/dev/null
-             done
-             say "delta unset as git pager"
-             say "now set delta.enabled: false in $CFG so apply does not restore it" ;;
-      herdr)
-        patch_herdr_pi_status --remove
-        py "$HERDR_CFG" "$BEGIN" "$END" <<'PY'
-import re, sys, os
-p, b, e = sys.argv[1:4]
-if os.path.isfile(p):
-    t = open(p).read()
-    open(p, "w").write(re.sub(re.escape(b) + r".*?" + re.escape(e) + r"\n?", "", t, flags=re.S))
-PY
-        say "managed block removed from herdr config"
-        say "now set herdr.enabled: false in $CFG so apply does not restore it" ;;
-      neovim)
-        # A whole file of ours, so turning it off is a deletion. Anything the
-        # user wrote by hand under that name is theirs and stays.
-        if nvim_ours; then
-          rm -f "$NVIM_PLUGIN"
-          say "neovim plugin file removed"
-        fi
-        say "now set neovim.enabled: false in $CFG so apply does not restore it" ;;
-      pi)
-        # Only what apply added. The pi binary, its logins and its sessions
-        # stay, and so does anything the user installed into pi themselves.
-        remove_pi
-        say "now set pi.enabled: false in $CFG so apply does not restore it" ;;
-      diffnav|gh_dash|harlequin|lazygit|tuicr)
-        # Only this component's popup goes away. Rebuild the managed block so
-        # the rest of the keymap survives.
-        require_yaml
-        ACSTACK_CFG="$CFG" py "$comp" <<'PY'
-import os, sys, yaml
-p = os.environ["ACSTACK_CFG"]
-c = yaml.safe_load(open(p)) or {}
-c.setdefault(sys.argv[1], {})["enabled"] = False
-yaml.safe_dump(c, open(p, "w"), sort_keys=False)
-PY
-        apply_herdr
-        say "$comp disabled, rest of the keymap left in place" ;;
-      yazi|markdown|remote)
-        # These three have no keys to remove and no git settings to unset, so
-        # there is nothing here to carry out. Refusing says so; the arm that
-        # was missing let the script exit 0 in silence, which reads as done.
-        say "$comp has no disable step"
-        say "set $comp.enabled: false in $CFG and run apply instead"
-        exit 1 ;;
-      *) echo "$comp is not a component. $DISABLE_USAGE" >&2; exit 1 ;;
+    # Exactly what a user does by hand: set the component's enabled key to
+    # false, then apply, which turns it off.
+    comp="${2:?usage: setup.sh disable <$(echo $COMPONENTS | tr ' ' '|')>}"
+    case " $COMPONENTS " in *" $comp "*) ;; *)
+      echo "$comp is not a component. usage: setup.sh disable <$(echo $COMPONENTS | tr ' ' '|')>" >&2
+      exit 1 ;;
     esac
+    cfg_set_disabled "$comp" || exit 1
+    say "$comp.enabled: false written to $CFG"
+    acstack_tw_main apply
     ;;
   uninstall)
-    "$0" disable herdr; "$0" disable delta; "$0" disable neovim; "$0" disable pi
+    for c in $COMPONENTS; do turn_off "$c"; done
     # By prefix, which is why helpers are named acstack-*: anything this
     # script ever wrote goes, including helpers retired in an older version.
-    herdr plugin unlink acstack.herdr-numbers >/dev/null 2>&1 || true
-    rm -rf "$ACSTACK_ROOT/herdr-numbers"
     rm -f "$BIN"/acstack-*
-    # The xclip stand-in is the one managed file without the prefix.
-    grep -q "Installed by acstack" "$BIN/xclip" 2>/dev/null && rm -f "$BIN/xclip"
-    # Every file apply leaves a marked region in. Removing the region is the
-    # same edit `disable herdr` makes, so whatever the user wrote around it
-    # comes through untouched. Left behind, the yazi regions keep routing
-    # markdown at acstack-md, a helper this command has just deleted.
-    ACSTACK_ARGS="$BEGIN|$END" py \
-      "$HOME/.config/tuicr/config.toml" \
-      "$HOME/.config/yazi/yazi.toml" \
-      "$HOME/.config/yazi/keymap.toml" <<'PY'
-import os, re, sys
-b, e = os.environ["ACSTACK_ARGS"].split("|")
-for p in sys.argv[1:]:
-    if os.path.isfile(p):
-        t = open(p).read()
-        open(p, "w").write(re.sub(re.escape(b) + r".*?" + re.escape(e) + r"\n?", "", t, flags=re.S))
-PY
-    # gh-dash reads YAML that python rewrites whole, so a marker comment never
-    # survives the round trip. What identifies acstack's work there is the name
-    # on each keybinding, the same handle apply_ghdash uses to replace its own
-    # entries, plus the two page keys it binds. Sections, repo paths and every
-    # other keybinding belong to the user and stay.
-    if [ -f "$GHDASH_CFG" ] && python3 -c 'import yaml' 2>/dev/null; then
-      py "$GHDASH_CFG" <<'PY'
-import sys, yaml
-p = sys.argv[1]
-cfg = yaml.safe_load(open(p)) or {}
-MANAGED = ("review (tuicr)", "tree diff", "agent review", "open in browser")
-kbs = cfg.get("keybindings") or {}
-for scope in ("prs", "issues"):
-    if scope in kbs:
-        kbs[scope] = [k for k in kbs[scope] or [] if k.get("name") not in MANAGED]
-        if not kbs[scope]:
-            del kbs[scope]
-if "universal" in kbs:
-    kbs["universal"] = [k for k in kbs["universal"] or []
-                        if k.get("builtin") not in ("pageUp", "pageDown")]
-    if not kbs["universal"]:
-        del kbs["universal"]
-if kbs:
-    cfg["keybindings"] = kbs
-else:
-    cfg.pop("keybindings", None)
-yaml.safe_dump(cfg, open(p, "w"), sort_keys=False, default_flow_style=False, width=200)
-PY
-      say "gh-dash keybindings removed"
-    fi
     # The one tool uv owns rather than this script. Leaving it behind leaves an
     # environment nothing on the machine points at any more.
     if have uv && uv tool list 2>/dev/null | grep -q '^harlequin '; then
@@ -294,7 +274,7 @@ PY
     fi
     say "managed config and helpers removed. binaries left in place, except"
     say "harlequin, which uv owns whole rather than as a file in $BIN"
-    say "pi stays too, with its logins and sessions: npm uninstall -g @earendil-works/pi-coding-agent"
+    pi_moved_notice
     ;;
   *) echo "usage: setup.sh [status|apply|outdated|upgrade|disable <component>|uninstall]"; exit 1 ;;
 esac
