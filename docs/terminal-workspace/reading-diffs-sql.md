@@ -391,7 +391,7 @@ command  git diff origin/dev...HEAD
 
 #### A file diffnav cannot draw
 
-*One committed source map used to abort the whole diff. The helper drops that file and names it.*
+*A committed source map would abort the whole diff, so the helper drops that file and names it.*
 
 diffnav hands each file to delta, and delta dies on `SIGABRT` when one line runs to hundreds of kilobytes. diffnav reports its child's death and quits:
 

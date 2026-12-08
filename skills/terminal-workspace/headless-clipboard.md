@@ -1,40 +1,10 @@
 # Copy, open and download on a machine with no display
 
-The dev machine – the remote machine the user's agents run on, a virtual machine
-in this setup – has no display and no clipboard. Two gaps, and three gh-dash
-keys fall into them.
+A dev machine has no display and no clipboard, so gh-dash's `o`, `y` and `Y` fail there until `apply` runs. `apply` puts an `xclip` stand-in on `$PATH` that copies over OSC 52, and binds `o` to `acstack-open`. Why each route exists, and the order `acstack-open` tries them, is in [clipboard-and-browser.md](../../docs/terminal-workspace/clipboard-and-browser.md). This file is for diagnosing.
 
-The `o` key fails with `exit status 1`, because `xdg-open` has no display. The
-`y` and `Y` keys fail with `Failed copying to clipboard`, because gh-dash shells
-out to `xclip`, `xsel` or `wl-copy`, and the machine has none of them.
+## Read the last lines of `status` first
 
-`apply` closes both gaps. Setting a second machine up needs nothing extra:
-
-```bash
-bash "$SETUP" apply
-bash "$SETUP" status     # read the last lines
-```
-
-`y` and `Y` keep gh-dash's own behaviour, backed by an `xclip` stand-in that
-copies over OSC 52. OSC 52 is an escape sequence a terminal reads as "put this
-text on the clipboard of the machine I am running on".
-
-The `o` key becomes a keybinding running `acstack-open`, because gh-dash runs
-`$BROWSER` with its output discarded and the dashboard still drawn. A route that
-must hand you a link then has nowhere to draw it.
-
-The last lines of `status` say where a copy and an open will actually land on
-**this** machine:
-
-```
-clipboard: xclip stand-in, copying to your terminal over OSC 52
-browser: none - o hands you a ctrl+clickable link and copies it
-last open: 2026-08-21T03:23:07+00:00 link: https://github.com/owner/repo/pull/30
-```
-
-Read them before debugging anything else. What each means:
-
-Every line `status` can print is here, in the order the code tries the routes:
+They say where a copy and an open will land on **this** machine, in the order the code tries the routes:
 
 | Line | What happened | What to do |
 |---|---|---|
@@ -53,54 +23,13 @@ Every line `status` can print is here, in the order the code tries the routes:
 | `browser: none, and no terminal either` | `o` copies and reports failure | Below |
 | `browser: unknown` | `acstack-open` did not answer, so it is missing or broken | Run `apply` |
 
-Two of those rows name services this skill does not install. The opener is a
-small service on the user's laptop that opens a page in their default browser.
-The Playwriter bridge lets this machine drive Chrome on that same laptop, and
-the `bridge` skill covers it.
 
-Each runs on its own reverse tunnel, port 19988 for the bridge and port 19989
-for the opener. One can be up while the other is down.
+- The opener (port 19989) and the Playwriter bridge (port 19988, the `bridge` skill) run on their own reverse tunnels; one can be up while the other is down. The opener has no key in this config, so do not invent one. `ACSTACK_OPEN_OPENER=off` skips it
+- `browser: none` is not a fault, including under `herdr --remote`, where panes run on the remote host. `o` hands the terminal a clickable link, the one route that works over any number of SSH hops. For a real one-key open, suggest `export ACSTACK_OPEN_CMD="ssh laptop open"` (any command taking a URL)
+- Do not suggest installing a browser or an X server on the dev machine, or per-host browser configuration. The browser belongs on the machine the user sits at
+- After the first attach, have the user run `acstack-clip test-string` and paste on the client. Terminals differ in whether they act on OSC 52, so believe that test. If it does not cross, say so plainly; the link stays on screen and herdr's drag-select copies it
 
-The opener has no key in this config, so do not invent one. `acstack-open` takes
-that route only when two things hold. A token file sits at
-`~/.acstack/opener.token`. The service answers on
-`http://127.0.0.1:19989` with that token.
-
-Setting `ACSTACK_OPEN_OPENER=off` in the environment skips the route.
-
-`browser: none` is not a fault. Nothing on that machine can open a page, so `o`
-hands the terminal a link instead. That link is the one route that works over
-any number of SSH hops.
-
-To make it a real one-key open, give it a command that can:
-
-```bash
-export ACSTACK_OPEN_CMD="ssh laptop open"   # any command taking a URL
-```
-
-Do not suggest installing a browser or an X server on the dev machine to fix
-this. The browser belongs on the machine the user is sitting at.
-
-Under `herdr --remote`, panes run on the remote host, so `acstack-open` looks
-for a browser there and normally finds none. That is normal, not a fault. It
-falls to the link route, which the client draws.
-
-Do not add per-host browser configuration to "fix" it.
-
-One thing to check rather than assume. We measured on herdr 0.8.2 that a pane's
-OSC 52 write crosses the remote link. A copy on the dev machine then reaches the
-clipboard the user attached from.
-
-The herdr documentation never promises this, and terminals differ in whether
-they act on OSC 52 at all.
-
-So have the user run `acstack-clip test-string` after the first attach, then
-paste on the client. Believe that test over the measurement.
-
-If it does not cross, say so plainly. The link is still on screen, and herdr's
-own drag-select copies it.
-
-### When `o` claims it opened something nobody saw
+## When `o` claims it opened something nobody saw
 
 *A successful open proves nothing. Ask what sits on the other end of the endpoint.*
 
@@ -125,10 +54,7 @@ curl -s 127.0.0.1:9555/json/list   # the tabs a headless Chrome here holds
 find a stray headless Chrome holding pages, say so. It is a leftover, and
 killing it is the user's call, not yours.
 
-Detail, and why OSC 52 rather than a clipboard daemon:
-[docs/terminal-workspace/clipboard-and-browser.md](../../docs/terminal-workspace/clipboard-and-browser.md).
-
-### Getting a file off the machine
+## Getting a file off the machine
 
 *A third gap has nothing to do with gh-dash. OSC 52 carries text, and a file needs Taildrop.*
 
