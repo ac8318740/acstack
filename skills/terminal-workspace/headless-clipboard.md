@@ -1,10 +1,4 @@
-# Headless clipboard, open and download
-
-`SKILL.md` decides when to read this file: when the user asks how to copy, open or download from this machine, or `o`, `y` or `Y` fails.
-
-## Copy, open and download, on a machine with no display
-
-*Three gh-dash keys break there, and a file has no way off the machine at all. `apply` writes a route for each. The last lines of `status` say where a copy and an open will land.*
+# Copy, open and download on a machine with no display
 
 The dev machine – the remote machine the user's agents run on, a virtual machine
 in this setup – has no display and no clipboard. Two gaps, and three gh-dash
