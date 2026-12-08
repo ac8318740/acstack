@@ -660,16 +660,16 @@ describe('node frontier', () => {
 // ---------------------------------------------------------------------------
 // node kinds
 //
-// The five kinds are a closed set a shell loop has to iterate - the github
+// The kinds are a closed set a shell loop has to iterate - the github
 // tracker creates one `kind:<value>` label per kind at materialisation. The set
 // and its order are the contract that loop consumes, so both are pinned here.
 // ---------------------------------------------------------------------------
 
 /** The kinds, in the order NODE_KINDS declares them. */
-const KINDS = ['destination', 'notes', 'decision', 'research', 'work', 'element'];
+const KINDS = ['destination', 'goal', 'notes', 'decision', 'research', 'work', 'element'];
 
 describe('node kinds', () => {
-  it('prints the five kinds, one per line, in declaration order', () => {
+  it('prints the seven kinds, one per line, in declaration order', () => {
     const result = runCli(['node', 'kinds'], { cwd: root });
     expect(result.status).toBe(0);
     expect(result.stdout.trimEnd().split('\n')).toEqual(KINDS);
@@ -720,7 +720,7 @@ const STATUS_SENTENCE =
   'Invalid value "bogus" for --status. Allowed values: fog, open, claimed, resolved, out-of-scope';
 const MODE_SENTENCE = 'Invalid value "bogus" for --mode. Allowed values: hitl, afk';
 const KIND_SENTENCE =
-  'Invalid value "bogus" for --kind. Allowed values: destination, notes, decision, research, work';
+  'Invalid value "bogus" for --kind. Allowed values: destination, goal, notes, decision, research, work';
 
 describe('enum rejections', () => {
   const CREATE = ['node', 'create', '--map', 'm', '--title', 't', '--kind', 'work', '--label', 'l'];
@@ -789,7 +789,7 @@ describe('kind from a stored file and from a label', () => {
     });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(
-      'is not allowed – one of: destination, notes, decision, research, work'
+      'is not allowed – one of: destination, goal, notes, decision, research, work'
     );
     expect(result.stderr).not.toContain('--kind');
   });
@@ -868,6 +868,30 @@ describe('--summary', () => {
     const result = runCli([...CREATE_ARGS, '--summary', '  '], { cwd: root });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('summary must not be empty');
+  });
+});
+
+describe('--estimate and critical-path', () => {
+  it('stores an estimate, prints it in --json, and weights the critical path by it', () => {
+    const create = ['node', 'create', '--map', 'm', '--title'];
+    expect(runCli([...create, 'Root', '--kind', 'destination', '--label', 'Root'], { cwd: root }).status).toBe(0);
+    for (const [title, estimate] of [['Small', '1'], ['Large', '5']]) {
+      const args = [...create, title, '--kind', 'work', '--label', title, '--answers', '001', '--estimate', estimate];
+      expect(runCli(args, { cwd: root }).status).toBe(0);
+    }
+    const path = JSON.parse(runCli(['node', 'critical-path', '--map', 'm', '--json'], { cwd: root }).stdout) as {
+      id: string;
+      estimate: number | null;
+    }[];
+    expect(path.map(n => [n.id, n.estimate])).toEqual([['003', 5]]);
+    expect(runCli(['node', 'update', '003', '--map', 'm', '--estimate', ''], { cwd: root }).status).toBe(0);
+    expect(runCli(['node', 'critical-path', '--map', 'm'], { cwd: root }).stdout).toContain('002');
+  });
+
+  it('refuses an estimate that is not a positive number', () => {
+    const result = runCli([...CREATE_ARGS, '--estimate', 'soon'], { cwd: root });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("--estimate takes a number of hours, got 'soon'");
   });
 });
 

@@ -19,8 +19,9 @@
 - [0019](0019-keep-project-data-local.md) – Keep project data local under .acstack (superseded by 0026)
 - [0020](0020-bind-design-approval-to-exact-inputs.md) – Bind design approval to exact inputs (superseded in part by 0023)
 - [0021](0021-retire-legacy-review-through-explicit-migration.md) – Retire legacy review through explicit migration (superseded in part by 0023)
-- [0022](0022-design-elements-are-a-sixth-node-kind.md) – Design elements are a sixth node kind, and the frontier skips them
+- [0022](0022-design-elements-are-a-sixth-node-kind.md) – Design elements are a sixth node kind, and the frontier skips them (amended by 0027)
 - [0023](0023-the-map-is-the-only-design-doc-source.md) – The map is the only design-doc source
 - [0024](0024-name-agents-by-delegation-purpose.md) – Name agents by why you delegate, not by persona
 - [0025](0025-retire-living-specs.md) – Retire living specs and spec sync
 - [0026](0026-durable-records-in-the-repo-live-state-global.md) – Durable records live in the repository; live state lives globally
+- [0027](0027-maps-chart-backwards-through-goal-nodes.md) – Maps chart backwards through goal nodes, and the frontier serves the critical path first

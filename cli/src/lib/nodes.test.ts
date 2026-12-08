@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   createNode,
+  criticalPath,
   deriveDepths,
   frontier,
   getNode,
@@ -17,7 +18,7 @@ import type { CreateNodeInput, UpdateNodeInput } from './nodes.js';
 let root: string;
 
 /** The closed set a kind must come from. Held here so the tests state it, rather than mirror it. */
-const KINDS = ['destination', 'notes', 'decision', 'research', 'work', 'element'] as const;
+const KINDS = ['destination', 'goal', 'notes', 'decision', 'research', 'work', 'element'] as const;
 
 /** Slips a deliberately invalid input past the compile-time type, so the runtime check is what the test exercises. */
 function invalid<T>(input: Record<string, unknown>): T {
@@ -127,6 +128,15 @@ describe('create', () => {
     expect(() =>
       createNode(root, 'demo', { title: 'A', kind: 'work', label: 'A', answers: '001', summary: ' ' })
     ).toThrow(/summary must not be empty/);
+  });
+
+  it('stores an estimate as a bare number in the file and refuses a non-positive one', () => {
+    createNode(root, 'demo', { title: 'Root', kind: 'destination', label: 'Root', estimate: 4 });
+    expect(readFileSync(join(mapDir(root, 'demo'), '001-root.md'), 'utf-8')).toContain('\nestimate: 4\n');
+    expect(getNode(root, 'demo', '001').estimate).toBe(4);
+    expect(() =>
+      createNode(root, 'demo', { title: 'A', kind: 'work', label: 'A', answers: '001', estimate: 0 })
+    ).toThrow(/positive number of hours/);
   });
 
   it('rejects a node with no label', () => {
@@ -419,6 +429,18 @@ describe('update', () => {
     expect(readFileSync(join(mapDir(root, 'demo'), '001-root.md'), 'utf-8')).not.toContain('summary');
   });
 
+  it('sets and clears the estimate, refusing one that is not a positive number', () => {
+    createNode(root, 'demo', { title: 'Root', kind: 'notes', label: 'Root' });
+    updateNode(root, 'demo', '001', { estimate: 2.5 });
+    expect(getNode(root, 'demo', '001').estimate).toBe(2.5);
+    for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => updateNode(root, 'demo', '001', { estimate: bad })).toThrow(`estimate ${bad} is not allowed`);
+    }
+    updateNode(root, 'demo', '001', { estimate: null });
+    expect(getNode(root, 'demo', '001').estimate).toBeUndefined();
+    expect(readFileSync(join(mapDir(root, 'demo'), '001-root.md'), 'utf-8')).not.toContain('estimate');
+  });
+
   it('flips pinned', () => {
     createNode(root, 'demo', { title: 'Root', kind: 'destination', label: 'Root', pinned: true });
     updateNode(root, 'demo', '001', { pinned: false });
@@ -688,7 +710,7 @@ describe('frontier', () => {
     }
   );
 
-  it('leaves every other node in place when the root is open rather than resolved', () => {
+  it('orders the same whether the root is open or resolved, the critical path first', () => {
     const specs = (rootStatus: 'open' | 'resolved'): CreateNodeInput[] => [
       { title: 'Root', kind: 'destination', label: 'Root', status: rootStatus },
       { title: 'Deep parent', kind: 'notes', label: 'Deep parent', answers: '001', status: 'resolved' },
@@ -700,7 +722,99 @@ describe('frontier', () => {
     for (const spec of specs('open')) createNode(root, 'unsettled', spec);
     const settled = frontier(loadNodes(root, 'settled')).map(n => n.id);
     const unsettled = frontier(loadNodes(root, 'unsettled')).map(n => n.id);
-    expect(settled).toEqual(['004', '003']);
+    // 003 heads the longest chain (005 waits on it), so it beats the shallower 004.
+    expect(settled).toEqual(['003', '004']);
     expect(unsettled).toEqual(settled);
+  });
+
+  it('holds a goal back until nothing beneath it is live, then offers it', () => {
+    createNode(root, 'demo', { title: 'Root', kind: 'destination', label: 'Root' });
+    createNode(root, 'demo', { title: 'Goal', kind: 'goal', label: 'Goal', answers: '001' });
+    createNode(root, 'demo', { title: 'Choice', kind: 'decision', label: 'Choice', answers: '002' });
+    createNode(root, 'demo', { title: 'Build', kind: 'work', label: 'Build', answers: '003', status: 'fog' });
+    expect(frontier(loadNodes(root, 'demo')).map(n => n.id)).toEqual(['003']);
+    updateNode(root, 'demo', '003', { status: 'resolved' });
+    expect(frontier(loadNodes(root, 'demo')).map(n => n.id)).toEqual([]);
+    updateNode(root, 'demo', '004', { status: 'out-of-scope' });
+    expect(frontier(loadNodes(root, 'demo')).map(n => n.id)).toEqual(['002']);
+  });
+
+  it('puts the critical-path node ahead of a shallower one', () => {
+    createNode(root, 'demo', { title: 'Root', kind: 'destination', label: 'Root' });
+    createNode(root, 'demo', { title: 'Goal', kind: 'goal', label: 'Goal', answers: '001' });
+    createNode(root, 'demo', { title: 'Deep', kind: 'work', label: 'Deep', answers: '002', estimate: 1 });
+    createNode(root, 'demo', { title: 'Shallow', kind: 'work', label: 'Shallow', answers: '001', estimate: 0.5 });
+    expect(frontier(loadNodes(root, 'demo')).map(n => n.id)).toEqual(['003', '004']);
+    updateNode(root, 'demo', '004', { estimate: 3 });
+    expect(frontier(loadNodes(root, 'demo')).map(n => n.id)).toEqual(['004', '003']);
+  });
+});
+
+describe('criticalPath', () => {
+  it('counts nodes when nothing is estimated, first to unblock first', () => {
+    createNode(root, 'demo', { title: 'Root', kind: 'destination', label: 'Root' });
+    createNode(root, 'demo', { title: 'Goal', kind: 'goal', label: 'Goal', answers: '001' });
+    createNode(root, 'demo', { title: 'Under goal', kind: 'work', label: 'Under goal', answers: '002' });
+    createNode(root, 'demo', { title: 'Alone', kind: 'work', label: 'Alone', answers: '001' });
+    expect(criticalPath(loadNodes(root, 'demo'))).toEqual(['003', '002']);
+  });
+
+  it('weighs by estimate and follows blockers across branches', () => {
+    createNode(root, 'demo', { title: 'Root', kind: 'destination', label: 'Root' });
+    createNode(root, 'demo', { title: 'Goal', kind: 'goal', label: 'Goal', answers: '001' });
+    createNode(root, 'demo', { title: 'Under goal', kind: 'work', label: 'Under goal', answers: '002' });
+    createNode(root, 'demo', { title: 'Big', kind: 'research', label: 'Big', answers: '001', estimate: 3 });
+    expect(criticalPath(loadNodes(root, 'demo'))).toEqual(['004']);
+    createNode(root, 'demo', { title: 'After big', kind: 'work', label: 'After big', answers: '002', blockedBy: ['004'] });
+    // 004 (3) then 005 (1) then goal 002 (1) outweighs 004 alone.
+    expect(criticalPath(loadNodes(root, 'demo'))).toEqual(['004', '005', '002']);
+  });
+
+  it('leaves settled nodes out, and is empty once nothing is live', () => {
+    createNode(root, 'demo', { title: 'Root', kind: 'destination', label: 'Root' });
+    createNode(root, 'demo', { title: 'Goal', kind: 'goal', label: 'Goal', answers: '001' });
+    createNode(root, 'demo', { title: 'Done', kind: 'work', label: 'Done', answers: '002', status: 'resolved', estimate: 9 });
+    expect(criticalPath(loadNodes(root, 'demo'))).toEqual(['002']);
+    updateNode(root, 'demo', '002', { status: 'resolved' });
+    expect(criticalPath(loadNodes(root, 'demo'))).toEqual([]);
+  });
+
+  it('climbs past a settled goal to the live goal above it', () => {
+    createNode(root, 'demo', { title: 'Root', kind: 'destination', label: 'Root' });
+    createNode(root, 'demo', { title: 'Outer', kind: 'goal', label: 'Outer', answers: '001' });
+    createNode(root, 'demo', { title: 'Inner', kind: 'goal', label: 'Inner', answers: '002', status: 'resolved' });
+    createNode(root, 'demo', { title: 'Late work', kind: 'work', label: 'Late work', answers: '003', status: 'fog' });
+    expect(criticalPath(loadNodes(root, 'demo'))).toEqual(['004', '002']);
+    expect(frontier(loadNodes(root, 'demo')).map(n => n.id)).toEqual([]);
+  });
+
+  it('breaks a tie by the shallower node, then the lower id', () => {
+    createNode(root, 'demo', { title: 'Root', kind: 'destination', label: 'Root' });
+    createNode(root, 'demo', { title: 'Parent', kind: 'notes', label: 'Parent', answers: '001', status: 'resolved' });
+    createNode(root, 'demo', { title: 'Deep', kind: 'work', label: 'Deep', answers: '002' });
+    createNode(root, 'demo', { title: 'Shallow', kind: 'work', label: 'Shallow', answers: '001' });
+    createNode(root, 'demo', { title: 'Shallow twin', kind: 'work', label: 'Shallow twin', answers: '001' });
+    expect(criticalPath(loadNodes(root, 'demo'))).toEqual(['004']);
+  });
+
+  it('refuses a blocker that is the root or a goal the node serves', () => {
+    createNode(root, 'demo', { title: 'Root', kind: 'destination', label: 'Root' });
+    createNode(root, 'demo', { title: 'Goal', kind: 'goal', label: 'Goal', answers: '001' });
+    const under = { title: 'Stuck', kind: 'work', label: 'Stuck', answers: '002' } as const;
+    expect(() => createNode(root, 'demo', { ...under, blockedBy: ['002'] })).toThrow(/002 waits on node 003/);
+    expect(() => createNode(root, 'demo', { ...under, blockedBy: ['001'] })).toThrow(/001 waits on node 003/);
+    createNode(root, 'demo', under);
+    expect(() => updateNode(root, 'demo', '003', { blockedBy: ['001'] })).toThrow(/001 waits on node 003/);
+  });
+
+  it('names the loop when goals and blockers wait on each other across branches', () => {
+    createNode(root, 'demo', { title: 'Root', kind: 'destination', label: 'Root' });
+    createNode(root, 'demo', { title: 'Goal A', kind: 'goal', label: 'Goal A', answers: '001' });
+    createNode(root, 'demo', { title: 'Goal B', kind: 'goal', label: 'Goal B', answers: '001' });
+    createNode(root, 'demo', { title: 'Under A', kind: 'work', label: 'Under A', answers: '002', blockedBy: ['003'] });
+    createNode(root, 'demo', { title: 'Under B', kind: 'work', label: 'Under B', answers: '003', blockedBy: ['002'] });
+    const loop = /wait cycle 002 waits on 004 waits on 003 waits on 005 waits on 002/;
+    expect(() => criticalPath(loadNodes(root, 'demo'))).toThrow(loop);
+    expect(() => frontier(loadNodes(root, 'demo'))).toThrow(loop);
   });
 });
