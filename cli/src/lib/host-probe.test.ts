@@ -5,10 +5,9 @@ import { runCommand, PROBE_TIMEOUT_MS } from './host-probe.js';
  * `runCommand` bounds how long a probe may run, then reports whether it
  * exited 0 and what it printed.
  *
- * The timeout must be generous enough for a real probe this CLI actually
- * runs: `orca-ide status --json` is an Electron app that takes roughly 2.2
- * seconds to answer. A command that answers within 3 seconds must therefore
- * be reported as having answered, not as having timed out.
+ * The timeout must be generous enough for a slow but healthy probe: a command
+ * that answers within 3 seconds must be reported as having answered, not as
+ * having timed out.
  */
 describe('runCommand timeout', () => {
   it('reports a command that answers within 3 seconds as exited zero with its output', () => {

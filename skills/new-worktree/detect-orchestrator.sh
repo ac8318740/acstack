@@ -1,37 +1,29 @@
 #!/usr/bin/env bash
 # Which worktree orchestrator should this session drive?
 #
-# Three facts and what they add up to, reported as six key=value lines on stdout:
+# Three facts and what they add up to, reported as five key=value lines on stdout:
 #
 #   declared_herdr – whether this host says it has herdr installed, as recorded
 #                    in the ACStack global config under host.orchestrators.herdr.
 #                    One of true, false, unset.
-#   declared_orca  – the same for host.orchestrators.orca.
 #   detected       – which orchestrator is actually HOSTING this Claude session,
-#                    read from the environment markers an orchestrator injects
-#                    into the terminals it opens. One of herdr, orca, none.
+#                    read from the environment markers herdr injects into the
+#                    terminals it opens. One of herdr, none.
 #   active         – the orchestrator to drive. Always equals detected: installed
 #                    is not the same as hosting, and hosting is what can be
 #                    driven.
 #   owner          – which orchestrator OWNS the checkout being looked at. A
 #                    checkout is one git worktree directory. Its path names the
-#                    owner: under $HOME/orca/workspaces/ it belongs to orca,
-#                    under herdr's worktree root it belongs to herdr, anywhere
-#                    else it is plain git. One of herdr, orca, none. The
+#                    owner: under herdr's worktree root it belongs to herdr,
+#                    anywhere else it is plain git. One of herdr, none. The
 #                    checkout is this session's working directory, or the path
 #                    given as the first argument.
 #   warning        – one plain-language sentence when something could not be read
 #                    or the facts sit oddly together. Empty when there is
 #                    nothing to say.
 #
-# The two declarations are independent booleans, one per orchestrator, so a host
-# can have both installed, one, or neither. There is no single "the declared
-# orchestrator" any more.
-#
 # Owning is not hosting. A herdr checkout opened in a plain terminal is owned by
-# herdr and hosted by nobody, so owner=herdr and active=none. The owner only
-# joins the reconciliation when both families of markers are present at once,
-# where it settles the tie.
+# herdr and hosted by nobody, so owner=herdr and active=none.
 #
 # Read-only: writes no files, runs no git command, changes no config.
 # Always exits 0 – a caller that cannot read the report has nothing to fall
@@ -40,14 +32,9 @@
 set -u
 
 declared_herdr="unset"
-declared_orca="unset"
 detected="none"
 warning=""
-
-# The per-axis read problems, kept apart so the warning ladder further down can
-# report herdr's before orca's without re-deriving anything.
 warn_herdr=""
-warn_orca=""
 
 # --- declared -----------------------------------------------------------
 
@@ -117,10 +104,6 @@ else
   read_axis "host.orchestrators.herdr" "herdr"
   declared_herdr="$axis_value"
   warn_herdr="$axis_warning"
-
-  read_axis "host.orchestrators.orca" "orca"
-  declared_orca="$axis_value"
-  warn_orca="$axis_warning"
 fi
 
 # --- owner ---------------------------------------------------------------
@@ -187,10 +170,8 @@ herdr_root_configured() {
   printf '%s' "$value"
 }
 
-# No home directory means neither root has a location, so nothing can be owned.
+# No home directory means the root has no location, so nothing can be owned.
 if [ -n "${HOME:-}" ]; then
-  orca_root="${HOME}/orca/workspaces"
-
   herdr_root="$(herdr_root_configured "${HOME}/.config/herdr/config.toml")"
   # shellcheck disable=SC2088  # the case below matches a literal "~/" prefix read from config.toml, then expands it
   case "$herdr_root" in
@@ -203,70 +184,22 @@ if [ -n "${HOME:-}" ]; then
   # checkout look like it lives somewhere it does not. A root that does not
   # exist keeps its written form: nothing can sit under it either way.
   examined_phys="$(physical_path "$examined")"
-  orca_root_phys="$(physical_path "$orca_root")"
-  [ -n "$orca_root_phys" ] || orca_root_phys="$orca_root"
   herdr_root_phys="$(physical_path "$herdr_root")"
   [ -n "$herdr_root_phys" ] || herdr_root_phys="$herdr_root"
 
-  if [ -n "$examined_phys" ]; then
-    if is_under "$examined_phys" "$orca_root_phys" \
-       && is_under "$examined_phys" "$herdr_root_phys"; then
-      # One root configured inside the other. The deeper root is the more
-      # specific answer, so it wins.
-      if [ "${#orca_root_phys}" -ge "${#herdr_root_phys}" ]; then
-        owner="orca"
-      else
-        owner="herdr"
-      fi
-    elif is_under "$examined_phys" "$orca_root_phys"; then
-      owner="orca"
-    elif is_under "$examined_phys" "$herdr_root_phys"; then
-      owner="herdr"
-    fi
+  if [ -n "$examined_phys" ] && is_under "$examined_phys" "$herdr_root_phys"; then
+    owner="herdr"
   fi
 fi
 
 # --- detected -----------------------------------------------------------
 
-# An orchestrator marks the terminals it opens. An exported-but-empty variable
-# is a leftover, not a marker, so both families test for non-empty. The markers
-# are read straight from the environment, never via the CLI, so this still works
-# when the CLI is unreadable.
-herdr_marks="no"
-orca_marks="no"
-[ -n "${HERDR_ENV:-}" ] && herdr_marks="yes"
-[ -n "${HERDR_PANE_ID:-}" ] && herdr_marks="yes"
-[ -n "${ORCA_PANE_KEY:-}" ] && orca_marks="yes"
-
-ambiguous="no"
-
-if [ "$herdr_marks" = "yes" ] && [ "$orca_marks" = "yes" ]; then
-  # Both families of markers at once: one orchestrator was probably launched
-  # from inside the other.
-  #
-  # The checkout's owner settles this outright. Working inside a herdr checkout
-  # under herdr markers is herdr's session whatever else is exported, so there is
-  # nothing ambiguous left to warn about.
-  #
-  # Failing that, the declarations break the tie only when exactly one of the
-  # two is declared true, because that is the only reading with a single obvious
-  # answer. Anything else falls back to herdr and says so.
-  if [ "$owner" = "herdr" ] || [ "$owner" = "orca" ]; then
-    detected="$owner"
-  elif [ "$declared_herdr" = "true" ] && [ "$declared_orca" != "true" ]; then
-    detected="herdr"
-  elif [ "$declared_orca" = "true" ] && [ "$declared_herdr" != "true" ]; then
-    detected="orca"
-  else
-    detected="herdr"
-    ambiguous="yes"
-  fi
-elif [ "$herdr_marks" = "yes" ]; then
+# herdr marks the terminals it opens. An exported-but-empty variable is a
+# leftover, not a marker, so each is tested for non-empty. The markers are read
+# straight from the environment, never via the CLI, so this still works when the
+# CLI is unreadable.
+if [ -n "${HERDR_ENV:-}" ] || [ -n "${HERDR_PANE_ID:-}" ]; then
   detected="herdr"
-elif [ "$orca_marks" = "yes" ]; then
-  detected="orca"
-else
-  detected="none"
 fi
 
 active="$detected"
@@ -277,19 +210,7 @@ active="$detected"
 
 # A CLI that cannot be run outranks everything, because it is the only case with
 # an action the user can take right now.
-if [ -z "$warning" ]; then
-  # A read problem on one axis next. herdr is checked before orca so the order
-  # is stable rather than whichever happened to fail.
-  if [ -n "$warn_herdr" ]; then
-    warning="$warn_herdr"
-  elif [ -n "$warn_orca" ]; then
-    warning="$warn_orca"
-  fi
-fi
-
-if [ -z "$warning" ] && [ "$ambiguous" = "yes" ]; then
-  warning="This session carries environment markers from both herdr and orca, so ${detected} was picked as the one hosting it."
-fi
+[ -n "$warning" ] || warning="$warn_herdr"
 
 if [ -z "$warning" ] && [ "$detected" != "none" ]; then
   # Something is hosting this session that the host does not claim to have.
@@ -309,17 +230,10 @@ if [ -z "$warning" ] && [ "$detected" != "none" ]; then
     else
       warning="herdr is hosting this session but nothing has been declared for herdr on this host; run /acstack:host to declare it."
     fi
-  elif [ "$detected" = "orca" ] && [ "$declared_orca" != "true" ]; then
-    if [ "$declared_orca" = "false" ]; then
-      warning="orca is hosting this session even though this host declares orca is not installed; the declaration looks wrong, so run /acstack:host to correct it."
-    else
-      warning="orca is hosting this session but nothing has been declared for orca on this host; run /acstack:host to declare it."
-    fi
   fi
 fi
 
 printf 'declared_herdr=%s\n' "$declared_herdr"
-printf 'declared_orca=%s\n' "$declared_orca"
 printf 'detected=%s\n' "$detected"
 printf 'active=%s\n' "$active"
 printf 'owner=%s\n' "$owner"

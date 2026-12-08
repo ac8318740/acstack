@@ -156,7 +156,7 @@ STUB
   cmp "$HERDR_TEST_FIXTURE" "$default_reporter"
   echo 'ok herdr apply reapplies the patch after integration installation'
 
-  for component in pi herdr; do
+  for component in herdr; do
     patch_herdr_pi_status
     ACSTACK_TW_NO_MAIN=0 bash "$ROOT/assets/terminal-workspace/setup.sh" disable "$component"
     cmp "$HERDR_TEST_FIXTURE" "$reporter"

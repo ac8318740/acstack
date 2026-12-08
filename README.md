@@ -50,6 +50,8 @@ codex plugin add acstack@ac-agentic-coding
 
 ### pi
 
+From Claude Code or Codex with ACStack installed, `/acstack:pi-setup` does everything below for you, plus pi itself ([docs/pi-setup.md](docs/pi-setup.md)).
+
 ACStack on pi delegates through `ac-teams`, `@tintinweb/pi-subagents`, or `pi-subagents`. Install one of them:
 
 ```

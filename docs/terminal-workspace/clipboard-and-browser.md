@@ -149,11 +149,11 @@ What it does is deliberately small:
 
 - The relay is the process on your laptop that the Playwriter extension connects to
 - Restarting it, and restarting the tunnel, are the two recovery actions the dev machine could never perform
-- They now go through the opener instead of arriving as a block for you to paste into PowerShell
+- They go through the opener, so you no longer paste a block into PowerShell
 - Arming the extension is still yours
     - It is a click inside a third-party extension and nothing on either machine can press it
 
-Installing the opener is the same command that registers the bridge, which now registers the opener too:
+Installing the opener is the same command that registers the bridge:
 
 ```powershell
 cd $env:USERPROFILE\playwriter-bridge

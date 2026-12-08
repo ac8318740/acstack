@@ -62,17 +62,3 @@ yaml.safe_dump(cfg, open(dst, "w"), sort_keys=False, default_flow_style=False, w
 print("  gh-dash config written")
 PY
 }
-
-# Every edit the pi component makes to pi's own files goes through here, and
-# so does the record of what it changed. pi's config is JSON, which has no
-# comment to mark a managed region with, so ownership lives in $PI_OWNED.
-#   pkg <identity>             the configured source pi holds for a package
-#   own|disown pkg|file <name> record or forget one thing this setup added
-#   owns pkg|file <name>       exit 0 when this setup added it
-#   parses <file>              exit 0 when the file is absent or valid JSON
-#   merge <file> <slot> <json> claim each dotted key with a value, and release
-#                              each one set to null, putting back what it held
-#   pin <identity> <prior> <ours>  record a pin apply moved, keeping the first prior
-#   pin-get <identity>         the prior and our pin, tab-separated
-#   pin-forget <identity>      drop that record
-#   md write|strip             the delegation block in pi's context file
