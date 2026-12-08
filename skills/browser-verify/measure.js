@@ -281,24 +281,26 @@
       }
     }
 
-    // 5. Wrapping: a lone last-line word, or short text whose lines leave a ragged gap (balance evens them).
+    // 5. Wrapping. A lone last-line word is a copy problem. Wrapped text that stops short of a wider element
+    // starting at its left edge, with nothing beside it, is held narrow by a width cap.
+    const page = elements(document.body).map((x) => [x, x.getBoundingClientRect()]);
     for (const el of textEls) {
       const s = style.get(el);
       if (s.display.startsWith('inline') || s.webkitLineClamp !== 'none') continue; // clamped: the cut is deliberate
       const last = lastLineWords(el);
-      if (last && last.length === 1) { add('lone-word', el, `last line "${last[0]}"`, 'two or more words on the last line'); continue; }
-      if (/balance|pretty/.test(`${s.textWrapStyle} ${s.textWrap}`)) continue;
-      const widths = new Map();
+      if (last && last.length === 1) { add('lone-word', el, `last line "${last[0]}"`, 'rewrite the copy so the last line holds two or more words; change the font size only as a fallback'); continue; }
+      if (!last) continue; // one line: not wrapped
       const all = document.createRange(); all.selectNodeContents(el); // child inline boxes too, so a link mid-line counts
-      for (const r of [...all.getClientRects()].filter((q) => q.width > 0 && q.height > 0)) {
-        const t = Math.round(r.top); const w = widths.get(t);
-        widths.set(t, w ? [Math.min(w[0], r.left), Math.max(w[1], r.right)] : [r.left, r.right]);
-      }
-      const ws = [...widths.entries()].sort((a, b) => a[0] - b[0]).map(([, [l, r]]) => r - l);
-      // Up to 6 lines: the browser balances only that many.
-      if (ws.length >= 2 && ws.length <= 6 && ws[ws.length - 1] < 0.5 * Math.max(...ws)) {
-        add('ragged-wrap', el, `${ws.length} lines, last ${px(ws[ws.length - 1])}px of ${px(Math.max(...ws))}px`, 'text-wrap: balance (headings, short text) or pretty');
-      }
+      const rs = [...all.getClientRects()].filter((q) => q.width > 0 && q.height > 0);
+      const left = Math.min(...rs.map((q) => q.left)); const right = Math.max(...rs.map((q) => q.right));
+      const top = Math.min(...rs.map((q) => q.top)); const bottom = Math.max(...rs.map((q) => q.bottom));
+      const room = Math.max(48, 0.15 * (right - left)); // more than the next word that did not fit
+      const others = page.filter(([x]) => !x.contains(el) && !el.contains(x));
+      const wider = others.find(([, r]) => Math.abs(r.left - left) <= TOL + 2 && r.right >= right + room);
+      if (!wider) continue;
+      const free = { left: right, right: wider[1].right };
+      if (others.some(([, r]) => r.right > free.left + 1 && r.left < free.right - 1 && r.bottom > top + 1 && r.top < bottom - 1)) continue;
+      add('narrow-text', el, `wraps at ${px(right - left)}px with ${px(free.right - free.left)}px empty beside it`, `use the full width, as ${cssPath(wider[0])} does (drop the width cap)`);
     }
 
     // 6. Contrast and targets
