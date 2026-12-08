@@ -30,7 +30,7 @@ flowchart TD
 | `orchestrator/` | `AGENTS.md`, what ACStack tells an agent **using** the plugin, and `shape-units.yaml`; shipped to users, not guidance for you |
 | `skills/` | Skills the plugin ships |
 | `agents/` | Subagent definitions; `agents/codex/` is generated from them |
-| `hooks/` | Claude Code and Codex hooks: SessionStart (CLI symlinks, orchestrator injection, handoff re-injection), Stop, UserPromptSubmit, PreToolUse (read guard, shape gate), and SubagentStart |
+| `hooks/` | Claude Code and Codex hooks: SessionStart (CLI symlinks, orchestrator injection, handoff re-injection), Stop and SubagentStop (context pressure, UI checks), UserPromptSubmit, PreToolUse (read guard, shape gate), PostToolUse (UI check warm-up), and SubagentStart |
 | `pi/` | The pi port: `extension.ts` and the generated `agents/` |
 | `cli/` | The `acstack` CLI. `npm pack` builds `dist/`; Git ignores it |
 | `output-styles/` | The `ac-writing-style` output style |
