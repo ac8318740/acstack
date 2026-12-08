@@ -40,7 +40,7 @@ const SOURCE_RULES = [
   ['type-size', /font-size\s*:\s*(\d[\d.]*(?:px|r?em))/g, () => 'a type-scale token, e.g. var(--font-size-*)'],
   ['type-size', /fontSize\s*:\s*['"]?(\d[\d.]*(?:px|r?em)?)['"]?/g, () => 'a type-scale class or token'],
   ['type-family', /\bfont-\[(['"]?[A-Za-z][^\]]*)\]/g, () => 'a font-family token or class (font-sans, font-heading)'],
-  ['type-family', /font-family\s*:\s*(?!var\(|inherit)([^;}"]+)/g, () => 'a font-family token, e.g. var(--font-*)'],
+  ['type-family', /(?<![-\w])font-family\s*:(?!\s*(?:var\(|inherit))\s*([^;}"]+)/g, () => 'a font-family token, e.g. var(--font-*)'],
   ['italic', /(?:className|class)=[^>]*?\b(italic)\b/g, () => 'italic only on em, i, cite, or q'],
   ['italic', /font-style\s*:\s*(italic)/g, () => 'italic only on em, i, cite, or q'],
   ['color', /\b(?:text|bg|border|ring|fill|stroke|from|to|via)-\[((?:#|rgb|hsl|oklch)[^\]]*)\]/g, () => 'a theme colour class or token'],
@@ -196,6 +196,15 @@ function appEntry(repo) {
   if (!existsSync(html)) return null;
   const m = /<script[^>]+type=["']module["'][^>]+src=["']([^"']+)["']/.exec(readFileSync(html, 'utf8'));
   return m ? tryFile(join(repo, m[1])) : null;
+}
+
+// Local stylesheets index.html links directly; the harness page must load them too.
+export function linkedCss(repo) {
+  const html = join(repo, 'index.html');
+  if (!existsSync(html)) return [];
+  const hrefs = [...readFileSync(html, 'utf8').matchAll(/<link\b[^>]*>/gi)].filter((m) => /rel=["']stylesheet["']/i.test(m[0]))
+    .map((m) => /href=["']([^"']+)["']/i.exec(m[0])?.[1]).filter((h) => h && !/^(\w+:)?\/\//.test(h));
+  return hrefs.map((h) => join(repo, h.replace(/^\//, ''))).filter((f) => existsSync(f));
 }
 
 // ---------- Bundling ----------
@@ -370,6 +379,7 @@ async function tailwind(ctx, css, file) {
 function harness(ctx, targets, { app } = {}) {
   const lines = [`import * as React from 'react';`, `import { createRoot } from 'react-dom/client';`, 'const h = React.createElement;'];
   if (!app) for (const c of ctx.globalCss) lines.push(`import ${JSON.stringify(c)};`);
+  for (const c of ctx.linkedCss) lines.push(`import ${JSON.stringify(c)};`);
   for (const a of ctx.adapters) if (a.imports) lines.push(a.imports);
   // Dynamic imports: a module that throws while loading fails only its own target.
   const load = (f) => `() => import(${JSON.stringify(f)})`;
@@ -872,7 +882,7 @@ export async function browserChecks(repo, pool, base = false) {
     const roots = graph.files.filter((f) => /[\\/](app[\\/]layout|pages[\\/]_app|src[\\/]main|src[\\/]index)\.[jt]sx?$/.test(f));
     let globalCss = roots.flatMap((f) => [...graph.imports.get(f) || []].filter((d) => d.endsWith('.css')));
     if (!globalCss.length) globalCss = graph.files.filter((f) => f.endsWith('.css') && /@tailwind|@import\s+['"]tailwindcss/.test(readFileSync(f, 'utf8')));
-    const ctx = { repo, base, graph, esbuild, env: envVars(repo), changed: new Set(changed), globalCss, adapters: ADAPTERS.filter((a) => deps[a.dep]) };
+    const ctx = { repo, base, graph, esbuild, env: envVars(repo), changed: new Set(changed), globalCss, linkedCss: linkedCss(repo), adapters: ADAPTERS.filter((a) => deps[a.dep]) };
     const alone = mountAlone(ctx, pool, changed.filter((f) => /\.(tsx|jsx)$/.test(f)), out);
     for (const r of await Promise.all([alone, pageChecks(ctx, pool, out, alone)])) { out.findings.push(...r.findings); out.review.push(...r.review); }
     out.skipped = out.skipped.filter((n) => !out.stats.inPage.some((l) => n.startsWith(`${l}#`))); // measured in a page after all
