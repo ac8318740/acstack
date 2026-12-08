@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { rank, importedNames, compareInstances, sourceFindings, launchChrome, serve, newFindings } from '../skills/browser-verify/ui-check.mjs';
+import { rank, importedNames, compareInstances, sourceFindings, linkedCss, launchChrome, serve, newFindings } from '../skills/browser-verify/ui-check.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 let pass = 0; let fail = 0; let skip = 0;
@@ -53,6 +53,19 @@ check('compareInstances keeps only differences its scope accepts', scoped.length
 // sourceFindings: arbitrary values in added lines.
 const src = sourceFindings('a.tsx', [{ n: 3, text: `<p className="text-[13px] mt-[3px]">` }, { n: 4, text: '// text-[13px] in a comment' }]);
 check('sourceFindings flags an arbitrary font size in code, not comments', src.some((x) => x.rule === 'type-size' && x.selector === 'a.tsx:3') && !src.some((x) => x.selector === 'a.tsx:4'), src);
+const fam = sourceFindings('a.css', [{ n: 1, text: '  font-family: var(--font-body);' }, { n: 2, text: '  --font-family: system-ui;' }, { n: 3, text: '  font-family: Georgia;' }]);
+check('sourceFindings flags a literal font-family, not a token or its definition', fam.length === 1 && fam[0].selector === 'a.css:3', fam);
+
+// linkedCss: local stylesheets index.html links, not remote ones.
+{
+  const d = mkdtempSync(join(tmpdir(), 'linked-css-'));
+  mkdirSync(join(d, 'src'));
+  writeFileSync(join(d, 'src', 'styles.css'), 'body{}');
+  writeFileSync(join(d, 'index.html'), '<link rel="stylesheet" href="/src/styles.css"><link href="https://x.test/a.css" rel="stylesheet"><link rel="icon" href="/src/styles.css">');
+  const got = linkedCss(d);
+  check('linkedCss returns local stylesheets index.html links', got.length === 1 && got[0] === join(d, 'src', 'styles.css'), got);
+  rmSync(d, { recursive: true });
+}
 
 // newFindings: the base revision's findings drop out, whatever their measured values.
 {
