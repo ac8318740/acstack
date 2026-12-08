@@ -1,0 +1,62 @@
+<!doctype html>
+<!-- Fixture for tests/ui-check-harness.mjs. Tailwind v4 style tokens: one --spacing
+     unit, a --radius length, and no font-size tokens. -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --spacing: 0.25rem; --radius: 6px; }
+  body { margin: 8px; font: 16px/1.5 monospace; color: #111; background: #fff; }
+  section { margin: 0 0 16px; }
+  p { margin: 0 0 8px; }
+  button { font: inherit; padding: 6px 12px; margin: 0; border: 0; background: #ddd; color: #111; border-radius: var(--radius); }
+  .bar { display: flex; gap: 8px; align-items: flex-start; }
+  .small { font-size: 14px; }
+  .box { width: 40px; height: 40px; background: #eee; }
+  .wide .box { width: 60px; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+  <!-- Clean: 14px (used twice) is on the page's own scale, 6px padding is a half step. -->
+  <section id="clean">
+    <p class="small">small print</p>
+    <p class="small">more small print</p>
+    <div class="bar"><button>One</button><button>Two</button><button>Six</button></div>
+  </section>
+
+  <section id="misaligned">
+    <div class="bar"><button>One</button><button style="margin-top: 4px">Two</button><button>Six</button></div>
+  </section>
+
+  <section id="grid-gap">
+    <div style="display: grid; grid-template-columns: repeat(3, 40px); gap: 8px">
+      <div class="box"></div><div class="box"></div><div class="box" style="margin-left: 8px"></div>
+      <div class="box"></div><div class="box"></div><div class="box"></div></div>
+  </section>
+
+  <section id="disclosure">
+    <button id="disc" aria-controls="panel" aria-expanded="false"
+      onclick="document.getElementById('panel').hidden = false; this.setAttribute('aria-expanded', 'true')">More</button>
+    <div id="panel" hidden><p>Panel content</p><p>More content</p></div>
+    <p>Below the panel</p>
+  </section>
+
+  <section id="grower">
+    <div class="bar"><button id="sync" onclick="this.textContent = 'Syncing tasks...'">Sync</button><span>status</span></div>
+  </section>
+
+  <section id="validate">
+    <form onsubmit="event.preventDefault(); const i = this.querySelector('input'); i.setAttribute('aria-invalid', 'true'); this.querySelector('.err').hidden = false">
+      <div><input aria-label="Email"><p class="err small" hidden>Enter an email</p></div>
+      <button id="submit" type="submit">Save</button>
+    </form>
+  </section>
+
+  <section id="rearrange">
+    <div class="bar"><button id="toggle" onclick="this.parentElement.classList.toggle('wide')">Wide</button>
+      <div class="box"></div><div class="box"></div><div class="box"></div><div class="box"></div>
+      <div class="box"></div><div class="box"></div><div class="box"></div></div>
+  </section>
+</body>
+</html>

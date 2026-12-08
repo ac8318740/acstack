@@ -42,7 +42,7 @@
     const root = typeof scope === 'string' ? document.querySelector(scope) : scope || document.body;
     if (!root) throw new Error(`measure: no element matches scope ${scope}`);
     return [root, ...root.querySelectorAll('*')].filter((el) =>
-      !['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT', 'BR'].includes(el.tagName) && visible(el));
+      !['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT', 'BR'].includes(el.tagName) && !el.ownerSVGElement && visible(el)); // an icon's paths are its own drawing
   }
 
   const ownText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
@@ -92,10 +92,13 @@
     const family = (s) => s.split(',')[0].trim().replace(/^["']|["']$/g, '').toLowerCase();
     const families = toks.filter((t) => /font|family/i.test(t.name) && t.length === null && /[a-z]/i.test(t.raw) && !/weight/i.test(t.name)).map((t) => family(t.raw));
     const weights = toks.filter((t) => /weight/i.test(t.name) && /^\d+$/.test(t.raw)).map((t) => +t.raw);
-    const anyLength = toks.filter((t) => t.length !== null).map((t) => t.length);
+    // Tailwind v4 declares one --spacing unit; its scale has half steps (p-1.5 is 6px) and 1px (p-px).
+    const unit = toks.find((t) => t.name === '--spacing' && t.length);
+    // No matching tokens means no token scale: the caller falls back to page frequency,
+    // never to unrelated length tokens such as --radius.
     return {
-      fontSize: lengths(/font-?size|text|type|fs\b/i) || (anyLength.length ? anyLength : null),
-      spacing: lengths(/space|spacing|gap|pad|margin|inset|gutter|sp-/i) || (anyLength.length ? anyLength : null),
+      fontSize: lengths(/font-?size|text|type|fs\b/i),
+      spacing: lengths(/^--(?!spacing$).*(space|spacing|gap|pad|margin|inset|gutter|sp-)/i) || (unit ? [{ step: unit.length / 2 }, 1] : null),
       family: families.length ? families : null,
       weight: weights.length ? weights : null,
       familyOf: family,
@@ -103,13 +106,17 @@
   }
 
   // Without tokens, the page's frequent values form the scale (used by 2+ elements).
+  // Too few values (a lone component) make no scale: then nothing is judged.
   function frequentScale(values) {
+    if (values.length < 10) return [];
     const counts = new Map();
     for (const v of values) counts.set(v, (counts.get(v) || 0) + 1);
     return [...counts].filter(([, c]) => c >= 2).map(([v]) => v);
   }
   // An empty scale (no tokens, nothing repeated) has no baseline to judge against.
-  const inScale = (v, scale) => !scale.length || scale.some((s) => typeof s === 'number' ? near(v, s) : s === v);
+  const inScale = (v, scale) => !scale.length || scale.some((s) =>
+    s.step ? near(v, Math.round(v / s.step) * s.step) : typeof s === 'number' ? near(v, s) : s === v);
+  const showScale = (scale) => scale[0]?.step ? `a multiple of ${scale[0].step}` : `one of ${[...new Set(scale)].sort((a, b) => a - b).join(', ')}`;
 
   function rgba(color) {
     const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
@@ -181,12 +188,13 @@
     const fams = textEls.map((el) => famOf(style.get(el)));
     const weights = textEls.map((el) => weightOf(style.get(el)));
     const sizeScale = sc.fontSize || frequentScale(pageText.map(sizeOf));
-    const famScale = sc.family || frequentScale(pageText.map(famOf));
+    // Tokens that miss the body's own family are incomplete (Tailwind v4 inlines @theme inline values).
+    const famScale = sc.family && inScale(famOf(getComputedStyle(document.body)), sc.family) ? sc.family : frequentScale(pageText.map(famOf));
     const weightScale = sc.weight || frequentScale(pageText.map(weightOf));
     const scaleNote = (fromTokens) => fromTokens ? 'token scale' : 'values used by 2+ elements';
     textEls.forEach((el, i) => {
       if (!inScale(sizes[i], sizeScale)) add('type-size', el, `${sizes[i]}px`, `one of ${[...new Set(sizeScale)].sort((a, b) => a - b).join(', ')}px (${scaleNote(sc.fontSize)})`);
-      if (!inScale(fams[i], famScale)) add('type-family', el, fams[i], `one of ${[...new Set(famScale)].join(', ')} (${scaleNote(sc.family)})`);
+      if (!inScale(fams[i], famScale)) add('type-family', el, fams[i], `one of ${[...new Set(famScale)].join(', ')} (${scaleNote(famScale === sc.family)})`);
       if (!inScale(weights[i], weightScale)) add('type-weight', el, weights[i], `one of ${[...new Set(weightScale)].join(', ')} (${scaleNote(sc.weight)})`);
     });
 
@@ -203,38 +211,21 @@
     const spacingValues = spacingOf(els, (el) => style.get(el));
     const spaceScale = sc.spacing || frequentScale(spacingOf(elements(document.body), getComputedStyle).map((x) => x[2]));
     for (const [el, p, val] of spacingValues) {
-      if (!inScale(val, spaceScale)) add('spacing', el, `${p}: ${val}px`, `one of ${[...new Set(spaceScale)].sort((a, b) => a - b).join(', ')}px (${scaleNote(sc.spacing)})`);
+      if (!inScale(val, spaceScale)) add('spacing', el, `${p}: ${val}px`, `${showScale(spaceScale)}px (${scaleNote(sc.spacing)})`);
     }
 
     // 3 and 4. Siblings and edges
     const parents = new Set(els.map((el) => el.parentElement).filter(Boolean));
     for (const parent of parents) {
       const kids = [...parent.children].filter((c) => style.has(c) && !['absolute', 'fixed'].includes(style.get(c).position));
-      const groups = new Map();
-      for (const k of kids) groups.set(role(k), [...(groups.get(role(k)) || []), k]);
-      for (const group of groups.values()) {
-        if (group.length < 2) continue;
+      const groupBy = (key) => { const g = new Map(); for (const k of kids) g.set(key(k), [...(g.get(key(k)) || []), k]); return [...g.values()].filter((x) => x.length >= 2); };
+      const mode = (vals) => { const c = new Map(); vals.forEach((x) => c.set(x, (c.get(x) || 0) + 1)); return [...c].sort((a, b) => b[1] - a[1])[0][0]; };
+      // Padding and height: same role (identical classes), since variants legitimately differ.
+      for (const group of groupBy(role)) {
         const pad = (k) => ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'].map((p) => px(style.get(k)[p])).join(' ');
-        const mode = (vals) => { const c = new Map(); vals.forEach((x) => c.set(x, (c.get(x) || 0) + 1)); return [...c].sort((a, b) => b[1] - a[1])[0][0]; };
         const pads = group.map(pad);
         const common = mode(pads);
         group.forEach((k, i) => { if (pads[i] !== common) add('sibling-padding', k, pads[i], common); });
-        // Even spacing: gaps between adjacent same-role siblings, all in one row or one column.
-        const rs = group.map((k) => k.getBoundingClientRect());
-        const oneRow = rs.every((r) => near(r.top, rs[0].top));
-        const oneCol = !oneRow && rs.every((r) => near(r.left, rs[0].left));
-        if (oneRow || oneCol) {
-          const pairs = [];
-          for (let i = 1; i < group.length; i++) {
-            if (kids.indexOf(group[i]) !== kids.indexOf(group[i - 1]) + 1) continue; // something else sits between
-            const [a, b] = [rs[i - 1], rs[i]];
-            pairs.push([group[i - 1], group[i], px(oneRow ? Math.max(a.left, b.left) - Math.min(a.right, b.right) : Math.max(a.top, b.top) - Math.min(a.bottom, b.bottom))]);
-          }
-          if (pairs.length >= 2) {
-            const g = mode(pairs.map((p) => p[2]));
-            for (const [a, b, d] of pairs) if (!near(d, g)) add('uneven-gap', b, `${d}px after ${cssPath(a)}`, `${g}px`);
-          }
-        }
         // Height only for siblings sharing a row: stacked rows may hold different content.
         const rows = new Map();
         for (const k of group) { const t = Math.round(k.getBoundingClientRect().top); rows.set(t, [...(rows.get(t) || []), k]); }
@@ -243,6 +234,42 @@
           const hs = row.map((k) => px(k.getBoundingClientRect().height));
           const h = mode(hs);
           row.forEach((k, i) => { if (!near(hs[i], h)) add('sibling-height', k, `${hs[i]}px`, `${h}px`); });
+        }
+      }
+      // Gaps and alignment: same tag and ARIA role, so a stray margin class (the slip itself) or a
+      // variant does not split the group.
+      // Inline boxes sit in running text, so their spacing is the text's.
+      const inline = (k) => style.get(k).display === 'inline';
+      for (const group of groupBy((k) => inline(k) ? 'inline' : `${k.tagName}|${k.getAttribute('role') || ''}`).filter((g) => !inline(g[0]))) {
+        // Even spacing: adjacent siblings sharing a row (a grid's rows included), or all in one column.
+        // Only near misses (up to twice the usual gap): a much larger gap is a deliberate separator.
+        const rs = group.map((k) => k.getBoundingClientRect());
+        const oneCol = rs.every((r) => near(r.left, rs[0].left)) && !rs.every((r) => near(r.top, rs[0].top));
+        const pairs = [];
+        for (let i = 1; i < group.length; i++) {
+          if (kids.indexOf(group[i]) !== kids.indexOf(group[i - 1]) + 1) continue; // something else sits between
+          const [a, b] = [rs[i - 1], rs[i]];
+          if (near(a.top, b.top)) pairs.push([group[i - 1], group[i], px(Math.max(a.left, b.left) - Math.min(a.right, b.right))]);
+          else if (oneCol) pairs.push([group[i - 1], group[i], px(Math.max(a.top, b.top) - Math.min(a.bottom, b.bottom))]);
+        }
+        if (pairs.length >= 2) {
+          const g = mode(pairs.map((p) => p[2]));
+          for (const [a, b, d] of pairs) if (!near(d, g) && d <= 2 * g + TOL) add('uneven-gap', b, `${d}px after ${cssPath(a)}`, `${g}px`);
+        }
+        // Alignment: siblings side by side share a top, centre, or bottom line; a few px off one is a slip.
+        // Baseline alignment (flex baseline, or inline boxes of unequal height) legitimately offsets boxes.
+        const ps = style.get(parent) || getComputedStyle(parent);
+        const byBaseline = /flex|grid/.test(ps.display)
+          ? group.some((k) => /baseline/.test(style.get(k).alignSelf === 'auto' ? ps.alignItems : style.get(k).alignSelf))
+          : new Set(rs.map((r) => px(r.height))).size > 1;
+        if (!oneCol && !byBaseline && rs.every((r) => r.top < rs[0].bottom && r.bottom > rs[0].top)) {
+          const lines = rs.map((r) => [r.top, (r.top + r.bottom) / 2, r.bottom].map(px));
+          const best = [0, 1, 2].map((a) => { const m = mode(lines.map((l) => l[a])); return { a, m, n: lines.filter((l) => near(l[a], m)).length }; })
+            .sort((x, y) => y.n - x.n)[0];
+          if ((best.n >= 2 || group.length === 2) && best.n < group.length) group.forEach((k, i) => {
+            const d = Math.abs(lines[i][best.a] - best.m);
+            if (!near(lines[i][best.a], best.m) && d <= 8) add('misaligned', k, `${['top', 'centre', 'bottom'][best.a]} ${lines[i][best.a]}px`, `${best.m}px (${best.n} of ${group.length} siblings)`);
+          });
         }
       }
       for (let i = 0; i < kids.length; i++) for (let j = i + 1; j < kids.length; j++) {
@@ -256,7 +283,7 @@
 
     // 5. Lone last-line word
     for (const el of textEls) {
-      if (style.get(el).display.startsWith('inline')) continue;
+      if (style.get(el).display.startsWith('inline') || style.get(el).webkitLineClamp !== 'none') continue; // clamped: the cut is deliberate
       const last = lastLineWords(el);
       if (last && last.length === 1) add('lone-word', el, `last line "${last[0]}"`, 'two or more words on the last line');
     }
@@ -348,26 +375,49 @@
   }
 
   // Jiggle: boxes before and after a state change, measured once motion has settled.
+  // Boxes are in document coordinates, so a focus-triggered scroll does not read as motion.
+  const box = (r) => `${px(r.x)},${px(r.y)} ${px(r.w)}x${px(r.h)}`;
   let before = null;
   function boxes(scope) {
-    return new Map(elements(scope).map((el) => { const r = el.getBoundingClientRect(); return [el, { x: r.left, y: r.top, w: r.width, h: r.height }]; }));
+    return new Map(elements(scope).map((el) => { const r = el.getBoundingClientRect(); return [el, { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }]; }));
   }
+  // opts.control (an element or selector) marks the element the user is about to act on; then
+  // observers also record shifts and resizes that are gone again by the time the page settles.
   function snapshot(opts = {}) {
-    before = { scope: opts.scope, boxes: boxes(opts.scope) };
+    if (before?.stop) before.stop();
+    const control = typeof opts.control === 'string' ? document.querySelector(opts.control) : opts.control || null;
+    before = { scope: opts.scope, boxes: boxes(opts.scope), control, during: new Set() };
+    const seenSize = new Map();
+    const ro = new ResizeObserver((entries) => {
+      for (const e of entries) {
+        const size = `${px(e.contentRect.width)}x${px(e.contentRect.height)}`;
+        if (seenSize.has(e.target) && seenSize.get(e.target) !== size) before.during.add(e.target);
+        seenSize.set(e.target, size); // the first callback per element reports its starting size
+      }
+    });
+    for (const el of before.boxes.keys()) ro.observe(el);
+    const po = new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) for (const s of e.sources || []) {
+        const el = s.node?.nodeType === 1 ? s.node : s.node?.parentElement;
+        if (el) before.during.add(el);
+      }
+    });
+    try { po.observe({ type: 'layout-shift' }); } catch { /* not Chromium: end-state diff only */ }
+    before.stop = () => { ro.disconnect(); po.disconnect(); };
     return { recorded: before.boxes.size };
   }
   const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
   async function settle() {
     await frame(); // let transitions triggered by the change start
-    const finite = document.getAnimations().filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime));
-    await Promise.all(finite.map((a) => a.finished.catch(() => {})));
+    // Finite animations jump to their end state: the result is the same, without waiting for them.
+    for (const a of document.getAnimations()) if (Number.isFinite(a.effect?.getComputedTiming().endTime)) try { a.finish(); } catch { /* paused at an unreachable end */ }
     await frame();
     await frame();
   }
-  async function jiggle(opts = {}) {
+  // Elements whose box changed since snapshot, minus descendants carried along by a moved parent.
+  async function changes() {
     if (!before) throw new Error('measure: call acstackMeasure.snapshot() before the state change');
     await settle();
-    const allow = (opts.allow || []).join(',');
     const after = boxes(before.scope);
     const moved = new Map();
     for (const [el, a] of before.boxes) {
@@ -376,19 +426,202 @@
       const d = { dx: b.x - a.x, dy: b.y - a.y, dw: b.w - a.w, dh: b.h - a.h };
       if (Object.values(d).some((x) => Math.abs(x) > TOL)) moved.set(el, { a, b, d });
     }
-    const v = [];
-    for (const [el, { a, b, d }] of moved) {
-      if (allow && el.closest(allow)) continue;
-      // Report where motion starts, not every descendant carried along with a moved parent.
+    const starts = [...moved].filter(([el, { d }]) => {
       const p = moved.get(el.parentElement);
-      if (p && near(p.d.dx, d.dx) && near(p.d.dy, d.dy) && near(d.dw, 0) && near(d.dh, 0)) continue;
-      const box = (r) => `${px(r.x)},${px(r.y)} ${px(r.w)}x${px(r.h)}`;
-      v.push({ rule: 'jiggle', selector: cssPath(el), actual: box(b), expected: box(a) });
-    }
+      return !(p && near(p.d.dx, d.dx) && near(p.d.dy, d.dy) && near(d.dw, 0) && near(d.dh, 0));
+    });
+    const snap = before;
+    snap.stop();
     before = null;
-    return { violations: v };
+    return { snap, after, moved, starts };
+  }
+  async function jiggle(opts = {}) {
+    const { starts } = await changes();
+    const allow = (opts.allow || []).join(',');
+    return { violations: starts.filter(([el]) => !(allow && el.closest(allow))).map(([el, { a, b }]) =>
+      ({ rule: 'jiggle', selector: cssPath(el), actual: box(b), expected: box(a) })) };
   }
 
-  window.acstackMeasure = { run, snapshot, jiggle, settle };
+  // Interaction: after the user acts on snapshot's control, sort every change.
+  //   expected: the control's own content, its aria-controls region, and containers that grew with them
+  //   suspect:  the control itself moving or resizing, elements above or beside it moving,
+  //             shared chrome (header, nav, footer) moving, and transient move-and-back changes
+  //   judge:    everything else (usually content below the control), left to the reader
+  const CHROME = 'header,nav,footer,[role=banner],[role=navigation],[role=contentinfo]';
+  const LAYOUT_CHANGE = 5;
+  async function interaction() {
+    const { snap, after, moved, starts } = await changes();
+    const ctl = snap.control;
+    const c0 = snap.boxes.get(ctl);
+    if (!ctl || !c0) throw new Error('measure: interaction() needs snapshot({control}) on a visible element');
+    const regions = (ctl.getAttribute('aria-controls') || '').split(/\s+/).filter(Boolean)
+      .map((id) => document.getElementById(id)).filter(Boolean);
+    const inRegion = (el) => regions.some((r) => r === el || r.contains(el));
+    const ctlChanged = moved.has(ctl);
+    const out = { control: cssPath(ctl), expected: [], suspect: [], judge: [] };
+    const raw = new Map(); // finding -> boxes before and after
+    const add = (kind, rule, el, a, b, because) => {
+      const f = { rule, selector: cssPath(el), actual: box(b), expected: box(a), because };
+      raw.set(f, { a, b }); out[kind].push(f);
+    };
+    const FEEDBACK = '[aria-invalid="true"],[role="alert"]';
+    const submits = ctl.form && ctl.type === 'submit'; // submitting expectedly grows fields with messages
+    for (const [el, { a, b }] of starts) {
+      if (el === ctl) add('suspect', 'jiggle-control', el, a, b, 'the control moved or resized when used');
+      else if (el.matches(FEEDBACK) || el.querySelector(FEEDBACK) || (submits && ctl.form.contains(el) && b.h > a.h + TOL))
+        add('expected', 'feedback', el, a, b, 'shows validation or an alert');
+      else if (ctl.contains(el)) add('expected', 'own-content', el, a, b, 'inside the control');
+      else if (inRegion(el)) add('expected', 'controlled-region', el, a, b, 'inside its aria-controls region');
+      else if (el.contains(ctl) || regions.some((r) => el.contains(r))) {
+        if (regions.some((r) => el.contains(r))) add('expected', 'region-container', el, a, b, 'holds the aria-controls region');
+        else if (!ctlChanged) add('judge', 'container-resized', el, a, b, 'holds the control');
+        // else: a consequence of the control resizing, already reported
+      } else if (el.closest(CHROME) && !el.closest(CHROME).contains(ctl)) add('suspect', 'jiggle-chrome', el, a, b, 'shared page chrome moved');
+      else if (a.y + a.h <= c0.y + TOL) add('suspect', 'jiggle-above', el, a, b, 'above the control');
+      else if (Math.min(a.y + a.h, c0.y + c0.h) - Math.max(a.y, c0.y) > TOL) add('suspect', 'jiggle-beside', el, a, b, 'beside the control');
+      else add('judge', 'jiggle-below', el, a, b, 'below the control');
+    }
+    // Transient: changed while the page settled, back where it started at the end.
+    for (const el of snap.during) {
+      const a = snap.boxes.get(el); const b = after.get(el);
+      if (!a || !b || moved.has(el) || el === ctl.parentElement) continue;
+      if (ctl.contains(el) || inRegion(el) || (el !== ctl && el.contains(ctl))) continue;
+      if ([...snap.during].some((p) => p !== el && p.contains(el) && !p.contains(ctl))) continue; // report the outermost
+      add('suspect', 'jiggle-transient', el, a, b, 'moved or resized, then returned');
+    }
+    // Something that only moved, below content that expectedly grew or appeared (an opened
+    // region, a validation message), was pushed down by it.
+    const anchors = [...regions.map((r) => r.getBoundingClientRect().top + scrollY),
+      ...out.expected.filter((e) => e.rule === 'feedback' || e.rule === 'controlled-region').map((e) => raw.get(e).a.y)];
+    const pushed = (f) => {
+      const { a, b } = raw.get(f);
+      return Math.abs(a.w - b.w) <= TOL && Math.abs(a.h - b.h) <= TOL && b.y > a.y && anchors.some((y) => y <= a.y + TOL);
+    };
+    for (const kind of ['suspect', 'judge']) {
+      const move = out[kind].filter((f) => f.rule !== 'jiggle-transient' && pushed(f));
+      out[kind] = out[kind].filter((f) => !move.includes(f));
+      out.expected.push(...move.map((f) => ({ ...f, rule: 'pushed-down', because: 'pushed down by content that opened above it' })));
+    }
+    // Many elements moving is a deliberate rearrangement (a collapsing sidebar, a new tab):
+    // one item for the judge instead of a finding per element.
+    const movers = [...out.suspect, ...out.judge];
+    if (movers.length > LAYOUT_CHANGE) {
+      out.judge = [{ rule: 'layout-change', selector: out.control, actual: `${movers.length} elements moved, e.g. ${movers.slice(0, 3).map((x) => x.selector.split(' > ').pop()).join(', ')}`,
+        expected: 'only the control and what it controls', because: 'a large rearrangement is usually deliberate' }];
+      out.suspect = [];
+    }
+    return out;
+  }
+
+  // Interactive elements: ARIA roles and native controls, with the viewport point a click would use.
+  // Chrome's computedRole is not used: each call rebuilds the accessibility tree (~2 s on a real page).
+  const ACT_ROLES = new Set(['button', 'checkbox', 'switch', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio',
+    'combobox', 'radio', 'option', 'treeitem', 'textbox', 'searchbox', 'spinbutton', 'slider', 'DisclosureTriangle']);
+  function roleOf(el) {
+    if (el.getAttribute('role')) return el.getAttribute('role');
+    const t = el.type;
+    return { BUTTON: 'button', SUMMARY: 'DisclosureTriangle', SELECT: 'combobox', TEXTAREA: 'textbox',
+      INPUT: { checkbox: 'checkbox', radio: 'radio', range: 'slider', number: 'spinbutton', button: 'button', submit: 'button', reset: 'button' }[t] || 'textbox' }[el.tagName] || '';
+  }
+  // Controls in scope, DOM order.
+  const CANDIDATES = 'button,a[href],input,select,textarea,summary,[role],[tabindex],[contenteditable]';
+  function actable(scope) {
+    const root = typeof scope === 'string' ? document.querySelector(scope) : scope || document.body;
+    if (!root) throw new Error(`measure: no element matches scope ${scope}`);
+    return [root, ...root.querySelectorAll(CANDIDATES)].filter((el) => el.matches(CANDIDATES) && !el.ownerSVGElement && visible(el)
+      && ACT_ROLES.has(roleOf(el)) && !el.disabled && !el.closest('[inert],[aria-hidden=true]') && el.getBoundingClientRect().width >= 1);
+  }
+  function controls(opts = {}) {
+    const found = actable(opts.scope);
+    return found.slice(0, opts.max || 12).map((el, index) => ({ index, role: roleOf(el), selector: cssPath(el),
+      name: (el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.textContent).trim().slice(0, 40) }));
+  }
+  // Scroll control `index` into view and snapshot around it; returns the point to click.
+  function prepare(index, opts = {}) {
+    const el = actable(opts.scope)[index];
+    if (!el) return null;
+    document.querySelectorAll('[data-acstack-control]').forEach((e) => e.removeAttribute('data-acstack-control'));
+    el.setAttribute('data-acstack-control', ''); // the driver clicks it by this selector
+    el.scrollIntoView({ block: 'center', inline: 'center' });
+    snapshot({ scope: opts.scope, control: el });
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, role: roleOf(el) };
+  }
+
+  // Cross-page: instances of the given React components on this page, found through React's
+  // fiber tree, with the box and styles of each host element they render (first 40, DOM order).
+  // types: [[name, component], ...]. Props that are not primitives, and className and style,
+  // are left out of propsKey, so a className override counts as a difference, not a variant.
+  const SNAP_PROPS = ['fontSize', 'fontFamily', 'fontWeight', 'lineHeight', 'color', 'backgroundColor', 'zIndex',
+    'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'marginTop', 'marginRight', 'marginBottom', 'marginLeft'];
+  // Child indexes from <body>: one node contains another when its path is a prefix.
+  const domPath = (el) => { const out = []; for (; el && el !== document.body; el = el.parentElement) out.unshift([...el.parentElement.children].indexOf(el)); return out.join('.'); };
+  // opts.mark: tag the first visible element of the first instance with data-acstack-scope,
+  // so run() and controls() can be scoped to it.
+  function instances(types, opts = {}) {
+    document.querySelectorAll('[data-acstack-scope]').forEach((el) => el.removeAttribute('data-acstack-scope'));
+    const byType = new Map();
+    for (const [name, t] of types) { byType.set(t, name); if (t?.type) byType.set(t.type, name); }
+    const out = [];
+    const fiberRoots = [document.body, ...document.body.querySelectorAll('*')].flatMap((el) => {
+      const k = Object.keys(el).find((key) => key.startsWith('__reactContainer$'));
+      return k && el[k] ? [el[k].stateNode?.current ?? el[k]] : []; // the root's live tree, not the first one
+    });
+    // Host elements the instance renders itself: its own markup, not children a page passed in.
+    // React dev builds record each element's creator in _debugOwner; production builds lack it, so all count.
+    const ownedBy = (host, f) => {
+      if (!('_debugOwner' in host)) return true;
+      for (let o = host._debugOwner; o; o = o._debugOwner) if (o === f || o === f.alternate) return true;
+      return false;
+    };
+    const ownHosts = (f) => {
+      const acc = [];
+      const walk = (c) => {
+        for (; c; c = c.sibling) {
+          if (c.tag === 4) continue; // portal, rendered elsewhere
+          if (c.tag === 5 && c.stateNode?.nodeType === 1 && ownedBy(c, f)) acc.push(c.stateNode);
+          walk(c.child);
+        }
+      };
+      walk(f.child);
+      return acc;
+    };
+    const stack = [...fiberRoots];
+    while (stack.length) {
+      const f = stack.pop();
+      const name = byType.get(f.type) ?? byType.get(f.elementType);
+      if (name && !f.memoizedProps?.asChild) { // asChild: the element is its child's, styled by the caller
+        const props = Object.entries(f.memoizedProps || {}).filter(([k, val]) =>
+          !['className', 'style', 'children'].includes(k) && ['string', 'number', 'boolean'].includes(typeof val));
+        if (typeof f.memoizedProps?.children === 'string') props.push(['children', f.memoizedProps.children]);
+        const nodes = [];
+        const seen = new Map(); // tag -> count, so paths survive page children placed between own nodes
+        for (const el of ownHosts(f)) {
+          const tag = el.tagName.toLowerCase();
+          seen.set(tag, (seen.get(tag) || 0) + 1);
+          if (nodes.length >= 40 || !visible(el)) continue;
+          const r = el.getBoundingClientRect(); const s = getComputedStyle(el); const p = el.parentElement;
+          const node = { path: `${tag}${seen.get(tag)}`, selector: cssPath(el), text: el.textContent.trim().slice(0, 80),
+            w: px(r.width), h: px(r.height), x: px(r.left + scrollX), parentW: p ? px(p.clientWidth) : null,
+            classes: (el.getAttribute('class') || '').split(/\s+/).filter(Boolean), style: el.getAttribute('style') || '',
+            dom: domPath(el), chrome: !!el.closest(CHROME) };
+          for (const k of SNAP_PROPS) node[k] = s[k];
+          nodes.push(node);
+        }
+        if (opts.mark && !document.querySelector('[data-acstack-scope]')) { // the element holding all its visible markup
+          const shown = ownHosts(f).filter(visible);
+          let top = shown[0];
+          while (top && !shown.every((el) => top.contains(el))) top = top.parentElement;
+          top?.setAttribute('data-acstack-scope', '');
+        }
+        const cls = f.memoizedProps?.className;
+        out.push({ component: name, propsKey: JSON.stringify(props.sort()), className: typeof cls === 'string' ? cls : '', nodes });
+      }
+      for (let c = f.child; c; c = c.sibling) stack.push(c);
+    }
+    return out;
+  }
+
+  window.acstackMeasure = { run, snapshot, jiggle, settle, interaction, controls, prepare, instances };
   return run(window.ACSTACK_MEASURE_OPTIONS || {});
 })();

@@ -15,6 +15,8 @@
  *   agent_before_settle  nudge with a continuity-versus-freshness checkpoint
  *                        as context fills          (hooks/context-pressure.mjs),
  *                        and suggest a restart as process memory grows
+ *                        in every session, block once on UI check
+ *                        findings for files the turn changed (hooks/ui-check.mjs)
  *   agent_settled        run a restart that acstack_restart_session scheduled
  *   session_compact      re-inject <project folder>/HANDOFF.md after a compaction, and
  *                        restart the nudge ladder   (hooks/session-start-handoff.mjs,
@@ -23,6 +25,8 @@
  *                        file                       (hooks/read-guard.mjs),
  *                        and a `git commit` that adds a table, endpoint,
  *                        or package nobody ruled on (hooks/shape-gate.mjs)
+ *   tool_result          start the UI browser check after an edit, so it is
+ *                        ready when the turn ends   (hooks/ui-check.mjs)
  *
  * It also registers /acstack <skill>, a /acstack:<skill> command per skill,
  * and /acstack-writing-style for the bundled/default/custom style choice.
@@ -51,6 +55,10 @@ import { contextNudge, handoffConfig, keyPart, ladderStep, pressureStateDir } fr
 import { consumeHandoff } from "../hooks/session-start-handoff.mjs";
 // @ts-ignore -- plain ESM that is also the Claude Code and Codex hook, no type declarations
 import { shapeGate } from "../hooks/shape-gate.mjs";
+// @ts-ignore -- plain ESM that is also the Claude Code and Codex hook, no type declarations
+import { repoRoot, stopCheck, turnFingerprint } from "../hooks/ui-check.mjs";
+// @ts-ignore -- plain ESM shared with the hook, no type declarations
+import { warm } from "../skills/browser-verify/ui-check.mjs";
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const troubleshoot = path.join(packageRoot, "docs", "troubleshooting.md");
@@ -572,7 +580,15 @@ export default function acstack(pi: ExtensionAPI): void {
 	const skills = listSkills();
 	const skillsPrompt = skillsSection(skills);
 
+	// UI checks, in every session: the turn's starting fingerprint, and whether the last settle blocked.
+	let uiBefore: string | undefined;
+	let uiBlocked = false;
+
 	pi.on("before_agent_start", async (event, ctx) => {
+		if (event.messageType === "user") {
+			uiBefore = turnFingerprint(repoRoot(ctx.cwd));
+			uiBlocked = false;
+		}
 		const sections = event.systemPromptOptions.sections;
 
 		// Every session, like the plugin's skills on Claude Code.
@@ -603,6 +619,18 @@ export default function acstack(pi: ExtensionAPI): void {
 		const reminder = extractWritingReminder(style);
 		if (!reminder) return;
 		return { message: { customType: "acstack-writing-style-reminder", content: reminder, display: false } };
+	});
+
+	pi.on("tool_result", async (event, ctx) => {
+		const repo = ["edit", "write", "bash"].includes(event.toolName) && repoRoot(ctx.cwd);
+		if (repo) warm(repo);
+	});
+	pi.on("agent_before_settle", async (event, ctx) => {
+		if (event.outcome !== "completed") return;
+		const { fp, reason } = await stopCheck(repoRoot(ctx.cwd), uiBefore, uiBlocked);
+		uiBefore = fp;
+		uiBlocked = Boolean(reason);
+		if (reason) return { entries: [{ type: "custom_message", customType: "acstack-ui-check", content: reason, display: true }], continue: true };
 	});
 
 	let restartPending = false;

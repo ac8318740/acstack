@@ -1,0 +1,180 @@
+// Checks for skills/browser-verify/ui-check.mjs: its pure helpers, then measure.js's
+// scale, alignment, and interaction classification in headless Chrome (skipped without Chrome).
+// Run through tests/test-ui-check.sh.
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { rank, importedNames, compareInstances, sourceFindings, launchChrome, serve, newFindings } from '../skills/browser-verify/ui-check.mjs';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+let pass = 0; let fail = 0; let skip = 0;
+const check = (label, cond, got) => {
+  if (cond) { pass++; console.log(`  PASS ${label}`); } else { fail++; console.log(`  FAIL ${label}${got === undefined ? '' : ` (got ${JSON.stringify(got)})`}`); }
+};
+
+// rank: dedupes, collapses repeats, orders objective breaks first, caps.
+const f = (rule, selector, actual = 'a', expected = 'e') => ({ rule, selector, actual, expected });
+const ranked = rank([f('lone-word', 'p'), f('overlap', 'x'), f('spacing', 's1', '6px'), f('spacing', 's2', '6px'), f('overlap', 'x'),
+  ...Array.from({ length: 12 }, (_, i) => f('contrast', `c${i}`, `${i}:1`))], 10);
+check('rank caps the list', ranked.length === 10, ranked.length);
+check('rank puts objective breaks first', ranked[0].rule === 'overlap', ranked[0].rule);
+check('rank collapses repeats into a count', ranked.find((x) => x.rule === 'spacing')?.count === 2, ranked.find((x) => x.rule === 'spacing'));
+check('rank drops exact duplicates', ranked.filter((x) => x.rule === 'overlap').length === 1);
+
+// importedNames: what a stub for a missing module must export.
+const names = importedNames(`import db, { x, type T, y as w } from '@/lib/db'\nimport { z } from 'other'`, '@/lib/db');
+check('importedNames finds default, named, and type imports', ['default', 'x', 'T', 'y'].every((n) => names.includes(n)) && !names.includes('z'), names);
+
+// compareInstances: same props compared across pages, page className overrides go to review.
+const node = (o = {}) => ({ path: 'header0', selector: 'header', classes: ['px-4'], style: '', dom: '0.0', chrome: true, text: 'Nav', parentW: 1280, w: 1280, h: 64, x: 0, y: 0, paddingLeft: '16px', ...o });
+const inst = (o, className = '') => ({ component: 'Header', propsKey: '[]', className, nodes: [node(o)] });
+const pages = (a, b, c) => [{ page: '/a', instances: [a] }, { page: '/b', instances: [b] }, { page: '/c', instances: [c] }];
+check('compareInstances: identical pages give nothing', compareInstances(pages(inst(), inst(), inst())).length === 0);
+const drift = compareInstances(pages(inst(), inst(), inst({ paddingLeft: '32px', classes: ['px-8'] })));
+check('compareInstances flags the odd page with its class cause', drift.length === 1 && /\/c$/.test(drift[0].selector) && /adds px-8/.test(drift[0].expected) && !drift[0].judge, drift);
+const override = compareInstances(pages(inst(), inst(), inst({ paddingLeft: '32px', classes: ['px-8'] }, 'px-8')));
+check('compareInstances sends a page className override to review', override.length === 1 && override[0].judge === true, override);
+const navAt = (x, propsKey) => ({ component: 'Nav', propsKey, className: '', nodes: [node({ x, path: 'div0', selector: 'div.nav', dom: '0.1' })] });
+const shifted = compareInstances([{ page: '/a', instances: [navAt(32, '[1]')] }, { page: '/b', instances: [navAt(32, '[1]')] }, { page: '/docs', instances: [navAt(48, '[2]')] }]);
+check('compareInstances sends a root at an odd x, despite different props, to review', shifted.length === 1 && shifted[0].judge && /\/docs$/.test(shifted[0].selector), shifted);
+const formAt = (x) => ({ component: 'Select', propsKey: '[]', className: '', nodes: [node({ x, chrome: false })] });
+check('compareInstances ignores x outside page chrome', compareInstances([{ page: '/a', instances: [formAt(280)] }, { page: '/b', instances: [formAt(280)] }, { page: '/c', instances: [formAt(486)] }]).length === 0);
+const inner = (pl) => ({ component: 'Search', propsKey: '[]', className: '', nodes: [node({ path: 'button0', selector: '#radix-1', dom: '0.0.3', classes: [], marginRight: pl })] });
+const conseq = compareInstances([{ page: '/a', instances: [inst(), inner('0px')] }, { page: '/b', instances: [inst(), inner('0px')] },
+  { page: '/c', instances: [inst({ paddingLeft: '32px', classes: ['px-8'] }), inner('64px')] }]);
+check('compareInstances drops a difference that only follows from a flagged parent', conseq.length === 1 && conseq[0].selector.startsWith('Header'), conseq);
+const many = { page: '/a', instances: [inst(), inst(), inst()] };
+check('compareInstances skips primitives rendered 3+ times on a page', compareInstances([many, { page: '/b', instances: [inst({ paddingLeft: '32px' })] }]).length === 0);
+const scoped = compareInstances(pages(inst(), inst(), inst({ paddingLeft: '32px', classes: ['px-8'] })), (page) => page !== '/c');
+check('compareInstances keeps only differences its scope accepts', scoped.length === 0, scoped);
+
+// sourceFindings: arbitrary values in added lines.
+const src = sourceFindings('a.tsx', [{ n: 3, text: `<p className="text-[13px] mt-[3px]">` }, { n: 4, text: '// text-[13px] in a comment' }]);
+check('sourceFindings flags an arbitrary font size in code, not comments', src.some((x) => x.rule === 'type-size' && x.selector === 'a.tsx:3') && !src.some((x) => x.selector === 'a.tsx:4'), src);
+
+// newFindings: the base revision's findings drop out, whatever their measured values.
+{
+  const run = (findings, review = []) => ({ findings, review, skipped: [], stats: { timings: { browser: 1 } } });
+  const r = newFindings(run([f('spacing', 'a', '6px'), f('overlap', 'b')], [f('layout-change', 'c')]), run([f('spacing', 'a', '7px')], [f('layout-change', 'c')]));
+  check('newFindings keeps only findings the base did not have', r.findings.length === 1 && r.findings[0].rule === 'overlap' && !r.review.length && r.stats.preexisting === 2, r);
+}
+
+// The CLI on a repo with a changed component but no esbuild: source findings still arrive, and the
+// browser layer (in its background process) fails open with one note.
+{
+  const repo = mkdtempSync(join(tmpdir(), 'ui-check-repo-'));
+  const git = (...a) => spawnSync('git', a, { cwd: repo });
+  writeFileSync(join(repo, 'package.json'), '{}');
+  git('init', '-q'); git('add', '.'); git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init');
+  writeFileSync(join(repo, 'Card.tsx'), 'export const Card = () => <p className="text-[13px]">Hi</p>;\n');
+  writeFileSync(join(repo, 'Spaced Card.tsx'), 'export const S = () => <p className="z-[7]">Hi</p>;\n');
+  mkdirSync(join(repo, 'tests'));
+  writeFileSync(join(repo, 'tests/card.mjs'), 'const html = \'<p style="font-size: 13px">\';\n');
+  const cli = (...a) => spawnSync(process.execPath, [join(root, 'skills/browser-verify/ui-check.mjs'), '--repo', repo, ...a], { encoding: 'utf8', timeout: 30000 });
+  let out; try { out = JSON.parse(cli().stdout); } catch { out = {}; }
+  check('the CLI returns source findings and a skip note when the browser layer cannot run',
+    out.findings?.some((f) => f.rule === 'type-size') && out.skipped?.some((n) => /no esbuild/.test(n)), out);
+  check('the CLI reads paths with spaces and skips test files', out.findings?.some((f) => f.selector === 'Spaced Card.tsx:1')
+    && !out.findings?.some((f) => f.selector.startsWith('tests/')), out.findings);
+  const link = mkdtempSync(join(tmpdir(), 'ui-check-link-'));
+  symlinkSync(join(root, 'skills'), join(link, 'skills'));
+  const linked = spawnSync(process.execPath, [join(link, 'skills/browser-verify/ui-check.mjs'), '--repo', repo, '--no-browser'], { encoding: 'utf8', timeout: 30000 });
+  check('the CLI runs when reached through a symlink', /type-size/.test(linked.stdout), linked.stdout);
+  rmSync(link, { recursive: true, force: true });
+
+  // The end-of-turn hook: it blocks once, only on a turn that changed the tree.
+  const state = mkdtempSync(join(tmpdir(), 'ui-check-state-'));
+  const hook = (event, extra = {}, input) => spawnSync(process.execPath, [join(root, 'hooks/ui-check.mjs')], { encoding: 'utf8', timeout: 30000,
+    env: { ...process.env, TMPDIR: state }, input: input ?? JSON.stringify({ hook_event_name: event, session_id: 's1', cwd: repo, ...extra }) });
+  const blocks = (r) => { try { return JSON.parse(r.stdout).decision === 'block'; } catch { return false; } };
+  let r = hook('Stop');
+  check('hook: a stop with no turn start recorded passes', r.status === 0 && r.stdout === '', r.stdout);
+  hook('UserPromptSubmit');
+  r = hook('Stop');
+  check('hook: a turn that changed nothing passes', r.status === 0 && r.stdout === '', r.stdout);
+  hook('UserPromptSubmit');
+  writeFileSync(join(repo, 'Card.tsx'), 'export const Card = () => <p className="text-[15px]">Hi</p>;\n');
+  r = hook('Stop');
+  check('hook: a turn that changed a component blocks with its findings', blocks(r) && /type-size/.test(r.stdout), r.stdout);
+  r = hook('Stop', { stop_hook_active: true });
+  check('hook: the answer to its own block passes', r.status === 0 && r.stdout === '', r.stdout);
+  r = hook('Stop');
+  check('hook: the same changes do not block again', r.status === 0 && r.stdout === '', r.stdout);
+  hook('UserPromptSubmit');
+  writeFileSync(join(repo, 'Plain.tsx'), 'export const Plain = () => <p>Hi</p>;\n');
+  r = hook('Stop');
+  check('hook: a later turn does not re-block on findings in files it did not change', r.status === 0 && r.stdout === '', r.stdout);
+  hook('UserPromptSubmit');
+  writeFileSync(join(repo, 'Card.tsx'), 'export const Card = () => <p className="text-[17px]">Hi</p>;\n');
+  r = hook('Stop', { stop_hook_active: true });
+  check('hook: stop_hook_active from another hook\'s block still checks', blocks(r), r.stdout);
+
+  // Subagents: each has its own record, so neither side sees or hides the other's changes.
+  hook('UserPromptSubmit');
+  writeFileSync(join(repo, 'Card.tsx'), 'export const Card = () => <p className="text-[19px]">Hi</p>;\n');
+  hook('SubagentStart', { agent_id: 'a1' });
+  r = hook('SubagentStop', { agent_id: 'a1' });
+  check('hook: a subagent that changed nothing passes', r.status === 0 && r.stdout === '', r.stdout);
+  r = hook('Stop');
+  check('hook: the parent still blocks on its own changes after a read-only subagent', blocks(r), r.stdout);
+  hook('SubagentStart', { agent_id: 'a2' });
+  writeFileSync(join(repo, 'Card.tsx'), 'export const Card = () => <p className="text-[21px]">Hi</p>;\n');
+  r = hook('SubagentStop', { agent_id: 'a2' });
+  check('hook: a subagent that changed a component blocks', blocks(r), r.stdout);
+  const other = mkdtempSync(join(tmpdir(), 'ui-check-worktree-'));
+  spawnSync('git', ['init', '-q'], { cwd: other });
+  writeFileSync(join(other, 'Card.tsx'), 'export const Card = () => <p className="text-[13px]">Hi</p>;\n');
+  hook('UserPromptSubmit');
+  hook('SubagentStart', { agent_id: 'a3' });
+  hook('SubagentStop', { agent_id: 'a3', cwd: other });
+  r = hook('Stop');
+  check('hook: a subagent in another worktree does not make the parent block', r.status === 0 && r.stdout === '', r.stdout);
+  rmSync(other, { recursive: true, force: true });
+  r = hook('Stop', {}, 'not json');
+  check('hook: bad input passes silently', r.status === 0 && r.stdout === '', r.stdout);
+  r = hook('Stop', { cwd: state });
+  check('hook: outside a repository it passes', r.status === 0 && r.stdout === '', r.stdout);
+  cli('--stop');
+  rmSync(state, { recursive: true, force: true });
+  rmSync(repo, { recursive: true, force: true });
+}
+
+// measure.js in headless Chrome.
+if (spawnSync(process.env.CHROME || 'google-chrome', ['--version']).status !== 0) {
+  skip += 7; console.log('  SKIP browser checks: no google-chrome (set CHROME to its path)');
+} else {
+  const chrome = launchChrome();
+  const tab = await chrome.tab();
+  const srv = await serve(join(root, 'tests/fixtures'), root);
+  try {
+    await tab.goto(`${srv.origin}/ui-check.html`);
+    await tab.evaluate(readFileSync(join(root, 'skills/browser-verify/measure.js'), 'utf8'));
+    const rules = async (scope) => [...new Set((await tab.evaluate(`acstackMeasure.run({scope: '${scope}'})`)).violations.map((v) => v.rule))].sort().join(' ');
+    let got = await rules('#clean');
+    check('no font-size tokens and Tailwind v4 --spacing: clean region stays clean', got === '', got);
+    got = await rules('#misaligned');
+    check('a button 4px off its siblings\' top line is misaligned', got === 'misaligned', got);
+    got = await rules('#grid-gap');
+    check('a grid item 8px further from its row neighbour is an uneven gap', got === 'uneven-gap', got);
+    const act = async (section, control) => {
+      const p = await tab.evaluate(`acstackMeasure.snapshot({scope: '${section}', control: '${control}'});
+        (({ left, top, width, height }) => ({ x: left + width / 2, y: top + height / 2 }))(document.querySelector('${control}').getBoundingClientRect())`);
+      await tab.click(p.x, p.y);
+      await new Promise((r) => setTimeout(r, 350));
+      return tab.evaluate('acstackMeasure.interaction()');
+    };
+    let r = await act('#disclosure', '#disc');
+    check('opening an aria-controls panel: content pushed below is expected', r.suspect.length === 0 && r.judge.length === 0 && r.expected.some((e) => e.rule === 'pushed-down'), r);
+    r = await act('#grower', '#sync');
+    check('a button that resizes on click is a jiggle-control suspect', r.suspect.some((e) => e.rule === 'jiggle-control'), r.suspect.map((e) => e.rule));
+    r = await act('#validate', '#submit');
+    check('submitting a form that shows a validation message is expected', r.suspect.length === 0 && r.expected.some((e) => e.rule === 'feedback'), r);
+    r = await act('#rearrange', '#toggle');
+    check('many elements moving becomes one layout-change item for the judge', r.suspect.length === 0 && r.judge.length === 1 && r.judge[0].rule === 'layout-change', r);
+  } finally { srv.close(); await chrome.close(); }
+}
+
+console.log(`Result: ${pass} passed, ${fail} failed${skip ? `, ${skip} skipped` : ''}`);
+process.exit(fail ? 1 : 0);

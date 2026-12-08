@@ -8,7 +8,7 @@ const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const work = process.env.ACSTACK_TEST_WORK;
 const home = process.env.ACSTACK_HOME;
 const plugin = path.join(work, 'plugin');
-for (const dir of ['hooks', 'pi', 'orchestrator', 'output-styles']) {
+for (const dir of ['hooks', 'pi', 'orchestrator', 'output-styles', 'skills/browser-verify']) {
   fs.cpSync(path.join(source, dir), path.join(plugin, dir), { recursive: true });
 }
 fs.mkdirSync(path.join(plugin, 'cli/bin'), { recursive: true });
