@@ -2970,7 +2970,7 @@ obare() { env -i PATH="$OWORK/bin:/usr/bin:/bin" HOME="$OWORK/home" "$@"; }
 
 # The token lives in ACStack's root: $ACSTACK_HOME when set, ~/.acstack when it
 # is unset or empty. The old ~/.config/acstack copy is never read, only named.
-cp "$(extract acstack-bridge)" "$OWORK/bin/acstack-bridge"
+cp "$ROOT/skills/bridge/acstack-bridge" "$OWORK/bin/acstack-bridge"
 chmod +x "$OWORK/bin/acstack-bridge"
 rstat() { obare env ACSTACK_BRIDGE_URL=http://127.0.0.1:1 ACSTACK_OPENER_URL=http://127.0.0.1:1 "$@" acstack-bridge status 2>&1; }
 root_out=$(rstat ACSTACK_HOME="$OWORK/alt")
@@ -3221,7 +3221,7 @@ FREEPORT="$(dirname "$SETUP")/../playwriter-bridge/vm-free-port.sh"
 # is not reachable either, the paste-ready handoff block is the answer - and it
 # has to survive being written, because it is pasted verbatim into a shell on
 # the other machine.
-cp "$(extract acstack-bridge)" "$OWORK/bin/acstack-bridge"
+cp "$ROOT/skills/bridge/acstack-bridge" "$OWORK/bin/acstack-bridge"
 chmod +x "$OWORK/bin/acstack-bridge"
 opener_up
 
