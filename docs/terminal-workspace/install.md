@@ -35,38 +35,11 @@ What `uninstall` removes:
 
 What the config holds:
 
-- The script reads `~/.acstack/terminal-workspace.yaml`, which the skill copies from `assets/terminal-workspace/config.example.yaml`
-- The config holds thirteen components, each with its own `enabled` key
-    - You turn a part off there and run `apply` again
-- Eight components name a tool this setup installs: `herdr`, `gh_dash`, `diffnav`, `delta`, `tuicr`, `lazygit`, `yazi`, and `harlequin`
-- `neovim` names an editor you installed yourself, and writes one file into its config
-    - It starts off, and [LazyVim](#lazyvim-a-dot-for-unsaved-changes-and-copy-over-ssh) says why
-- `pi` names a coding agent, which npm installs, and ACStack then installs into
-    - It starts off too, and [pi](#pi-acstack-in-a-second-coding-agent) says why
-- `rex` names the Rex terminal app you installed yourself, and adds worktree keys to its config
-    - It starts off too, and [Rex worktree keys](keys.md#rex-worktree-keys) covers Windows
-- The other two name a feature
-    - `markdown` covers `acstack-md` with mermaid-ascii and glow
-    - `remote` covers the clipboard and browser helpers
-- Config keys use underscores
-    - gh-dash's key is `gh_dash`
-
-Every setting has a default, so `apply` works with no config file and says so when it finds none.
-
-- The two gh-dash review keys used to be the exception
-    - That writer read `review` and `agent_review` straight from the yaml, with no default of its own
-    - A machine with no config had both pruned and neither written back
-    - `o` already defaulted
-    - It kept working, and the config looked healthy
-- Both keys now default like everything else, and an empty string still turns one off
-- A `gh_dash:` heading with nothing under it is what commenting the block out leaves behind
-- That now falls back to the defaults too, where it used to abort the gh-dash step with a traceback
-- The script edits between its own marker comments
-    - Hand-written config around it survives
-- gh-dash is the exception
-    - Python rewrites that config whole
-    - No comment survives the round trip
-    - The script therefore tracks its own keybindings there by name
+- The script reads `~/.acstack/terminal-workspace.yaml`, which the skill copies from `assets/terminal-workspace/config.example.yaml`. The comments there explain every key
+- Each component has its own `enabled` key. Turn a part off there and run `apply` again
+- Every setting has a default, so `apply` works with no config file and says so when it finds none. An empty string turns a key off; a heading with nothing under it falls back to the defaults
+- The script edits between its own marker comments, so hand-written config around it survives
+    - gh-dash is the exception. Python rewrites that config whole, so no comment survives the round trip, and the script tracks its own keybindings there by name
 
 ## What `apply` installs, and how to do it by hand
 

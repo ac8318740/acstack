@@ -1,11 +1,5 @@
 # Turn off and update
 
-`SKILL.md` decides when to read this file: when the user asks to turn a component off or uninstall, or `outdated` reports something.
-
-## Turning one component off, or all of them
-
-*`disable` undoes one component. `uninstall` undoes the managed config. harlequin is the one binary either of them removes.*
-
 ```bash
 bash "$SETUP" disable herdr     # or delta, diffnav, gh_dash, harlequin, lazygit, neovim, pi, tuicr
 ```
