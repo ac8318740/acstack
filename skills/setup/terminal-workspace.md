@@ -1,8 +1,10 @@
-# Setup: terminal workspace
+# Setup: terminal workspace and pi
 
 `SKILL.md` decides when to read this file: every run reaches Step 12, and it runs from here.
 
-## Step 12: Offer the terminal workspace
+## Step 12: Offer the terminal workspace and pi
+
+Offer the workspace first, as below. Wherever it says go to Step 13, run [Then pi](#then-pi) first.
 
 The terminal workspace runs several coding agents side by side in one terminal,
 on a machine the user reaches over the network. It installs herdr and the tools
@@ -147,3 +149,20 @@ do not ask again.
 This step is the only place that asks the axis. The `host` skill owns every
 other `host.*` question, and leaves this one here. The workspace installs
 binaries, so the offer belongs after the project works.
+
+## Then pi
+
+`/acstack:pi-setup` installs pi, the terminal coding agent, with ACStack in it. It is a separate offer with no recorded answer.
+
+```bash
+PI_SETUP="<plugin root>/assets/pi-setup/setup.sh"
+```
+
+- If `~/.acstack/pi-setup.yaml` exists, or `~/.acstack/terminal-workspace.yaml` has a `pi:` block, run `bash "$PI_SETUP" outdated`
+    - Exit 1: show the rows verbatim, then print `Run /acstack:pi-setup upgrade – the installer is reserved for you to start.`
+    - A `pi:` block in `terminal-workspace.yaml` and no `pi-setup.yaml`: print `Run /acstack:pi-setup apply – it moves your pi settings out of the terminal workspace.`
+    - Otherwise say nothing
+- Otherwise, if the user runs pi (`command -v pi` succeeds), name `/acstack:pi-setup` once in a single line, and do not ask
+- Otherwise say nothing
+
+Never run `apply` or `upgrade` yourself; the `pi-setup` skill owns both.

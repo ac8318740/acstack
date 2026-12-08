@@ -361,3 +361,9 @@ H
     say "herdr plugin link failed; run acstack-herdr-renumber by hand"
   fi
 }
+
+# Keep herdr's own writer as the sole pane authority; reapply after it is replaced.
+patch_herdr_pi_status() {
+  python3 "$SCRIPT_DIR/lib/patch-herdr-pi.py" "$PI_DIR/extensions/herdr-agent-state.ts" "$@" \
+    || say "pi: herdr background status patch was not applied; reporter left unchanged"
+}

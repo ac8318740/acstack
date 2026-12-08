@@ -2,7 +2,7 @@
 
 Read this before walking the user through the config, on a first setup or a settings change, or when they ask what a component does. The comments in `assets/terminal-workspace/config.example.yaml` explain every key; this file says which ones to raise.
 
-## Thirteen components
+## Twelve components
 
 | Component | What it gives the user | Config key |
 |---|---|---|
@@ -13,14 +13,13 @@ Read this before walking the user through the config, on a first setup or a sett
 | tuicr | Reviews a pull request inside the terminal. | `tuicr.enabled` |
 | lazygit | Stages, commits, amends and pushes, on one key. | `lazygit.enabled` |
 | harlequin | A SQL editor in the terminal, on one key. Installed by uv, and launched by acstack-db. | `harlequin.enabled` |
-| pi | A coding agent in the terminal, with ACStack, ac-teams and the user's own pi settings installed into it. Installed by npm. | `pi.enabled` |
 | neovim | A dot in the LazyVim statusline for a buffer with unsaved changes, and copy over SSH through OSC 52. Installs nothing and writes one file. | `neovim.enabled` |
 | rex | Worktree keys for the Rex terminal app: `alt+r` makes a git worktree in a Rex session of its own, `alt+shift+r` removes it. Installs nothing; writes one Lua module and one line of Rex's config. | `rex.enabled` |
 | yazi | A file manager, with markdown drawn live by acstack-md. One key sends the hovered file to the machine the user sits at. | `yazi.enabled` |
 | markdown | Markdown with its mermaid diagrams drawn as text, or served to a browser. Installs acstack-md, mermaid-ascii and glow. | `markdown.enabled` |
 | remote | Copy and open, on a machine with no display of its own. Installs acstack-clip and acstack-open. | `remote.enabled` |
 
-`pi`, `neovim` and `rex` start off, because each writes into a config the user built. Every other component owns its files outright and starts on.
+`neovim` and `rex` start off, because each writes into a config the user built. Every other component owns its files outright and starts on.
 
 ### `g` belongs to git, and `e` means edit
 
@@ -48,9 +47,6 @@ The setup reserves two letters across the whole workspace, so the same key does 
     - Tell them to run `sudo tailscale set --operator=$USER` once on this machine, because `tailscale file cp` refuses a non-root caller without it
 - **`neovim.enabled`**: turn it on for a user who edits in LazyVim, and always on a machine they reach over SSH, where `:%y+` otherwise fails with `clipboard: No provider`
     - `apply` leaves the copy route out when a file the user wrote already sets `vim.g.clipboard`, and the dot out when their own lualine override already marks a modified buffer. It names that file; tell the user to delete it to hand the job to this component
-- **`pi.enabled`**: turn it on for a user who runs pi or wants ACStack inside it
-    - Tell the user to run `pi`, then `/login`, themselves, because `apply` never handles a credential
-    - Tell them to restart any pi session that was running during `apply`
 - **`remote.clipboard_shim`**: leave it `true` on any machine reached over SSH. Its `xclip` stand-in is the only reason gh-dash's `y` and `Y` work there
 
 One setting sits outside the config. `acstack-md --serve` takes its port from `$ACSTACK_MD_PORT` and falls back to 6419. Tell the user to forward that port, or the link `--serve` prints is unreachable from their laptop.

@@ -107,6 +107,7 @@ Every part keeps its name inside its home.
 | Global config (`host.*` keys and personal preferences) | `~/.acstack/config.json` |
 | Opener token | `~/.acstack/opener.token` |
 | Terminal-workspace files | `~/.acstack/terminal-workspace.yaml` and its siblings |
+| pi setup files | `~/.acstack/pi-setup.yaml` and `~/.acstack/pi-setup.json` |
 | Cached assets | `~/.acstack/cache/` |
 | ac-teams state | `~/.acstack/ac-teams/` |
 

@@ -4,14 +4,15 @@
 #   setup.sh apply      install and configure everything enabled in the config
 #   setup.sh outdated   what has a newer version, and what components are new
 #   setup.sh upgrade    reinstall whatever outdated reported
-#   setup.sh disable <herdr|delta|diffnav|gh_dash|harlequin|lazygit|neovim|pi|rex|tuicr>
-#   setup.sh uninstall  remove every managed block, keep the binaries
+#   setup.sh disable <component>   set its enabled key false, then apply
+#   setup.sh uninstall  turn every component off, keep the binaries
+#
+# pi is set up separately, by assets/pi-setup/setup.sh.
 #
 # Layout map:
 #   config readers and shared helpers
 #   installers and embedded acstack-* helper scripts
 #   per-tool config writers
-#   pi state, pi package, and pi config helpers
 #   version, status, apply, upgrade, disable, and uninstall commands
 #
 # Idempotent. Only ever edits between managed markers, so hand-written config
@@ -45,31 +46,8 @@ END="# <<< acstack terminal-workspace <<<"
 REX_INIT="$HOME/.config/rex/init.lua"
 REX_BEGIN="-- >>> acstack terminal-workspace >>>"
 REX_END="-- <<< acstack terminal-workspace <<<"
-# pi keeps every config file under one agent directory, and honours an
-# override for it.
+# herdr's pi reporter lives in pi's agent directory, which honours an override.
 PI_DIR="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
-PI_SETTINGS="$PI_DIR/settings.json"
-PI_KEYBINDINGS="$PI_DIR/keybindings.json"
-PI_QUESTION_BRIDGE="$PI_DIR/extensions/acstack-question-blocked.ts"
-PI_SUBAGENT_CFG="$PI_DIR/extensions/subagent/config.json"
-# agentic-retro install-pi picks its own directory, from $PI_HOME rather than
-# pi's override, so look where it writes.
-PI_RETRO_EXT="${PI_HOME:-$HOME/.pi}/agent/extensions/agentic-retro.ts"
-PI_ACSTACK="npm:acstack"
-PI_ACSTACK_GIT="git:github.com/ac8318740/spechub"
-PI_BILLION="npm:billion-context"
-BILLION_CONFIG="$HOME/.config/billion-context/billion-context.json"
-PI_SLASH_ANYWHERE="npm:pi-slash-anywhere"
-PI_ZENTUI="npm:pi-zentui"
-PI_ZENTUI_CFG="$PI_DIR/zentui.json"
-PI_THEME_DIR="$PI_DIR/themes"
-PI_THEME="$PI_THEME_DIR/alex-mid-grey.json"
-PI_LENS_CFG="$HOME/.pi-lens/config.json"
-# A line starting with # is a heading in markdown, and the model reads it. An
-# HTML comment carries the same marker and renders as nothing.
-PI_MD_BEGIN="<!-- >>> acstack terminal-workspace >>> -->"
-PI_MD_END="<!-- <<< acstack terminal-workspace <<< -->"
-PI_DELEGATION="When an ACStack skill or the ACStack orchestrator says to launch a subagent, you may delegate to it."
 
 
 . "$SCRIPT_DIR/lib/core.sh"
@@ -78,8 +56,6 @@ PI_DELEGATION="When an ACStack skill or the ACStack orchestrator says to launch 
 . "$SCRIPT_DIR/lib/apply-yazi.sh"
 . "$SCRIPT_DIR/lib/apply-tools.sh"
 . "$SCRIPT_DIR/lib/apply-ghdash.sh"
-. "$SCRIPT_DIR/lib/pi-state.sh"
-. "$SCRIPT_DIR/lib/pi-packages.sh"
 . "$SCRIPT_DIR/lib/versions.sh"
 . "$SCRIPT_DIR/lib/commands.sh"
 

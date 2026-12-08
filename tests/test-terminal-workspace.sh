@@ -3886,26 +3886,26 @@ cp "$ROOT/assets/terminal-workspace/config.example.yaml" \
 # A name that is not a component at all takes the same silent path today.
 out=$(tw disable bogus); rc=$?
 missing=""
-for c in herdr delta diffnav gh_dash harlequin lazygit neovim pi rex tuicr; do
+for c in herdr delta diffnav gh_dash harlequin lazygit neovim rex tuicr yazi markdown remote; do
   printf '%s' "$out" | grep -qF "$c" || missing="$missing $c"
 done
 if [ "$rc" != "0" ] && [ -z "$missing" ]; then
-  ok "disable rejects an unknown component and lists the ten it supports"
+  ok "disable rejects an unknown component and lists every component"
 else
-  no "disable rejects an unknown component and lists the ten it supports (rc=$rc, unlisted:${missing:- none}; said: $(flat "$out"))"
+  no "disable rejects an unknown component and lists every component (rc=$rc, unlisted:${missing:- none}; said: $(flat "$out"))"
 fi
 
 # tuicr gained a disable branch without reaching the usage line, so the one
 # place a user goes to find out what they may type still omits it.
 out=$(tw disable); rc=$?
 missing=""
-for c in herdr delta diffnav gh_dash harlequin lazygit neovim pi rex tuicr; do
+for c in herdr delta diffnav gh_dash harlequin lazygit neovim rex tuicr yazi markdown remote; do
   printf '%s' "$out" | grep -qF "$c" || missing="$missing $c"
 done
 if [ "$rc" != "0" ] && [ -z "$missing" ]; then
-  ok "the usage line for disable lists all ten supported components"
+  ok "the usage line for disable lists every component"
 else
-  no "the usage line for disable lists all ten supported components (rc=$rc, unlisted:${missing:- none}; said: $(flat "$out"))"
+  no "the usage line for disable lists every component (rc=$rc, unlisted:${missing:- none}; said: $(flat "$out"))"
 fi
 
 

@@ -12,8 +12,8 @@
 # blocks name a feature rather than a binary: markdown is acstack-md, and
 # remote is acstack-clip plus acstack-open.
 
-# Master switch. With this false, apply exits without installing anything.
-# It removes nothing either. Use setup.sh uninstall for that.
+# Master switch. With this false, apply turns every component off.
+# pi is set up by /acstack:pi-setup, with a config of its own.
 enabled: true
 
 herdr:
@@ -191,75 +191,6 @@ harlequin:
   # ~/.snowflake/connections.toml. Prefer the second: it keeps the secret out
   # of this file.
   config_path: "~/.acstack/harlequin.toml"
-
-pi:
-  # Off by default, because it writes into pi's own config in ~/.pi/agent.
-  # pi is a coding agent in the terminal. Turning this on installs it with npm
-  # if it is missing, then installs ACStack into it, pinned to this plugin's
-  # version, with ac-teams for agent delegation, shared tasks, and messaging.
-  #
-  # It also writes one line into pi's context file in ~/.pi/agent (AGENTS.md
-  # by default) that lets pi delegate when an ACStack skill says to.
-  # It binds "app.message.dequeue" to "ctrl+enter" in
-  # ~/.pi/agent/keybindings.json.
-  # These changes sit beside your own settings, which stay.
-  #
-  # Logging in is yours: run pi, then /login.
-  enabled: false
-  # pi-compact-tools, which shortens how pi draws each tool call.
-  compact_tools: true
-  # billion-context, which adds context compression to pi. When bili is on
-  # PATH, apply also runs bili's native plugin setup for pi. Claude Code and
-  # Codex stay off bili.
-  billion_context: true
-  # Pi's question tool. rpiv-ask-user-question is used because it can show
-  # markdown, code and artifact previews beside a decision, accepts freeform
-  # answers and notes, and does not require a full-event telemetry env var.
-  question_tool: true
-  # pi-plugin-manager, which adds pi plugin management commands.
-  plugin_manager: true
-  # pi-web-access, which adds web search, URL fetching, GitHub repo cloning,
-  # PDF extraction and media understanding tools to pi. This is separate from
-  # pi.settings.install_telemetry, which controls pi's anonymous install and
-  # update reporting and stays false in this example.
-  web_access: true
-  # pi-lens, which adds diagnostics, code-intelligence tools and local
-  # observability logs to pi. Off by default because it is a heavier dev-tool
-  # layer and may download helper tools when pi-lens needs them.
-  lens: false
-  # pi-slash-anywhere, which lets slash commands run from any prompt.
-  slash_anywhere: true
-  # agentic-retro's pi extension, which queues each finished pi session for a
-  # retro. Needs the agentic-retro plugin installed first, and apply says so
-  # when it is not.
-  agentic_retro: true
-  # Zentui supplies the accent-rail editor and Starship footer. The footer
-  # format keeps model/provider/thinking visible on the right, including in
-  # compact mode.
-  zentui: true
-  # Hide pi-lens's LSP status footer and diagnostics widget rows.
-  hide_lens_lsp_status: true
-  # Extra pi-lens tools installed onto PATH for ecosystems used across repos.
-  # These are machine-wide, not project dependencies.
-  lens_extra_tools:
-    python: true          # black, mypy, pyright
-    docker: true          # hadolint, Dockerfile language server
-    github_actions: true  # actionlint, zizmor
-    terraform: true       # terraform-ls, tflint, terragrunt
-  # Written into ~/.pi/agent/settings.json. Empty leaves pi's own value alone.
-  # Every other key in that file stays as you set it, and disable puts back
-  # any value of yours that apply replaced.
-  settings:
-    # Hide the model's thinking in the transcript.
-    hide_thinking_block: true
-    # How pi draws a mermaid diagram: "off", "final", or "streaming".
-    # Quote it, because YAML reads a bare off as false.
-    mermaid: streaming
-    # pi's anonymous install and update reporting. Kept off by this setup.
-    install_telemetry: false
-    # A pi theme name. alex-mid-grey is written by this setup and shades
-    # user messages.
-    theme: alex-mid-grey
 
 neovim:
   # The one component that is off by default, because it writes into a neovim
