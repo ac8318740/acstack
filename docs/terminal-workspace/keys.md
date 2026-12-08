@@ -195,6 +195,25 @@ A popup floats over your layout and puts you back where you were when you close 
 | `H` / `L` | previous / next file |
 | `:Tutor` | learn vim in 25 minutes |
 
+## Rex worktree keys
+
+These keys belong to the Rex terminal app, not herdr. They exist once `rex.enabled` is true and `apply` has run.
+
+| Key | Does |
+|---|---|
+| `alt+r` | ask for a branch, make a git worktree for it in `<herdr.worktrees_directory>/<repo>/<branch>`, and switch to a new Rex session there |
+| `alt+shift+r` | ask first, then remove the focused terminal's worktree and close its session; a worktree with changes is refused (ignored files such as `.env` are deleted with it), and the branch is deleted only when merged |
+
+The repository is the one the focused terminal is in. Both run as actions, so `rex do acstack_worktree_new branch=NAME` and `rex do acstack_worktree_remove yes=true` work without prompts.
+
+Rex for Windows runs a key from its own `%AppData%\rex\init.lua`, even when the session is on another machine. `apply` prints the two steps that copy the keys there. In PowerShell, with `<host>` as the machine's label in `rex hosts`:
+
+```powershell
+cd "$env:APPDATA\rex"; rex cp <host>:.config/rex/acstack-worktree.lua .
+```
+
+Then add the `require("acstack-worktree").setup{ ... }` line that `apply` printed to that `init.lua`, and run `rex config reload` on Windows.
+
 ## When a key does nothing
 
 *You bind the keymap on the dev machine, but the emulator on the machine you type at intercepts the chords first. Fix that where the emulator runs.*

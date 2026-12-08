@@ -232,6 +232,41 @@ apply_remote() {
   say "clipboard: xclip stand-in written, copying over OSC 52"
 }
 
+# Rex is a terminal app with a server of its own. One Lua module of ours sits
+# beside its init.lua, and the managed block requires it. Rex runs a key's
+# action from the init.lua of the machine the app runs on, so a Windows app
+# needs its own copy of both, which apply prints how to make.
+apply_rex() {
+  have rex || { say "rex not installed, skipping its worktree keys"; return 0; }
+  mkdir -p "$(dirname "$REX_INIT")"
+  cp "$SCRIPT_DIR/rex/acstack-worktree.lua" "$(dirname "$REX_INIT")/acstack-worktree.lua"
+  local line
+  line=$(AC_WT="$(cfg_get herdr.worktrees_directory "~/.herdr/worktrees")" \
+    AC_NEW="$(cfg_get rex.new_key alt+r)" AC_RM="$(cfg_get rex.remove_key alt+shift+r)" \
+    py "$REX_INIT" "$REX_BEGIN" "$REX_END" <<'PY'
+import json, os, re, sys
+p, b, e = sys.argv[1:4]
+wt, new, rm = (os.environ[k] for k in ("AC_WT", "AC_NEW", "AC_RM"))
+# A JSON string is a valid Lua string for anything a path or key holds.
+q = lambda s: json.dumps(s, ensure_ascii=False)
+line = 'require("acstack-worktree").setup{ worktrees = %s, new_key = %s, remove_key = %s }' % (q(wt), q(new), q(rm))
+t = open(p).read() if os.path.isfile(p) else ""
+t = re.sub(re.escape(b) + r".*?" + re.escape(e) + r"\n?", "", t, flags=re.S)
+if t and not t.endswith("\n"):
+    t += "\n"
+open(p, "w").write(t + b + "\n" + line + "\n" + e + "\n")
+print(line)
+PY
+)
+  local mod; mod="$(dirname "$REX_INIT")/acstack-worktree.lua"
+  say "rex: worktree keys written to $REX_INIT; run: rex config reload"
+  # cd first: a C: in the destination would read as a host label.
+  say "rex for Windows: in PowerShell, <host> being this machine's label in rex hosts there:"
+  say "  cd \"\$env:APPDATA\\rex\"; rex cp <host>:${mod#"$HOME/"} ."
+  say "  then add this line to %AppData%\\rex\\init.lua and run rex config reload there:"
+  say "  $line"
+}
+
 apply_harlequin() {
   # uv is astral's python installer. harlequin is a python program, so there is
   # no release tarball to unpack: uv builds it an environment of its own and

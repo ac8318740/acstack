@@ -343,3 +343,25 @@ remote:
   # how to shell out – gh-dash's y and Y among them – then copy correctly.
   # Skipped when the machine has a real xclip or a display of its own.
   clipboard_shim: true
+
+rex:
+  # Off by default, because it writes into Rex's own config. Rex is a
+  # terminal app whose server keeps sessions running. Turning this on writes
+  # ~/.config/rex/acstack-worktree.lua and one managed line in
+  # ~/.config/rex/init.lua that loads it and binds two keys. Run
+  # `rex config reload` after apply.
+  #
+  # Each worktree lands in herdr.worktrees_directory above, as
+  # <directory>/<repo>/<branch>, and gets a Rex session of its own.
+  #
+  # Rex for Windows runs a key from its own %AppData%\rex\init.lua, even for
+  # a session on this machine, so the keys need the file there too. apply
+  # prints the command that copies it.
+  enabled: false
+  # Asks for a branch name, then makes the worktree and its session.
+  new_key: "alt+r"
+  # Asks first, then removes the worktree of the focused terminal. A worktree
+  # with uncommitted or untracked files is refused, but git deletes ignored
+  # files such as .env with the rest. The branch is deleted only
+  # when it is merged, and the session closes.
+  remove_key: "alt+shift+r"

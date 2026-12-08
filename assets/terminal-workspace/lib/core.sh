@@ -39,10 +39,10 @@ print(d if d is not None else sys.argv[2])
 PY
 }
 
-# neovim and pi write into a config the user built, so they start off. Every
-# other component owns its files outright and starts on.
+# neovim, pi and rex write into a config the user built, so they start off.
+# Every other component owns its files outright and starts on.
 enabled_default() {  # enabled_default <component>
-  case "$1" in neovim|pi) echo false ;; *) echo true ;; esac
+  case "$1" in neovim|pi|rex) echo false ;; *) echo true ;; esac
 }
 
 # The example config that shipped beside this script. Both `outdated` and the
