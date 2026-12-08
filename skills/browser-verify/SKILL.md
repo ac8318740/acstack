@@ -122,6 +122,7 @@ Loading the file defines `window.acstackMeasure` and returns a report for `<body
 | `misaligned` | Side-by-side same-role siblings where one sits up to 8px off the top, centre, or bottom line the others share |
 | `overlap`, `clipped` | Text drawn over other text, or cut off by its own box (ellipsis and line clamps are exempt) |
 | `lone-word` | A wrapped text block whose last line holds one word |
+| `ragged-wrap` | Text wrapped onto 2 to 6 lines whose last line is under half the widest, leaving a gap beside it; fix with `text-wrap: balance` or `pretty` |
 | `contrast` | Text below WCAG AA (4.5:1, or 3:1 for large text) |
 | `target-size` | An interactive element smaller than 24x24px (inline links are exempt) |
 | `jiggle` | A box that moved or resized across a state change |

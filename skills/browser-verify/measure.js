@@ -281,11 +281,24 @@
       }
     }
 
-    // 5. Lone last-line word
+    // 5. Wrapping: a lone last-line word, or short text whose lines leave a ragged gap (balance evens them).
     for (const el of textEls) {
-      if (style.get(el).display.startsWith('inline') || style.get(el).webkitLineClamp !== 'none') continue; // clamped: the cut is deliberate
+      const s = style.get(el);
+      if (s.display.startsWith('inline') || s.webkitLineClamp !== 'none') continue; // clamped: the cut is deliberate
       const last = lastLineWords(el);
-      if (last && last.length === 1) add('lone-word', el, `last line "${last[0]}"`, 'two or more words on the last line');
+      if (last && last.length === 1) { add('lone-word', el, `last line "${last[0]}"`, 'two or more words on the last line'); continue; }
+      if (/balance|pretty/.test(`${s.textWrapStyle} ${s.textWrap}`)) continue;
+      const widths = new Map();
+      const all = document.createRange(); all.selectNodeContents(el); // child inline boxes too, so a link mid-line counts
+      for (const r of [...all.getClientRects()].filter((q) => q.width > 0 && q.height > 0)) {
+        const t = Math.round(r.top); const w = widths.get(t);
+        widths.set(t, w ? [Math.min(w[0], r.left), Math.max(w[1], r.right)] : [r.left, r.right]);
+      }
+      const ws = [...widths.entries()].sort((a, b) => a[0] - b[0]).map(([, [l, r]]) => r - l);
+      // Up to 6 lines: the browser balances only that many.
+      if (ws.length >= 2 && ws.length <= 6 && ws[ws.length - 1] < 0.5 * Math.max(...ws)) {
+        add('ragged-wrap', el, `${ws.length} lines, last ${px(ws[ws.length - 1])}px of ${px(Math.max(...ws))}px`, 'text-wrap: balance (headings, short text) or pretty');
+      }
     }
 
     // 6. Contrast and targets
