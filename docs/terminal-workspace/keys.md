@@ -216,24 +216,10 @@ Then add the `require("acstack-worktree").setup{ ... }` line that `apply` printe
 
 ## When a key does nothing
 
-*You bind the keymap on the dev machine, but the emulator on the machine you type at intercepts the chords first. Fix that where the emulator runs.*
+The emulator on the machine you type at sees every chord first, on both attach paths. Run `cat -v` in any pane and press the key: an escape sequence such as `^[Z` means the problem is the remote config; nothing means the chord never left your machine.
 
-- Windows Terminal binds `alt+shift+d` to "duplicate pane" by default
-    - It never forwards the key
-        - A binding on it does nothing at all on the dev machine and the local tab splits instead
-    - That is why both diff keys sit on `f`: `alt+f` and `alt+shift+f`, and not `alt+d`
-- Other emulators claim other chords
-- This is true on both attach paths
-    - The emulator sees the key first either way
-
-To confirm an emulator is eating a chord rather than herdr ignoring it, run `cat -v` in any pane and press the key.
-
-- A chord that arrives prints an escape sequence such as `^[Z`, so the problem is the remote config
-- One that prints nothing never left your machine
-- [assets/terminal-workspace/client-keybindings.md](../../assets/terminal-workspace/client-keybindings.md) lists every chord this setup uses and how to unbind them in the common emulators
-- Follow it yourself, or hand it to an agent running on that machine
-- Never try to edit a client-side emulator config from the dev machine
-- Never paste your local config onto the dev machine so that something there can rewrite it
+- [client-keybindings.md](../../assets/terminal-workspace/client-keybindings.md) lists every chord this setup uses and how to unbind it in the common emulators. Follow it yourself or hand it to an agent on that machine
+- Never edit a client-side emulator config from the dev machine, or paste your local config onto it
 
 ## When a full-screen app draws its rows one column further left each time
 
