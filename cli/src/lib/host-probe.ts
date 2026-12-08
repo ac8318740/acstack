@@ -13,10 +13,8 @@ import { delimiter, join } from 'node:path';
 /**
  * How long a probe command may run before it counts as "did not answer".
  *
- * `orca-ide status --json` can take two to three seconds on a healthy
- * machine, because Orca is an Electron app. `herdr api snapshot` answers in
- * milliseconds instead, because it reads a local socket. The ceiling sits
- * above the slower of the two, so it only costs time when a tool has
+ * `herdr api snapshot` answers in milliseconds, because it reads a local
+ * socket. The ceiling is generous, so it only costs time when a tool has
  * actually wedged.
  */
 export const PROBE_TIMEOUT_MS = 10000;
@@ -70,13 +68,8 @@ export interface CommandOutcome {
  * Spawned without a shell, so PATH lookup is the kernel's `execvp` and no
  * `/bin/sh` needs to exist.
  *
- * Standard output is captured because a probe's answer is not always its exit
- * status: Orca's status command exits 0 whether or not its runtime is up, and
- * only the JSON it prints says which. Standard error is thrown away instead of
- * captured, for two reasons. It is never part of an answer, and letting a
+ * Standard error is thrown away: it is never part of an answer, and letting a
  * child scribble on our own stderr would corrupt the report we are writing.
- * The real Orca build is an Electron application that prints warnings there on
- * every single run, so treating stderr as evidence would fail every probe.
  */
 export function runCommand(binary: string, args: readonly string[]): CommandOutcome {
   const result = spawnSync(binary, [...args], {

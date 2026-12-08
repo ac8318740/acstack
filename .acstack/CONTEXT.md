@@ -12,7 +12,7 @@ The bridge lets an agent drive a real browser over the Chrome DevTools Protocol 
 
 **checkout** – One git worktree directory.
 
-**checkout owner** – The orchestrator whose path root holds a checkout, which the owner removes. Orca owns `~/orca/workspaces/<repo>/`. Herdr owns its worktree root, `~/.herdr/worktrees/<repo>/` by default, and anything else is plain git.
+**checkout owner** – Who removes a checkout, named by its path root. Herdr owns its worktree root, `~/.herdr/worktrees/<repo>/` by default, and anything else is plain git.
 
 **child session** – A subagent or a teammate, launched by another agent rather than by a person. It runs inside the **lead session**'s own process and shares that session's id, so no environment variable separates the two. A child reports its state to the lead, and never writes what the lead owns.
 
@@ -36,7 +36,7 @@ A host declares its dev setup, and a project does not.
 
 **opener token** – A shared secret that guards the **opener**. `register-tasks.ps1` generates it on the laptop and copies it to `~/.config/acstack/opener.token` on each development virtual machine. Every request the machine sends carries the token, and the opener answers HTTP 401 without it.
 
-**orchestrator** – A tool that hosts agent terminal panes and git worktrees. Herdr and Orca are the two, and one host can run both at once.
+**orchestrator** – A tool that hosts agent terminal panes and git worktrees. Herdr is the only one ACStack supports.
 
 **progressive understanding** – The code-design goal ACStack pushes agents toward. A reviewer can understand an entry point and its collaborators from their contracts (outputs, failure behavior, side effects, and rules that always hold) without reading their implementations.
 

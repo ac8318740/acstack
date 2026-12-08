@@ -37,8 +37,7 @@ current git repository, and changes nothing. It exits 0 whenever detection ran,
 including on a machine where nothing is installed - absent tooling is reported
 in the JSON, not as an error.
 
-Reported sections: orchestrator, browser, preview, element_picker,
-orca_topology, claude_settings, project.
+Reported sections: orchestrator, browser, preview, element_picker, project.
 USAGE
 }
 
@@ -98,17 +97,9 @@ run_bounded() {
 
 herdr_bin="$(which_path herdr)"
 
-# Orca ships its executable as `orca-ide`; older installs put it on PATH as
-# plain `orca`. Prefer the current name and fall back.
-orca_bin="$(which_path orca-ide)"
-[ -n "$orca_bin" ] || orca_bin="$(which_path orca)"
-
-# Which orchestrator is hosting the session we are running inside, judged by the
-# variable each one exports into its panes. Orca wins when both are set: a herdr
-# pane can host an orca session, but not the other way round.
-if [ -n "${ORCA_PANE_KEY:-}" ]; then
-  hosting="orca"
-elif [ -n "${HERDR_ENV:-}" ]; then
+# Whether herdr is hosting the session we are running inside, judged by the
+# variable it exports into its panes.
+if [ -n "${HERDR_ENV:-}" ]; then
   hosting="herdr"
 else
   hosting="none"
@@ -180,63 +171,15 @@ else
   preview_rec="false"
 fi
 
-# --- orca topology ---------------------------------------------------------
-
-# Orca can serve a UI from this machine to a browser elsewhere. A running
-# user-level `orca` unit with no local display is the shape of a remote setup:
-# the machine serves, somebody else looks. Anything else is local.
-serve_unit_active="false"
-if [ -n "$(which_path systemctl)" ]; then
-  # The unit name `orca` is an assumption, not a fact: whatever provisions the
-  # server chooses that name, and nothing pins it yet, so a unit installed under
-  # a different name reads here as "no server". Bounded too, because
-  # `systemctl --user` waits on the user message bus and blocks when that bus is
-  # not available - on a machine with no user session, say.
-  if [ "$(run_bounded systemctl --user is-active orca 2>/dev/null)" = "active" ]; then
-    serve_unit_active="true"
-  fi
-fi
-
-if [ -z "$orca_bin" ]; then
-  orca_topology_rec=""          # emitted as null: no Orca, so no topology
-elif [ "$serve_unit_active" = "true" ] && [ "$display" = "false" ]; then
-  orca_topology_rec="remote"
-else
-  orca_topology_rec="local"
-fi
-
 # --- element picker --------------------------------------------------------
 
 stagewise_bin="$(which_path stagewise)"
 
-# Stagewise is the dedicated tool, so it wins outright. Orca's built-in design
-# mode is the fallback, but only when Orca is driving a local browser - in a
-# remote topology the picker has no window to pick in.
 if [ -n "$stagewise_bin" ]; then
   picker_rec="stagewise"
-elif [ -n "$orca_bin" ] && [ "$orca_topology_rec" = "local" ]; then
-  picker_rec="orca-design-mode"
 else
   picker_rec="none"
 fi
-
-# --- claude settings -------------------------------------------------------
-
-# Whether Orca has already wired hooks into the user's Claude settings, and
-# whether a backup of that file exists. A caller about to edit settings.json
-# wants to know both before it touches anything.
-settings_file="${HOME}/.claude/settings.json"
-orca_hooks_present="false"
-# Deliberately loose: any mention of "orca" anywhere in the file counts, so an
-# unrelated path or permission entry containing that word sets this too. It is
-# evidence that Orca may have touched the file, not proof that it did, and
-# callers must word it that way.
-if [ -f "$settings_file" ] && grep -qi orca "$settings_file" 2>/dev/null; then
-  orca_hooks_present="true"
-fi
-
-backup_exists="false"
-[ -f "${settings_file}.bak" ] && backup_exists="true"
 
 # --- project ---------------------------------------------------------------
 
@@ -262,7 +205,6 @@ cat <<JSON
 {
   "orchestrator": {
     "herdr_binary": $(json_str "$herdr_bin"),
-    "orca_binary": $(json_str "$orca_bin"),
     "hosting_this_session": $(json_str "$hosting")
   },
   "browser": {
@@ -284,14 +226,6 @@ cat <<JSON
   "element_picker": {
     "stagewise_binary": $(json_str "$stagewise_bin"),
     "recommended": $(json_str "$picker_rec")
-  },
-  "orca_topology": {
-    "serve_unit_active": ${serve_unit_active},
-    "recommended": $(json_str "$orca_topology_rec")
-  },
-  "claude_settings": {
-    "orca_hooks_present": ${orca_hooks_present},
-    "backup_exists": ${backup_exists}
   },
   "project": {
     "root": $(json_str "$project_root"),
