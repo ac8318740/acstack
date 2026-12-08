@@ -11,7 +11,7 @@ bash "$SETUP" disable yazi      # writes yazi.enabled: false, then runs apply
 What turning a component off removes:
 
 - herdr, tuicr and yazi lose their managed blocks; the user's own settings around them stay
-- delta stops being the git pager
+- delta stops being the git pager, when apply set it; a pager the user set stays
 - gh-dash loses the keybindings this setup wrote
 - markdown loses the vendored mermaid.js, and remote loses the `xclip` stand-in
 - neovim loses `~/.config/nvim/lua/plugins/acstack.lua`, unless the user wrote that file
