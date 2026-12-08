@@ -881,7 +881,7 @@ fi
 # install it. Runs everywhere, because a config with pi off never reaches it.
 if [ "$(python3 -c 'import yaml,sys; print((yaml.safe_load(open(sys.argv[1]))["pi"] or {}).get("enabled"))' \
        "$ROOT/assets/terminal-workspace/config.example.yaml" 2>/dev/null)" = "False" ] \
-   && grep -R -q 'neovim|pi) echo false' "$TW_LIB"; then
+   && grep -R -q 'neovim|pi|rex) echo false' "$TW_LIB"; then
   ok "pi starts off, in the example config and in the script's own default"
 else
   no "pi starts off, in the example config and in the script's own default"
