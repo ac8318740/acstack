@@ -85,6 +85,20 @@ When configured frontend files changed (`git status --porcelain -- <frontend.dir
 
 ## 3. Measure
 
+### Changed files, no dev server (prototype)
+
+From the repo root, one line checks the uncommitted changes:
+
+```bash
+node <this skill's directory>/ui-check.mjs
+```
+
+It runs source checks on the added lines, then, best effort, bundles the changed React components with the repo's own esbuild, mounts them and up to three nearby pages in headless Chrome, measures what the changed files render, uses each of their controls once, and compares shared components across pages. It prints `{findings, review, skipped}`: up to 10 ranked findings to fix, items for you to judge (`review`), and one line per component it could not mount. When something would block, it checks the changed files as committed on the same pages and drops findings that were already there. Optional flags: `--repo <dir>`, `--limit <n>`, `--no-browser`, `--stats`, and `--stop`.
+
+The browser layer runs in a per-repo background process that keeps Chrome and the builds warm, listens only on an owner-only Unix socket, and exits after 30 idle minutes. `hooks/ui-check.mjs` runs it at the end of every turn that changed UI files (Claude Code and Codex Stop and SubagentStop; the pi extension's `agent_before_settle`), on the files that turn changed, and blocks once with what it found. Each subagent is checked against its own start. Test, fixture, and story files are skipped. The hook starts the browser layer after each edit, so the result is ready when the turn ends. It lets the turn end on any error, and after 15 seconds it drops the browser result and decides on the source findings alone. Chrome resolves no hostnames (a literal IP address still connects), and the bundle sees only `.env.example` and `.env.sample` values.
+
+### On a running page
+
 `measure.js` (beside this file) reads computed styles and geometry in the page and reports violations. Run it first; it is cheaper and more exact than reading screenshots.
 
 Start the dev server bound to `127.0.0.1` when it is not running. In full mode, stop it at the end when you started it; in hand-back mode, leave it running for the user.
@@ -105,6 +119,7 @@ Loading the file defines `window.acstackMeasure` and returns a report for `<body
 | `sibling-padding`, `sibling-height` | Same-role siblings with unequal padding, or unequal height within one row |
 | `edge` | Sibling left or right edges within 4px of each other but not equal |
 | `uneven-gap` | Three or more same-role siblings in one row or column with unequal gaps |
+| `misaligned` | Side-by-side same-role siblings where one sits up to 8px off the top, centre, or bottom line the others share |
 | `overlap`, `clipped` | Text drawn over other text, or cut off by its own box (ellipsis and line clamps are exempt) |
 | `lone-word` | A wrapped text block whose last line holds one word |
 | `contrast` | Text below WCAG AA (4.5:1, or 3:1 for large text) |
@@ -113,7 +128,7 @@ Loading the file defines `window.acstackMeasure` and returns a report for `<body
 
 - Each violation is `{rule, selector, actual, expected}`
 - `contentCoverage` is the share of the region covered by text, media, and controls. Judge it against the screen's purpose and against a similar screen in the project: a low share suits a marketing page, and a dense tool should run higher
-- The scale comes from the custom properties on `:root`. Token names choose the category (`font-size`, `space`, `font-family`, `weight`); without tokens, values used by two or more elements on the page form the scale, so outliers stand out
+- The scale comes from the custom properties on `:root`. Token names choose the category (`font-size`, `space`, `font-family`, `weight`); without tokens, values used by two or more elements form the scale when the region has at least 10 values, so outliers stand out; a smaller region is not judged
 - Fix each violation or state why it is intended. A heuristic can be wrong; an unexplained violation is not done
 
 ### Jiggle across states
