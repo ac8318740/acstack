@@ -9,56 +9,76 @@ blocked-by: []
 
 # ACStack design review
 
-## Review the design before implementation
+### What this is
 
-ACStack draws a design doc from a map, saves review comments, writes the reviewer's answers back to the map, and records human approval of the exact reviewed inputs.
+Before an agent writes code for a feature, the developer should see the plan and agree to it. ACStack turns the agent's plan into a design document the developer reads in a browser. The developer can answer the agent's questions, leave comments on any part of the design, and approve it when it is right. The agent does not start building until that approval exists.
 
-This example keeps the existing architecture: Agent skills guide the agent; the Review command and server read the map and save review evidence. The Browser review interface shows the design and collects comments, answers, and approval. Review the responsibilities, containment, and labeled arrows before implementation.
+### Why it matters
 
-### Author, review, reconcile, and approve
+Agents move fast, and a wrong guess about what to build is expensive to undo once code exists. A short review up front catches those guesses while they are still cheap to fix. It also leaves a record of what the developer agreed to, so nobody has to remember it later.
 
-1. The developer asks the agent to prepare a design through the Agent skills registered by Agent session setup
-2. The agent writes one `element` node per design element, each with a collapsed `Design element` block, and hangs questions off the elements they target
-3. The agent runs `acstack design-doc <map> --check`, then `acstack design-doc <map>` and keeps the server running
-4. The server reads the map through its tracker and serves the prepared graph with bundled browser assets
-5. The developer answers questions beside their elements; each answer writes `## Answer` and resolves the question node
-6. The developer saves comments, chooses Send to agent, and pastes the copied prompt into the agent session
-7. The agent revises element nodes, picks up answer follow-ups at its next frontier recompute, and reconciles each comment
-8. The developer approves the revision, which approves every element
-9. The agent requires `approval.valid: true` from `acstack design-review status <map>` before implementation
-10. At map closeout, archive verifies tests for the implemented behavior, architecture decision records (ADRs), and agreed glossary terms before disposing of temporary nodes
+### How it works, in brief
 
-### Approval belongs to exact inputs
+- The agent writes the design as small notes on a [map](#009): one note per part of the system, plus any questions it has
+- ACStack draws those notes as a diagram with a walk-through of a real example (see [how a review runs](#review.1))
+- The developer answers questions and comments in the browser; every answer and comment is saved
+- The agent revises the design until the developer approves it
+- Approval covers exactly what the developer saw: if the design changes afterwards, it needs approving again
 
-- Approval binds `sourceRevision`, `reviewRevision`, `commentsDigest`, and `mapInputsDigest`, not the rendered page alone
-- Each comment needs one explicit disposition: `applied`, `retained`, or `needs-human`, with a rationale
-- Any open node targeting an element, or a `needs-human` disposition, prevents approval
-- Changed element nodes, saved feedback, or targeting nodes reopen the gate; presentation regeneration alone preserves approval
-- Only the developer approves; an agent approves an element only on the developer's explicit instruction
+### What stays out of scope
 
-### Containment and arrows keep their existing meaning
-
-The ACStack plugin contains Agent skills, Agent session setup, and the CLI package. The CLI package contains the Review command and server and the Browser review interface. The Project developer, the Map, and GitHub remain outside the plugin.
-
-- Each component is one entity, shown collapsed or expanded
-- Nesting means containment; arrows connect responsible entities, never ancestors to descendants
-- Read one-way arrows as actor, action, and target: the server reads the map, and the developer optionally publishes Markdown
-- The bidirectional review-session arrow covers the prepared graph, posted comments, and answers
-- Concerns describe shared requirements without changing containment
-
-### Optional repository context
-
-- Authoring, reconciliation, and approval guidance: `skills/design-doc/SKILL.md`
-- Local review and lifecycle commands: `cli/src/commands/design-doc.ts`
-- Building the design from map nodes: `cli/src/lib/design-doc.ts`
-- Tracker reads and writes, and exact-input approval: `cli/src/lib/design-map.ts`, `cli/src/lib/design-lifecycle.ts`
-- Closeout and evidence retention: `skills/archive/SKILL.md`
-
+- Comments and exported copies are never approval; only the developer approves
+- The review runs on the developer's own machine and uploads nothing
+- Checking that the finished code matches the design is a separate step
 
 <details>
 <summary>Design doc</summary>
 
 ```yaml
+flows:
+- id: review
+  name: Reviewing a design before building it
+  example: Sam wants a team page on his site. Before any code is written, he reviews the agent's design, answers its one question, and approves it.
+  steps:
+  - title: Sam asks the agent for a design
+    detail: Sam describes the team page. The agent follows the ACStack skills to plan it instead of writing code straight away.
+    elements: ['002', '004']
+    steps:
+    - title: Session setup makes the skills available
+      elements: ['005', '004']
+  - title: The agent writes the design on the map
+    detail: Each part of the page becomes one note on the [map](#009). The agent adds a question where it needs Sam to choose.
+    data: One element note per part, one question note per open choice
+    elements: ['004', '009']
+  - title: ACStack opens the review in Sam's browser
+    elements: ['007', '009', 008]
+    steps:
+    - title: Read the notes from the map
+      data: Element notes and the questions that target them
+      elements: ['007', '009']
+    - title: Serve the page and keep it in sync
+      elements: ['007', 008]
+  - title: Sam answers the question and leaves comments
+    elements: ['002', 008, '007']
+    steps:
+    - title: Answer the question
+      detail: The answer is written back to the map, so the agent sees it at its next step.
+      data: An Answer section on the question note
+      elements: [008, '007', '009']
+    - title: Leave a comment and send it to the agent
+      data: Saved comments in review.json
+      elements: [008, '007']
+  - title: The agent revises the design
+    detail: The agent works through every comment and records what it did with each one.
+    elements: ['004', '009']
+  - title: Sam approves, and building can start
+    elements: ['002', 008, '007']
+    steps:
+    - title: Record approval of exactly what Sam saw
+      elements: ['007', '009']
+    - title: Optionally publish a readable copy
+      data: The Markdown companion
+      elements: ['002', '010']
 concerns:
 - id: offline-review
   name: Offline review

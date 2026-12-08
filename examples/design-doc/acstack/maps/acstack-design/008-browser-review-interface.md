@@ -15,6 +15,10 @@ blocked-by: []
 
 ```yaml
 kind: component
+tech:
+- React 19
+- '@xyflow/react'
+- react-markdown
 parent: '006'
 channels:
 - web

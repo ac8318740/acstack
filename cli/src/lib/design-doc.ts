@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import { parse } from 'yaml';
 import { z } from 'zod';
-import { AlignmentPackSchema, type AlignmentPack, type DiagramOrientation, type MockSummary, type MapQuestion } from './alignment-packs.js';
+import { AlignmentPackSchema, DesignTableSchema, flowSteps, type AlignmentPack, type DesignFlow, type DesignGoal, type DesignTable, type DiagramOrientation, type FlowStep, type MockSummary, type MapQuestion, type PlanItem } from './alignment-packs.js';
 import { DIAGRAM_END, DIAGRAM_START } from './diagram.js';
 import { DESIGN_ROOT_GROUP } from './alignment-review-protocol.js';
 import { MockEntrySchema, type MockEntry } from './design-mocks.js';
-import { bareId, isSettled, normalizeId, type GraphNode } from './nodes.js';
+import { bareId, compareIds, criticalPath, isSettled, normalizeId, type GraphNode } from './nodes.js';
 
 const text = z.string().trim().min(1).max(16000);
 const identity = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/);
@@ -22,8 +22,22 @@ const ElementConfigSchema = z.object({
   location: text.optional(),
   // How this design changes the current system; the viewer offers before and after views when any element has one.
   change: z.enum(['added', 'changed', 'removed']).optional(),
+  // Platforms, packages, and libraries, e.g. "React 19" or "zod".
+  tech: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
+  // A store's database tables; names are unique across the design so `references: table.column` is unambiguous.
+  tables: z.array(DesignTableSchema).max(100).optional(),
 }).strict();
+// One step of a flow as authored; its id and edges are derived.
+type StepConfig = { title: string; detail?: string; data?: string; elements: string[]; steps?: StepConfig[] };
+const StepConfigSchema: z.ZodType<StepConfig, z.ZodTypeDef, unknown> = z.lazy(() => z.object({
+  title: z.string().trim().min(1).max(500), detail: text.optional(), data: z.string().trim().min(1).max(2000).optional(),
+  elements: z.array(reference).max(20).default([]), steps: z.array(StepConfigSchema).min(1).max(50).optional(),
+}).strict());
 const RootConfigSchema = z.object({
+  // Worked examples, step by step through the elements.
+  flows: z.array(z.object({
+    id: identity, name: text, example: z.string().trim().min(1).max(4000), steps: z.array(StepConfigSchema).min(1).max(50),
+  }).strict()).max(20).default([]),
   concerns: z.array(z.object({
     id: identity, name: text, elements: z.array(reference).min(2).max(200), requirement: text, response: text,
   }).strict()).max(100).default([]),
@@ -48,7 +62,7 @@ type Element = {
   id: string; title: string; name: string; summary: string; kind: z.infer<typeof DesignKindSchema>; parent?: string;
   channels: z.infer<typeof DesignChannelSchema>[]; relationships: Relationship[]; detailText?: string; source?: string; resolved: boolean; locked: boolean; configDigest: string;
   // `mockSummaries` is filled once the files are checked, by loadMapDesign.
-  mocks: MockEntry[]; mockSummaries?: MockSummary[]; location?: string; change?: 'added' | 'changed' | 'removed';
+  mocks: MockEntry[]; mockSummaries?: MockSummary[]; location?: string; change?: 'added' | 'changed' | 'removed'; tech?: string[]; tables?: DesignTable[];
   // Set by changedElements when the element no longer matches its approval.
   changes?: import('./design-map.js').ElementChange[];
   // Work nodes targeting the element; progress is map state, so it stays out of the content digest.
@@ -57,7 +71,7 @@ type Element = {
 type Concern = { id: string; name: string; elements: string[]; requirement: string; response: string };
 export type DesignDoc = {
   id: string; name: string; summary: string; detailText?: string; concerns: Concern[]; items: Element[];
-  questions: MapQuestion[]; sourceRevision: string;
+  questions: MapQuestion[]; flows: DesignFlow[]; goals: DesignGoal[]; plan: PlanItem[]; sourceRevision: string;
 };
 export const digest = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -92,17 +106,88 @@ export function targetingNodes(nodes: readonly GraphNode[]): GraphNode[] {
 }
 
 export type WorkProgress = { id: string; title: string; status: 'todo' | 'in-progress' | 'done' | 'blocked' };
-/** Each element's work nodes (kind work, answering the element), with the status the viewer shows. */
+// A missing or unsettled blocker blocks.
+function progressOf(node: GraphNode, byId: ReadonlyMap<string, GraphNode>): WorkProgress['status'] {
+  return node.status === 'resolved' ? 'done' : node.status === 'claimed' ? 'in-progress'
+    : node.blockedBy.some(id => { const blocker = byId.get(id); return !blocker || !isSettled(blocker.status); }) ? 'blocked' : 'todo';
+}
+/** Each node's work nodes (kind work, answering it), with the status the viewer shows. */
 function workProgress(nodes: readonly GraphNode[]): Map<string, WorkProgress[]> {
   const byId = new Map(nodes.map(node => [node.id, node]));
   const out = new Map<string, WorkProgress[]>();
   for (const node of nodes) {
     if (node.kind !== 'work' || !node.answers || node.status === 'out-of-scope') continue;
-    const status = node.status === 'resolved' ? 'done' : node.status === 'claimed' ? 'in-progress'
-      : node.blockedBy.some(id => { const blocker = byId.get(id); return !blocker || !isSettled(blocker.status); }) ? 'blocked' : 'todo';
-    out.set(node.answers, [...out.get(node.answers) ?? [], { id: node.id, title: node.title, status }]);
+    out.set(node.answers, [...out.get(node.answers) ?? [], { id: node.id, title: node.title, status: progressOf(node, byId) }]);
   }
   return out;
+}
+
+// The text under a `## <heading>` section of a node body, up to the next level-two heading.
+function section(body: string, heading: string): string | undefined {
+  return new RegExp(`^## ${heading}[ \\t]*\\r?\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, 'm').exec(body)?.[1].trim() || undefined;
+}
+
+/** Goal nodes, each done once every work node under it is done (and it has one), in progress once any is claimed or done. */
+function designGoals(nodes: readonly GraphNode[]): DesignGoal[] {
+  const live = nodes.filter(node => node.status !== 'out-of-scope');
+  const children = new Map<string, GraphNode[]>();
+  for (const node of live) if (node.answers) children.set(node.answers, [...children.get(node.answers) ?? [], node]);
+  const below = (id: string): GraphNode[] => (children.get(id) ?? []).flatMap(child => [child, ...below(child.id)]);
+  const goals = new Set(live.filter(node => node.kind === 'goal').map(node => node.id));
+  return live.filter(node => goals.has(node.id)).map(node => {
+    const work = below(node.id).filter(child => child.kind === 'work');
+    const status = work.length && work.every(child => child.status === 'resolved') ? 'done'
+      : work.some(child => child.status === 'claimed' || child.status === 'resolved') ? 'in-progress' : 'todo';
+    const hypothesis = section(node.body ?? '', 'Hypothesis');
+    const doneWhen = section(node.body ?? '', 'Done when');
+    return { id: node.id, label: node.label, summary: node.summary ?? node.title, ...(node.answers && goals.has(node.answers) && { parent: node.answers }), ...(hypothesis && { hypothesis }), ...(doneWhen && { doneWhen }), status };
+  });
+}
+
+/**
+ * Every in-scope work node, plus the unsettled decisions and research a work node waits on (directly or
+ * through other unsettled nodes), ordered so blockers come first, ties by id.
+ */
+function designPlan(nodes: readonly GraphNode[]): PlanItem[] {
+  // criticalPath throws on a missing blocker or a wait cycle among unsettled nodes, so the walk and order below need no fallback.
+  const critical = new Set(criticalPath(nodes));
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const unsettled = (id: string) => { const node = byId.get(id); return Boolean(node && !isSettled(node.status)); };
+  const work = nodes.filter(node => node.kind === 'work' && node.status !== 'out-of-scope');
+  const items = new Map(work.map(node => [node.id, node]));
+  for (const queue = work.filter(node => unsettled(node.id)); queue.length;) {
+    for (const id of (queue.pop() as GraphNode).blockedBy) {
+      const blocker = byId.get(id) as GraphNode;
+      if (items.has(id) || !unsettled(id)) continue;
+      if (blocker.kind === 'decision' || blocker.kind === 'research') items.set(id, blocker);
+      queue.push(blocker);
+    }
+  }
+  // Order by edges between unsettled items only: those are acyclic, while settled nodes may hold stale edges.
+  const waiting = new Map([...items.values()].map(node => [node.id, unsettled(node.id) ? node.blockedBy.filter(id => items.has(id) && unsettled(id)) : []]));
+  const ordered: GraphNode[] = [];
+  while (waiting.size) {
+    const next = [...waiting].filter(([, blockers]) => blockers.every(id => !waiting.has(id))).map(([id]) => id).sort(compareIds)[0];
+    ordered.push(items.get(next) as GraphNode);
+    waiting.delete(next);
+  }
+  return ordered.map(node => ({
+    id: node.id, kind: node.kind as PlanItem['kind'], title: node.title, ...(node.summary && { summary: node.summary }),
+    status: node.status === 'fog' ? 'unclear' : progressOf(node, byId), ...(node.answers && { answers: node.answers }),
+    // Plan items plus every other unsettled blocker (an unapproved element, say), so a blocked item always names what it waits on.
+    blockedBy: node.blockedBy.filter(id => items.has(id) || unsettled(id)), ...(node.estimate !== undefined && { estimate: node.estimate }), critical: critical.has(node.id),
+  }));
+}
+
+// Prose links `](#id)` must name a map node, a flow, or a flow step. Settling a node can take it off every view, so a link
+// to one the viewer cannot show only warns: ordinary map work must never break the build.
+type LinkTargets = { shown: Set<string>; onMap: Set<string>; warnings: string[] };
+function checkLinks(owner: string, prose: string | undefined, { shown, onMap, warnings }: LinkTargets, where = ''): void {
+  for (const [, id] of (prose ?? '').matchAll(/\]\(#([^)\s]+)\)/g)) {
+    if (shown.has(id)) continue;
+    if (onMap.has(id)) { warnings.push(`Node ${owner}: link #${id}${where} names a node no tab shows, so it reads as plain text`); continue; }
+    throw new Error(`Node ${owner}: dead link #${id}${where}; link to the root, an element, a goal, a plan item, a question, a flow, or a flow step`);
+  }
 }
 
 /**
@@ -135,6 +220,7 @@ export function designFromNodes(map: string, nodes: readonly GraphNode[]): { doc
     if (config === undefined) throw new Error(`Node ${node.id}: kind element needs a ${ELEMENT_SUMMARY} block`);
     const value = parsed(node, ELEMENT_SUMMARY, ElementConfigSchema, config);
     const parent = value.parent === undefined ? undefined : element(node, value.parent, 'parent');
+    if (value.tables && value.kind !== 'store') throw new Error(`Node ${node.id}: tables belong on a store, not a ${value.kind}`);
     if (parent === node.id) throw new Error(`Node ${node.id}: cannot contain itself`);
     if (node.status === 'fog') warnings.push(`Element ${node.id} is fog; it shows as loose`);
     return {
@@ -147,6 +233,7 @@ export function designFromNodes(map: string, nodes: readonly GraphNode[]): { doc
       detailText: rest || undefined, source: node.url ?? (node.file && `maps/${map}/${node.file}`), resolved: node.status === 'resolved', locked: node.status === 'resolved', // Approval covers the requirement prose too; `rest` already leaves out regenerated diagrams.
       configDigest: digest({ config, title: node.title, name: node.label, summary: node.summary ?? node.title, detail: rest }), mocks: value.mocks,
       ...(value.location && { location: value.location }), ...(value.change && { change: value.change }),
+      ...(value.tech && { tech: value.tech }), ...(value.tables && { tables: value.tables }),
     };
   });
   const byElement = new Map(items.map(item => [item.id, item]));
@@ -177,8 +264,55 @@ export function designFromNodes(map: string, nodes: readonly GraphNode[]): { doc
     const linked = new Set(items.flatMap(item => [...(item.parent ? [item.id, item.parent] : []), ...item.relationships.flatMap(edge => [edge.from, edge.to])]));
     for (const item of items) if (!linked.has(item.id)) throw new Error(`Element ${item.id} has no connection or parent; connect it, nest it, or remove it`);
   }
+  const columns = new Map<string, Set<string>>();
+  for (const item of items) for (const table of item.tables ?? []) {
+    if (columns.has(table.name)) throw new Error(`Node ${item.id}: table ${table.name} is declared twice in the design`);
+    const names = new Set<string>();
+    for (const column of table.columns) {
+      if (names.has(column.name)) throw new Error(`Node ${item.id}: table ${table.name} repeats column ${column.name}`);
+      names.add(column.name);
+    }
+    columns.set(table.name, names);
+  }
+  for (const item of items) for (const table of item.tables ?? []) for (const column of table.columns) {
+    const at = column.references?.lastIndexOf('.') ?? -1;
+    if (column.references && !columns.get(column.references.slice(0, at))?.has(column.references.slice(at + 1))) {
+      throw new Error(`Node ${item.id}: ${table.name}.${column.name} references ${column.references}, which is not a declared table.column`);
+    }
+  }
   const rootBlock = configBlock(root, ROOT_SUMMARY);
-  const concerns = parsed(root, ROOT_SUMMARY, RootConfigSchema, rootBlock.config).concerns.map(concern => ({ ...concern, elements: concern.elements.map(id => element(root, id, `concern ${concern.id} element`)) }));
+  const rootConfig = parsed(root, ROOT_SUMMARY, RootConfigSchema, rootBlock.config);
+  const relationships = items.flatMap(item => item.relationships);
+  const flowIds = new Set<string>();
+  const flows: DesignFlow[] = rootConfig.flows.map(flow => {
+    if (flowIds.has(flow.id)) throw new Error(`Node ${root.id}: duplicate flow ${flow.id}`);
+    flowIds.add(flow.id);
+    const steps = (list: StepConfig[], prefix: string, depth: number): FlowStep[] => list.map((step, index) => {
+      const id = `${prefix}.${index + 1}`;
+      if (depth > 3) throw new Error(`Node ${root.id}: flow step ${id} nests deeper than three levels`);
+      const acting = step.elements.map(value => element(root, value, `flow step ${id} element`));
+      return {
+        id, title: step.title, ...(step.detail && { detail: step.detail }), ...(step.data && { data: step.data }), elements: acting,
+        edges: relationships.filter(edge => acting.includes(edge.from) && acting.includes(edge.to)).map(edge => edge.id),
+        ...(step.steps && { steps: steps(step.steps, id, depth + 1) }),
+      };
+    });
+    return { id: flow.id, name: flow.name, example: flow.example, steps: steps(flow.steps, flow.id, 1) };
+  });
+  const goals = designGoals(nodes);
+  const plan = designPlan(nodes);
+  // Answered questions stay on the page beside open ones, with their latest answer.
+  const asked = nodes.filter(node => node.kind !== 'element' && node.mode === 'hitl' && node.answers && byElement.has(node.answers)
+    && (node.status === 'open' || node.status === 'claimed' || node.status === 'resolved'));
+  const allSteps = flowSteps(flows.flatMap(flow => flow.steps));
+  const targets = new Set([root.id, ...items.map(item => item.id), ...goals.map(goal => goal.id), ...plan.map(item => item.id), ...asked.map(node => node.id), ...flowIds, ...allSteps.map(step => step.id)]);
+  const linkable = { shown: targets, onMap: new Set(nodes.map(node => node.id)), warnings };
+  checkLinks(root.id, rootBlock.rest, linkable);
+  for (const flow of flows) checkLinks(root.id, flow.example, linkable, ` in flow ${flow.id} example`);
+  for (const step of allSteps) checkLinks(root.id, step.detail, linkable, ` in flow step ${step.id}`);
+  for (const item of items) checkLinks(item.id, item.detailText, linkable);
+  for (const goal of goals) for (const prose of [goal.hypothesis, goal.doneWhen]) checkLinks(goal.id, prose, linkable);
+  const concerns = rootConfig.concerns.map(concern => ({ ...concern, elements: concern.elements.map(id => element(root, id, `concern ${concern.id} element`)) }));
   const concernIds = new Set<string>();
   for (const concern of concerns) {
     if (concernIds.has(concern.id)) throw new Error(`Node ${root.id}: duplicate concern ${concern.id}`);
@@ -190,14 +324,12 @@ export function designFromNodes(map: string, nodes: readonly GraphNode[]): { doc
     const target = byElement.get(node.answers as string) as Element;
     if (target.locked) warnings.push(`Node ${node.id} is open on locked element ${target.id}`);
   }
-  // Answered questions stay on the page beside open ones, with their latest answer.
-  const asked = nodes.filter(node => node.kind !== 'element' && node.mode === 'hitl' && node.answers && byElement.has(node.answers)
-    && (node.status === 'open' || node.status === 'claimed' || node.status === 'resolved'));
   for (const node of asked) {
     const target = byElement.get(node.answers as string) as Element;
     const { config, rest: prose } = configBlock(node, QUESTION_SUMMARY);
     const { rest, answer } = splitAnswers(prose);
     const value = parsed(node, QUESTION_SUMMARY, QuestionConfigSchema, config);
+    checkLinks(node.id, rest, linkable);
     const highlights = value.highlights?.map(passage => {
       const source = target.detailText ?? '';
       const start = source.indexOf(passage);
@@ -212,8 +344,9 @@ export function designFromNodes(map: string, nodes: readonly GraphNode[]): { doc
     });
   }
   // Lock state and questions live in the map inputs digest, so locking or answering never makes the open page stale.
-  const content = { id: map, name: root.title, summary: root.summary ?? root.title, detailText: rootBlock.rest || undefined, concerns, items: items.map(item => ({ ...item, source: undefined, resolved: undefined, locked: undefined, progress: undefined })) };
-  return { doc: { ...content, items, questions, sourceRevision: digest(content) }, warnings };
+  // Flows and goal text are design content, so approval covers them; goal status and the plan are map state, like questions.
+  const content = { id: map, name: root.title, summary: root.summary ?? root.title, detailText: rootBlock.rest || undefined, concerns, flows, goals: goals.map(goal => ({ ...goal, status: undefined })), items: items.map(item => ({ ...item, source: undefined, resolved: undefined, locked: undefined, progress: undefined })) };
+  return { doc: { ...content, items, questions, goals, plan, sourceRevision: digest(content) }, warnings };
 }
 
 const USER_FACING = new Set(['web', 'mobile', 'desktop', 'cli']);
@@ -232,10 +365,16 @@ export function designCheck(doc: DesignDoc): { blocking: string[]; warnings: str
     const facing = item.channels.filter(channel => USER_FACING.has(channel));
     if (item.kind !== 'external-system' && facing.length && !item.mocks.length) problems.push(`Element ${item.id} has a user-facing channel (${facing.join(', ')}) but no mock`);
     (item.locked ? warnings : blocking).push(...problems);
-    if (item.kind === 'store' && !item.mocks.length) warnings.push(`Store ${item.id} has no mock of its schema or structure`);
+    if (item.kind === 'store' && !item.mocks.length && !item.tables?.length) warnings.push(`Store ${item.id} has neither tables nor a mock of its schema or structure`);
   }
   const top = doc.items.filter(item => !item.parent).length;
   if (top > 7) warnings.push(`The top level has ${top} elements; nest related ones under a parent to keep it to seven or fewer`);
+  if (!doc.flows.length) warnings.push('The design has no flows; add a worked example under flows: in the root Design doc block');
+  if (!doc.plan.some(item => item.kind === 'work')) warnings.push('The map has no work nodes; the Plan view is empty');
+  // Readers see labels, never node ids, so a label that looks like an id tells them nothing.
+  const shown: [string, string][] = [[doc.id, doc.name], ...doc.items.map((item): [string, string] => [item.id, item.name]), ...doc.goals.map((goal): [string, string] => [goal.id, goal.label]),
+    ...doc.plan.map((item): [string, string] => [item.id, item.title]), ...doc.questions.map((question): [string, string] => [question.id, question.question])];
+  for (const [id, label] of shown) if (/^\d+$/.test(label) || label === id) warnings.push(`Node ${id} has the label "${label}", which reads as an id; give it a name a reader understands`);
   return { blocking, warnings };
 }
 
@@ -258,8 +397,8 @@ function markdownText(value: string): string {
   return value.replace(/[&<>]/g, char => `&#${char.charCodeAt(0)};`)
     .replace(/[\\`*{}[\]()#+!_|>~]/g, '\\$&').replace(/[\r\n]/g, ' ');
 }
-function itemDetail(doc: DesignDoc, item: Element): string {
-  return [item.location && `Location: ${markdownText(item.location)}`, item.detailText, ...doc.concerns.filter(c => c.elements.includes(item.id)).map(c => `## ${markdownText(c.name)}\n\n- Requirement: ${markdownText(c.requirement)}\n- Design response: ${markdownText(c.response)}\n- Applies to: ${c.elements.join(', ')}`)].filter(Boolean).join('\n\n');
+function itemDetail(doc: DesignDoc, item: Element, heading = '##'): string {
+  return [item.detailText, ...doc.concerns.filter(c => c.elements.includes(item.id)).map(c => `${heading} ${markdownText(c.name)}\n\n- Requirement: ${markdownText(c.requirement)}\n- Design response: ${markdownText(c.response)}\n- Applies to: ${c.elements.map(id => markdownText(doc.items.find(other => other.id === id)?.name ?? id)).join(', ')}`)].filter(Boolean).join('\n\n');
 }
 export function designDocToPack(doc: DesignDoc, orientation: DiagramOrientation = 'top-to-bottom'): AlignmentPack {
   const containers = new Set(doc.items.flatMap(item => item.parent ? [item.parent] : []));
@@ -267,7 +406,7 @@ export function designDocToPack(doc: DesignDoc, orientation: DiagramOrientation 
   const version = doc.sourceRevision.slice(0, 16);
   return AlignmentPackSchema.parse({
     packVersion: `${doc.id}@${version}`,
-    designDocument: { id: doc.id, name: doc.name, summary: doc.summary, detail: doc.detailText, questions: doc.questions },
+    designDocument: { id: doc.id, name: doc.name, summary: doc.summary, detail: doc.detailText, questions: doc.questions, goals: doc.goals, flows: doc.flows, plan: doc.plan },
     source: { map: { id: doc.name, version }, references: doc.items.map(item => ({ id: item.id, kind: 'design-element', title: item.name, uri: item.source ?? `Map node ${item.id}` })) },
     graph: {
       groups: [{ id: DESIGN_ROOT_GROUP, label: doc.name, summary: doc.summary, sourceRefs: [] }, ...doc.items.filter(item => containers.has(item.id)).map(item => ({ id: `design:container:${item.id}`, parentGroupId: item.parent ? `design:container:${item.parent}` : DESIGN_ROOT_GROUP, label: item.name, ownerNodeId: item.id, summary: item.summary, sourceRefs: [item.id] }))],
@@ -275,6 +414,7 @@ export function designDocToPack(doc: DesignDoc, orientation: DiagramOrientation 
         id: item.id, groupId: containers.has(item.id) ? `design:container:${item.id}` : item.parent ? `design:container:${item.parent}` : DESIGN_ROOT_GROUP, label: item.name, summary: item.summary,
         elementKind: item.kind, channels: item.channels, locked: item.locked, ...(item.change && { change: item.change }), technicalSummary: itemDetail(doc, item) || undefined, sourceRefs: [item.id],
         ...(item.mockSummaries?.length && { mocks: item.mockSummaries }), ...(item.progress && { progress: item.progress }),
+        ...(item.location && { location: item.location }), ...(item.tech && { tech: item.tech }), ...(item.tables && { tables: item.tables }),
       })),
       edges: edges.map(edge => ({ id: edge.id, fromNodeId: edge.from, toNodeId: edge.to, direction: edge.direction, relationship: 'design', label: edge.label, summary: edge.label, sourceRefs: [edge.from, edge.to] })), aggregateEdges: [],
     },
@@ -296,5 +436,33 @@ export function renderDesignDocMarkdown(doc: DesignDoc, orientation: DiagramOrie
   };
   walk();
   for (const edge of doc.items.flatMap(item => item.relationships)) lines.push(`    element_${edge.from} ${edge.direction === 'bidirectional' ? '<-->' : '-->'}|"${label(edge.label)}"| element_${edge.to}`);
-  return `# ${markdownText(doc.name)}\n\n${markdownText(doc.summary)}\n\n<!-- Generated from the map's element nodes; regenerate with design-doc --markdown -->\n\n\`\`\`mermaid\n${lines.join('\n')}\n\`\`\`\n\n${doc.detailText ?? ''}\n\n${doc.questions.length ? `## Questions\n\n${doc.questions.map(q => `### ${markdownText(q.question)}\n\n- Node: \`${q.id}\`\n- Target: \`${q.target.id}\`${q.answer !== undefined ? `\n- Answer: ${markdownText(q.answer) || 'given'}` : ''}${q.choices ? `\n- Answer format: ${q.multiple ? 'Select all that apply' : 'Choose one'}\n${q.choices.map(choice => `    - ${markdownText(choice)}`).join('\n')}\n    - Other (write in)` : '\n- Answer format: Free text'}`).join('\n\n')}\n\n` : ''}${doc.items.map(item => `## ${markdownText(item.name)}\n\n*${markdownText(item.summary)}*\n\n- Node: \`${item.id}\`\n- Kind: ${item.kind}${item.change ? `\n- Change: ${item.change}` : ''}\n- State: ${item.locked ? 'approved' : 'awaiting approval'}\n- Channels: ${item.channels.join(', ') || 'none'}\n\n${itemDetail(doc, item)}`).join('\n\n')}`.trimEnd() + '\n';
+  const name = (id: string) => markdownText(doc.items.find(item => item.id === id)?.name ?? id);
+  const goal = (item: DesignGoal) => [`#### ${markdownText(item.label)}`, `*${markdownText(item.summary)}*`,
+    `- Status: ${item.status}${item.parent ? `\n- Part of: ${markdownText(doc.goals.find(goal => goal.id === item.parent)?.label ?? '')}` : ''}`,
+    ...(item.hypothesis ? [`**Hypothesis**\n\n${item.hypothesis}`] : []), ...(item.doneWhen ? [`**Done when**\n\n${item.doneWhen}`] : [])].join('\n\n');
+  const table = (value: DesignTable) => [`#### Table ${markdownText(value.name)}`, ...(value.summary ? [markdownText(value.summary)] : []),
+    ['| Column | Type | Key | Nullable | References | Notes |', '| --- | --- | --- | --- | --- | --- |',
+      ...value.columns.map(column => `| ${[column.name, column.type, column.key ?? '', column.nullable ? 'yes' : '', column.references ?? '', column.notes ?? ''].map(markdownText).join(' | ')} |`)].join('\n')].join('\n\n');
+  const element = (item: Element) => [`### ${markdownText(item.name)}`, `*${markdownText(item.summary)}*`,
+    `- Kind: ${item.kind}${item.change ? `\n- Change: ${item.change}` : ''}\n- State: ${item.locked ? 'approved' : 'awaiting approval'}\n- Channels: ${item.channels.join(', ') || 'none'}${item.location ? `\n- Location: ${markdownText(item.location)}` : ''}${item.tech ? `\n- Tech: ${item.tech.map(markdownText).join(', ')}` : ''}`,
+    itemDetail(doc, item, '####'), ...(item.tables ?? []).map(table)].filter(Boolean).join('\n\n');
+  const steps = (list: FlowStep[], depth: number): string[] => list.flatMap((step, index) => {
+    const pad = '    '.repeat(depth);
+    const facts = [step.elements.length ? `Elements: ${step.elements.map(name).join(', ')}` : '', step.data ? `Data: ${markdownText(step.data)}` : ''].filter(Boolean);
+    return [`${pad}${index + 1}. **${markdownText(step.title)}**${facts.length ? ` (${facts.join('; ')})` : ''}`,
+      ...(step.detail ? ['', ...step.detail.split('\n').map(line => line && `${pad}    ${line}`), ''] : []), ...steps(step.steps ?? [], depth + 1)];
+  });
+  const flow = (value: DesignFlow) => `### ${markdownText(value.name)}\n\n${markdownText(value.example)}\n\n${steps(value.steps, 0).join('\n')}`;
+  // A blocker outside the plan is usually an unapproved element; a goal or anything else shows by its own name.
+  const task = (id: string) => markdownText(doc.plan.find(item => item.id === id)?.title ?? doc.goals.find(goal => goal.id === id)?.label ?? doc.items.find(item => item.id === id)?.name ?? id);
+  const plan = doc.plan.map((item, index) => `${index + 1}. **${markdownText(item.title)}** (${item.id}): ${[item.status, ...(item.estimate !== undefined ? [`${item.estimate} h estimate`] : []), ...(item.critical ? ['critical path'] : []), ...(item.blockedBy.length ? [`waits on ${item.blockedBy.map(task).join(', ')}`] : [])].join(', ')}`);
+  const question = (q: MapQuestion) => `### ${markdownText(q.question)}\n\n- About: ${name(q.target.id)}${q.answer !== undefined ? `\n- Answer: ${markdownText(q.answer) || 'given'}` : ''}${q.choices ? `\n- Answer format: ${q.multiple ? 'Select all that apply' : 'Choose one'}\n${q.choices.map(choice => `    - ${markdownText(choice)}`).join('\n')}\n    - Other (write in)` : '\n- Answer format: Free text'}`;
+  return [
+    `# ${markdownText(doc.name)}`, markdownText(doc.summary), "<!-- Generated from the map's nodes; regenerate with design-doc --markdown -->",
+    '## Overview', doc.detailText ?? '', ...(doc.goals.length ? ['### Goals', ...doc.goals.map(goal)] : []),
+    '## Architecture', `\`\`\`mermaid\n${lines.join('\n')}\n\`\`\``, ...doc.items.map(element),
+    ...(doc.flows.length ? ['## Workflow', ...doc.flows.map(flow)] : []),
+    ...(plan.length ? ['## Plan', plan.join('\n')] : []),
+    ...(doc.questions.length ? ['## Questions', ...doc.questions.map(question)] : []),
+  ].filter(Boolean).join('\n\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
 }

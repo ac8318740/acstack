@@ -15,6 +15,10 @@ blocked-by: []
 
 ```yaml
 kind: component
+tech:
+- Node.js 22
+- TypeScript
+- commander
 parent: '003'
 ```
 </details>

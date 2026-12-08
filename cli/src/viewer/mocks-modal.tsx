@@ -47,7 +47,7 @@ const commentsOn = (annotations: Annotation[], nodeId: string, path: string) =>
 // `comment` names a comment to reveal once the mock has loaded.
 export type MockLink = { nodeId: string; path: string; variant?: string; comment?: string };
 
-// Registers every element's mock capture once, so Lock and approval record it whichever drawer tab is showing.
+// Registers every element's mock capture once, so Lock and approval record it whichever tab is showing.
 export function useMockCaptures() {
   const review = useDesignReview();
   useEffect(() => {
@@ -60,7 +60,7 @@ export function useMockCaptures() {
 }
 
 /** Lists the mocks of each element in `nodeIds`, labelled by element; a click opens that mock's modal. */
-export function MocksTab({ nodeIds, empty, link, annotations, setAnnotations }: { nodeIds: string[]; empty: string; link?: MockLink } & Comments) {
+export function MocksTab({ nodeIds, empty, link, annotations, setAnnotations, heading }: { nodeIds: string[]; empty: string; link?: MockLink; heading?: string } & Comments) {
   const follow = (target?: MockLink) => {
     // A link opens even before the filter catches up with the element it selects.
     if (!target || !mocksFor(target.nodeId).some(mock => mock.path === target.path)) return null;
@@ -76,7 +76,7 @@ export function MocksTab({ nodeIds, empty, link, annotations, setAnnotations }: 
     <section className="section">
       {listed.map(nodeId => (
         <div key={nodeId} className="mock-group">
-          <h3 className="mock-group-title">{labelOf(nodeId)}</h3>
+          <h3 className="mock-group-title">{heading ?? labelOf(nodeId)}</h3>
           <ul className="mock-list">
             {mocksFor(nodeId).map(mock => {
               const count = commentsOn(annotations, nodeId, mock.path).length;
@@ -265,7 +265,7 @@ export function MocksModal({ nodeId, mocks, path, reveal, onPath, onClose, annot
   const stage = html !== undefined ? (
     <MockFrame key={`${mock.path}#${variant?.id ?? ''}`} path={mock.path} html={html} title={variant ? `${mock.title}, ${variant.label ?? variant.id}` : mock.title}
       picker={picker} marks={marks} tweaks={tweakPayload(tweaks, values, tokens)} control={frame} events={{
-        // A comment opened from the drawer flashes its element once the frame has drawn its marks.
+        // A comment opened from the comment list flashes its element once the frame has drawn its marks.
         onApplied: () => { const id = pendingReveal.current; pendingReveal.current = undefined; if (id && comments.some(comment => comment.id === id)) frame.current?.reveal(`${id}#0`); },
         onPicker: setPicker,
         onSelection: setPicked,

@@ -28,6 +28,50 @@ export const MapQuestionSchema = z.object({
 }).strict();
 export type MapQuestion = z.infer<typeof MapQuestionSchema>;
 
+// A store's database table, authored as `tables:` on a store element and checked by `--check`.
+export const DesignTableSchema = z.object({
+  name: z.string().min(1).max(200), summary: z.string().max(2000).optional(),
+  columns: z.array(z.object({
+    name: z.string().min(1).max(200), type: z.string().min(1).max(200), notes: z.string().max(2000).optional(),
+    key: z.literal('primary').optional(), nullable: z.boolean().optional(),
+    // `table.column` of a table on any store in the design.
+    references: z.string().min(1).max(400).optional(),
+  }).strict()).min(1).max(200),
+}).strict();
+export type DesignTable = z.infer<typeof DesignTableSchema>;
+
+// One step of a worked example. `id` is positional (`<flow>.<n>[.<m>...]`), so prose links to `#<id>`.
+export type FlowStep = { id: string; title: string; detail?: string; data?: string; elements: string[]; edges: string[]; steps?: FlowStep[] };
+const FlowStepSchema: z.ZodType<FlowStep> = z.lazy(() => z.object({
+  id: z.string().min(1).max(120), title: z.string().min(1).max(500), detail: z.string().max(16000).optional(), data: z.string().max(2000).optional(),
+  // Elements that act in the step, and the declared connections between them that the canvas lights.
+  elements: z.array(z.string().min(1)).max(20), edges: z.array(z.string().min(1)).max(40),
+  steps: z.array(FlowStepSchema).max(50).optional(),
+}).strict());
+export const DesignFlowSchema = z.object({
+  id: z.string().min(1).max(80), name: z.string().min(1).max(200), example: z.string().min(1).max(4000), steps: z.array(FlowStepSchema).min(1).max(50),
+}).strict();
+export type DesignFlow = z.infer<typeof DesignFlowSchema>;
+/** Every step, parents before their children. */
+export const flowSteps = (steps: readonly FlowStep[]): FlowStep[] => steps.flatMap(step => [step, ...flowSteps(step.steps ?? [])]);
+
+// A goal node from the map: an outcome its parent goal (or the root) needs. Status rolls up from its subtree's work.
+export const DesignGoalSchema = z.object({
+  id: z.string().min(1), label: z.string().min(1), summary: z.string().min(1), parent: z.string().min(1).optional(),
+  hypothesis: z.string().optional(), doneWhen: z.string().optional(), status: z.enum(['todo', 'in-progress', 'done']),
+}).strict();
+export type DesignGoal = z.infer<typeof DesignGoalSchema>;
+
+// One row of the task map, in dependency order: work, or a question still blocking it. `unclear` is a fog node.
+export const PlanItemSchema = z.object({
+  id: z.string().min(1), kind: z.enum(['work', 'decision', 'research']), title: z.string().min(1), summary: z.string().optional(),
+  status: z.enum(['todo', 'in-progress', 'done', 'blocked', 'unclear']),
+  // The element, goal, or root node the item answers.
+  answers: z.string().min(1).optional(), blockedBy: z.array(z.string().min(1)).max(200),
+  estimate: z.number().positive().optional(), critical: z.boolean(),
+}).strict();
+export type PlanItem = z.infer<typeof PlanItemSchema>;
+
 const SourceReferenceSchema = z
   .object({
     id: z.string().min(1),
@@ -61,6 +105,10 @@ const AlignmentNodeSchema = z
     // How the design changes this element in the current system.
     change: z.enum(['added', 'changed', 'removed']).optional(),
     mocks: z.array(MockSummarySchema).max(50).optional(),
+    // Platform from the element's `location`, then platforms, packages, and libraries from `tech`.
+    location: z.string().min(1).optional(),
+    tech: z.array(z.string().min(1).max(200)).max(50).optional(),
+    tables: z.array(DesignTableSchema).max(100).optional(),
     // Work nodes targeting a design element, for the viewer's progress badge and list.
     progress: z.array(z.object({ id: z.string().min(1), title: z.string().min(1), status: z.enum(['todo', 'in-progress', 'done', 'blocked']) }).strict()).max(200).optional(),
     summary: z.string().min(1),
@@ -121,7 +169,8 @@ const ViewStateSchema = z
 export const ReviewAnnotationSchema = z
   .object({
     packVersion: z.string().min(1),
-    target: z.object({ type: z.enum(['node', 'group', 'edge', 'aggregateEdge']), id: z.string().min(1) }).strict(),
+    // `step` is a flow step id; `task` is a goal or plan item id.
+    target: z.object({ type: z.enum(['node', 'group', 'edge', 'aggregateEdge', 'step', 'task']), id: z.string().min(1) }).strict(),
     selectedText: z.string().min(1).optional(),
     sourceRef: z.string().min(1).optional(),
     // A comment on an element's mock anchors here. No selections means the whole mock.
@@ -147,6 +196,9 @@ export const AlignmentPackSchema = z
     designDocument: z.object({
       id: z.string().min(1), name: z.string().min(1), summary: z.string().min(1), detail: z.string().optional(),
       questions: z.array(MapQuestionSchema).max(100).optional(),
+      goals: z.array(DesignGoalSchema).max(200).optional(),
+      flows: z.array(DesignFlowSchema).max(20).optional(),
+      plan: z.array(PlanItemSchema).max(500).optional(),
     }).strict().optional(),
     packVersion: z.string().min(1),
     source: z

@@ -79,7 +79,7 @@ it('does not capture adjacent text nodes that only touch selection boundaries', 
   range.setEnd(element.nodes[1], 5);
   expect(captureQuoteAnchor(range as unknown as Range, annotation().target, 'quote')).toEqual({ prefix: 'Before ', suffix: ' after' });
 });
-it('scopes targets, excludes measurement/UI hosts, and accepts legitimate card/drawer copies', () => {
+it('scopes targets, excludes measurement/UI hosts, and accepts legitimate card and reading-pane copies', () => {
   host(['😀 multi node']);
   host(['😀 multi node']);
   host(['😀 multi node'], true);

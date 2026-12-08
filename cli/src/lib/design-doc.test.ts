@@ -134,7 +134,7 @@ describe('design docs built from map nodes', () => {
     // Work and notes are not questions: they never hold approval. Work is progress only, on loose (002) and locked (003) elements alike; a question still holds approval.
     expect(targetingNodes(nodes).map(n => n.id)).toEqual(['016']);
     expect(warnings).toEqual(['Node 016 is open on locked element 003']);
-    expect(doc.sourceRevision).toBe(build(fixture()).doc.sourceRevision);
+    expect(build(nodes.map(n => n.id === '013' ? { ...n, status: 'claimed' as const } : n)).doc.sourceRevision).toBe(doc.sourceRevision);
   });
   it('checks mocks, locations, and top-level size; locked elements only warn', () => {
     const root = node('001', { kind: 'destination', answers: undefined, title: 'Example' });
@@ -154,13 +154,15 @@ describe('design docs built from map nodes', () => {
         'External system 004 has no location; name its technology and where it lives',
       ],
       warnings: [
-        'Store 003 has no mock of its schema or structure',
+        'Store 003 has neither tables nor a mock of its schema or structure',
         'Store 005 has no location; name its technology and where it lives',
-        'Store 005 has no mock of its schema or structure',
+        'Store 005 has neither tables nor a mock of its schema or structure',
+        'The design has no flows; add a worked example under flows: in the root Design doc block',
+        'The map has no work nodes; the Plan view is empty',
       ],
     });
     const wide = [root, ...Array.from({ length: 8 }, (_, index) => element(`0${index + 10}`, `kind: component\nconnections: [{to: ${index ? '010' : '011'}, direction: one-way, label: Uses}]`))];
-    expect(designCheck(build(wide).doc).warnings).toEqual(['The top level has 8 elements; nest related ones under a parent to keep it to seven or fewer']);
+    expect(designCheck(build(wide).doc).warnings).toContain('The top level has 8 elements; nest related ones under a parent to keep it to seven or fewer');
     expect(() => build([root, element('002', 'kind: component\nchange: moved')])).toThrow(/change/);
   });
   it('passes the public example through the clarity checks', () => {
@@ -192,6 +194,12 @@ describe('design docs built from map nodes', () => {
     expect(doc.concerns.find(concern => concern.id === 'offline-review')?.elements).toEqual([EX['review-runtime'], EX.viewer, EX['design-source']]);
     expect(pack.graph.nodes.find(node => node.id === EX.viewer)?.technicalSummary).toContain('Design response:');
     expect(renderDesignDocMarkdown(doc)).toBe(readFileSync(join(EXAMPLE_ROOT, 'README.md'), 'utf8'));
+    // It exercises every view: a flow with nested steps, goals, a plan with a blocking decision, and store tables.
+    expect(doc.flows.map(flow => flow.steps.length)).toEqual([6]);
+    expect(doc.goals.map(goal => [goal.id, goal.parent, goal.status])).toEqual([['011', undefined, 'in-progress'], ['012', '011', 'in-progress'], ['013', undefined, 'done']]);
+    expect(doc.plan.find(item => item.kind === 'decision')).toMatchObject({ id: '019', status: 'todo' });
+    expect(doc.plan.some(item => item.critical)).toBe(true);
+    expect(doc.items.find(item => item.id === EX['design-source'])?.tables?.map(table => table.name)).toEqual(['nodes', 'node_blockers']);
   });
   it('lays out the worked example at useful initial depth and every component expansion', async () => {
     const doc = exampleDesign();
@@ -258,5 +266,168 @@ describe('what an approval covers', () => {
     expect(edit({ title: 'The runner' })).not.toBe(base);
     expect(edit({ body: fixture()[1].body!.replace('App detail', 'App detail, revised') })).not.toBe(base);
     expect(edit({ body: fixture()[1].body!.replace('map diagram', 'a regenerated map diagram') })).toBe(base);
+  });
+});
+
+describe('the multi-view design doc', () => {
+  const root = (yaml: string, prose = 'Overview') => node('001', { kind: 'destination', answers: undefined, title: 'Example', summary: 'A reviewable design', body: `${prose}\n\n${block('Design doc', yaml)}` });
+  const element = (id: string, yaml: string, fields: Partial<GraphNode> = {}) => node(id, { body: block('Design element', yaml), ...fields });
+  const base = () => [
+    element('002', 'kind: component\ntech: [React 19, zod]\nconnections: [{to: 003, direction: one-way, label: Writes}, {to: 004, direction: one-way, label: Calls}]', { label: 'Shop', summary: 'Takes orders' }),
+    element('003', 'kind: store\nlocation: PostgreSQL\ntables:\n  - name: orders\n    columns: [{name: id, type: uuid, key: primary}, {name: customer, type: uuid, references: customers.id}]\n  - name: customers\n    columns: [{name: id, type: uuid, key: primary}]', { label: 'Orders', summary: 'Keeps orders' }),
+    element('004', 'kind: external-system\nlocation: Stripe', { label: 'Payments', summary: 'Charges cards' }),
+  ];
+  const FLOW = 'flows:\n  - id: checkout\n    name: Checkout\n    example: Ada buys a lamp\n    steps:\n      - {title: Pay, elements: [002, 004], steps: [{title: Charge, detail: "See [orders](#003)", elements: [002]}]}\n      - {title: Save, data: order row, elements: [002, 003, 004]}';
+
+  it('carries location, tech, and tables on pack nodes and leaves location out of the prose', () => {
+    const pack = designDocToPack(build([root(''), ...base()]).doc);
+    const store = pack.graph.nodes.find(n => n.id === '003')!;
+    expect(store).toMatchObject({ location: 'PostgreSQL', tables: [expect.objectContaining({ name: 'orders' }), expect.objectContaining({ name: 'customers' })] });
+    expect(store.technicalSummary ?? '').not.toContain('Location');
+    expect(pack.graph.nodes.find(n => n.id === '002')!.tech).toEqual(['React 19', 'zod']);
+  });
+  it.each([
+    ['tables on a component', (yaml: string) => yaml.replace('kind: store', 'kind: component'), /tables belong on a store/],
+    ['a table declared twice', (yaml: string) => yaml.replace('name: customers', 'name: orders'), /table orders is declared twice/],
+    ['a repeated column', (yaml: string) => yaml.replace('name: customer,', 'name: id,'), /orders repeats column id/],
+    ['a dangling reference', (yaml: string) => yaml.replace('customers.id', 'customers.email'), /references customers\.email/],
+  ])('rejects %s', (_name, mutate, error) => {
+    const nodes = base().map(n => n.id === '003' ? { ...n, body: mutate(n.body!) } : n);
+    expect(() => build([root(''), ...nodes])).toThrow(error);
+  });
+
+  it('builds flows with positional step ids and the declared connections between each step\'s elements', () => {
+    const { doc } = build([root(FLOW), ...base()]);
+    expect(doc.flows).toEqual([{ id: 'checkout', name: 'Checkout', example: 'Ada buys a lamp', steps: [
+      { id: 'checkout.1', title: 'Pay', elements: ['002', '004'], edges: ['002-004'], steps: [{ id: 'checkout.1.1', title: 'Charge', detail: 'See [orders](#003)', elements: ['002'], edges: [] }] },
+      { id: 'checkout.2', title: 'Save', data: 'order row', elements: ['002', '003', '004'], edges: ['002-003', '002-004'] },
+    ] }]);
+    expect(designDocToPack(doc).designDocument?.flows).toEqual(doc.flows);
+    // Flows are design content: approval covers them.
+    expect(doc.sourceRevision).not.toBe(build([root(FLOW.replace('Ada buys', 'Bo buys')), ...base()]).doc.sourceRevision);
+  });
+  it.each([
+    ['an unknown element', FLOW.replace('[002, 003, 004]', '[002, 099]'), /flow step checkout\.2 element 099 is not a design element/],
+    ['a duplicate flow id', `${FLOW}\n  - {id: checkout, name: Again, example: Twice, steps: [{title: X, elements: []}]}`, /duplicate flow checkout/],
+    ['nesting past three levels', FLOW.replace('elements: [002]}', 'elements: [002], steps: [{title: C, elements: [], steps: [{title: D, elements: []}]}]}'), /checkout\.1\.1\.1\.1 nests deeper than three levels/],
+  ])('rejects a flow with %s', (_name, yaml, error) => {
+    expect(() => build([root(yaml), ...base()])).toThrow(error);
+  });
+  it('rejects an out-of-scope flow element', () => {
+    const nodes = [root(FLOW.replace('[002, 003, 004]', '[002, 005]')), ...base(), element('005', 'kind: actor\nconnections: [{to: 002, direction: one-way, label: Uses}]', { status: 'out-of-scope' })];
+    expect(() => build(nodes)).toThrow(/005 is out of scope/);
+  });
+
+  it('fails on a dead prose link and accepts links to whatever the viewer shows', () => {
+    const shown = [...base(), node('010', { kind: 'goal', label: 'Sell', summary: 'S' }), node('020', { kind: 'work', mode: 'afk', answers: '001' }),
+      node('030', { kind: 'decision', answers: '002', title: 'Which?' }), node('031', { kind: 'decision', answers: '001', status: 'resolved' }),
+      node('032', { kind: 'notes', answers: '001' }), node('033', { kind: 'work', mode: 'afk', answers: '001', status: 'out-of-scope' })];
+    const ok = [root(FLOW, 'See [root](#001) [flow](#checkout) [pay](#checkout.1) [store](#003) [goal](#010) [work](#020) [question](#030)'), ...shown];
+    expect(() => build(ok)).not.toThrow();
+    for (const settled of ['031', '032', '033']) expect(designFromNodes('m', [root(FLOW, `See [x](#${settled})`), ...shown]).warnings).toContain(`Node 001: link #${settled} names a node no tab shows, so it reads as plain text`);
+    expect(() => build([root(FLOW.replace('Ada buys a lamp', '"Ada buys [one](#999)"')), ...base()])).toThrow(/Node 001: dead link #999 in flow checkout example/);
+    expect(() => build([root(''), ...base(), node('010', { kind: 'goal', label: 'Sell', summary: 'S', body: '## Done when\n\nSee [x](#998)' })])).toThrow(/Node 010: dead link #998/);
+    expect(() => build([root(FLOW, 'See [x](#checkout.9)'), ...base()])).toThrow(/Node 001: dead link #checkout\.9/);
+    expect(() => build([root(FLOW.replace('#003', '#404')), ...base()])).toThrow(/Node 001: dead link #404 in flow step checkout\.1\.1/);
+    expect(() => build([root(''), ...base().map(n => n.id === '004' ? { ...n, body: `[gone](#777)\n\n${n.body}` } : n)])).toThrow(/Node 004: dead link #777/);
+    expect(() => build([root(''), ...base(), node('030', { kind: 'decision', answers: '002', body: 'Compare [it](#888)' })])).toThrow(/Node 030: dead link #888/);
+  });
+
+  it('derives goals with their parent goal, sections, and status rolled up from the work under them', () => {
+    const nodes = [root(''), ...base().map(n => n.id === '004' ? { ...n, answers: '010' } : n),
+      node('010', { kind: 'goal', label: 'Sell', summary: 'People can buy', body: '## Hypothesis\n\nPeople want lamps\n\n## Done when\n\n- 10 orders a day' }),
+      node('011', { kind: 'goal', answers: '010', label: 'Pay', summary: 'Payment works' }),
+      node('012', { kind: 'goal', answers: '002', label: 'Fast', summary: 'Pages are fast' }),
+      node('013', { kind: 'goal', label: 'Empty', summary: 'Nothing yet' }),
+      node('020', { kind: 'work', mode: 'afk', answers: '011', status: 'resolved' }),
+      node('021', { kind: 'work', mode: 'afk', answers: '004', status: 'claimed' }),
+      node('022', { kind: 'work', mode: 'afk', answers: '012', status: 'resolved' }),
+      node('023', { kind: 'work', mode: 'afk', answers: '013', status: 'out-of-scope' }),
+    ];
+    const { doc } = build(nodes);
+    expect(doc.goals).toEqual([
+      { id: '010', label: 'Sell', summary: 'People can buy', hypothesis: 'People want lamps', doneWhen: '- 10 orders a day', status: 'in-progress' },
+      { id: '011', label: 'Pay', summary: 'Payment works', parent: '010', status: 'done' },
+      { id: '012', label: 'Fast', summary: 'Pages are fast', status: 'done' },
+      { id: '013', label: 'Empty', summary: 'Nothing yet', status: 'todo' },
+    ]);
+    // An element answering a goal still gets its work as progress.
+    expect(doc.items.find(item => item.id === '004')?.progress).toEqual([{ id: '021', title: 'Node 021', status: 'in-progress' }]);
+    expect(designDocToPack(doc).designDocument?.goals).toEqual(doc.goals);
+  });
+
+  it('plans work and the open questions blocking it, in dependency order, with estimates and the critical path', () => {
+    const nodes = [root(''), ...base(),
+      node('010', { kind: 'goal', label: 'Sell', summary: 'People can buy' }),
+      node('020', { kind: 'work', mode: 'afk', answers: '010', title: 'Build checkout', blockedBy: ['021', '030'], estimate: 5 }),
+      node('021', { kind: 'work', mode: 'afk', answers: '002', title: 'Add schema', status: 'resolved', estimate: 2 }),
+      node('022', { kind: 'work', mode: 'afk', answers: '002', title: 'Spike', status: 'fog' }),
+      node('023', { kind: 'work', mode: 'afk', answers: '002', title: 'Dropped', status: 'out-of-scope' }),
+      node('024', { kind: 'work', mode: 'afk', answers: '003', title: 'Index', status: 'claimed' }),
+      node('025', { kind: 'work', mode: 'afk', answers: '003', title: 'Migrate', blockedBy: ['003'] }),
+      node('030', { kind: 'decision', answers: '010', title: 'Which provider?', blockedBy: ['031'] }),
+      node('031', { kind: 'research', mode: 'afk', answers: '010', title: 'Compare fees' }),
+      node('032', { kind: 'decision', answers: '010', title: 'Settled', status: 'resolved' }),
+      node('033', { kind: 'decision', answers: '010', title: 'Unrelated' }),
+    ];
+    const { doc } = build(nodes);
+    expect(doc.plan.map(item => [item.id, item.kind, item.status, item.blockedBy])).toEqual([
+      ['021', 'work', 'done', []], ['022', 'work', 'unclear', []], ['024', 'work', 'in-progress', []], ['025', 'work', 'blocked', ['003']],
+      ['031', 'research', 'todo', []], ['030', 'decision', 'blocked', ['031']], ['020', 'work', 'blocked', ['021', '030']],
+    ]);
+    expect(doc.plan.find(item => item.id === '020')).toMatchObject({ title: 'Build checkout', answers: '010', estimate: 5, critical: true });
+    expect(doc.plan.filter(item => item.critical).map(item => item.id).sort()).toEqual(['020', '030', '031']);
+    expect(designDocToPack(doc).designDocument?.plan).toEqual(doc.plan);
+    // Work is the plan: it never changes what approval covers.
+    expect(doc.sourceRevision).toBe(build(nodes.filter(n => n.kind !== 'work' && n.kind !== 'decision' && n.kind !== 'research')).doc.sourceRevision);
+  });
+
+  it('warns when the design has no flows, no work, or a store with neither tables nor a mock', () => {
+    const bare = base().map(n => n.id === '003' ? { ...n, body: block('Design element', 'kind: store\nlocation: Disk') } : n);
+    expect(designCheck(build([root(''), ...bare]).doc).warnings).toEqual([
+      'Store 003 has neither tables nor a mock of its schema or structure',
+      'The design has no flows; add a worked example under flows: in the root Design doc block',
+      'The map has no work nodes; the Plan view is empty',
+    ]);
+    expect(designCheck(build([root(FLOW), ...base(), node('020', { kind: 'work', mode: 'afk', answers: '001' })]).doc).warnings).toEqual([]);
+  });
+
+  it('covers goal text in approval but not goal status', () => {
+    const goal = (fields: Partial<GraphNode>, work: Partial<GraphNode> = {}) => [root(''), ...base(), node('010', { kind: 'goal', label: 'Sell', summary: 'People can buy', ...fields }), node('020', { kind: 'work', mode: 'afk', answers: '010', ...work })];
+    const revision = build(goal({})).doc.sourceRevision;
+    expect(build(goal({ summary: 'People can buy lamps' })).doc.sourceRevision).not.toBe(revision);
+    expect(build(goal({}, { status: 'resolved' })).doc.sourceRevision).toBe(revision);
+  });
+  it('warns when a reader-facing label reads as an id', () => {
+    const nodes = [root(''), ...base().map(n => n.id === '004' ? { ...n, label: '004' } : n), node('010', { kind: 'goal', label: '42', summary: 'S' }), node('020', { kind: 'work', mode: 'afk', answers: '001', title: '020' })];
+    expect(designCheck(build(nodes).doc).warnings.filter(warning => warning.includes('reads as an id'))).toEqual([
+      'Node 004 has the label "004", which reads as an id; give it a name a reader understands',
+      'Node 010 has the label "42", which reads as an id; give it a name a reader understands',
+      'Node 020 has the label "020", which reads as an id; give it a name a reader understands',
+    ]);
+  });
+  it('writes Overview, Architecture, Workflow, and Plan sections in the Markdown companion', () => {
+    const nodes = [root(FLOW), ...base(),
+      node('010', { kind: 'goal', label: 'Sell', summary: 'People can buy', body: '## Done when\n\nTen orders' }),
+      node('020', { kind: 'work', mode: 'afk', answers: '010', title: 'Build checkout', estimate: 5 }),
+    ];
+    const markdown = renderDesignDocMarkdown(build(nodes).doc);
+    const at = (text: string) => markdown.indexOf(text);
+    expect(at('## Overview')).toBeGreaterThan(-1);
+    expect(at('## Overview')).toBeLessThan(at('## Architecture'));
+    expect(at('## Architecture')).toBeLessThan(at('## Workflow'));
+    expect(at('## Workflow')).toBeLessThan(at('## Plan'));
+    expect(markdown).toContain('#### Sell');
+    expect(markdown).toContain('Ten orders');
+    expect(markdown).toContain('- Tech: React 19, zod');
+    expect(markdown).toContain('- Location: PostgreSQL');
+    expect(markdown).toContain('| customer | uuid |  |  | customers.id |  |');
+    expect(markdown).toContain('1. **Pay** (Elements: Shop, Payments)\n');
+    expect(markdown).toContain('    1. **Charge** (Elements: Shop)\n');
+    expect(markdown).toContain('2. **Save** (Elements: Shop, Orders, Payments; Data: order row)');
+    expect(markdown).toContain('1. **Build checkout** (020): todo, 5 h estimate, critical path');
+    // Readers see labels; ids appear only in Plan rows.
+    expect(markdown.slice(0, at('## Plan'))).not.toMatch(/(?<![#\w])0\d\d(?!\w)/);
+    expect(renderDesignDocMarkdown(build(fixture()).doc)).toContain('- Applies to: App, Data');
   });
 });
