@@ -42,30 +42,33 @@ beforeEach(() => {
   hooks.slots = [];
   hooks.cursor = 0;
   hooks.effects = [];
-  vi.stubGlobal('document', { querySelector: () => null, getElementById: () => ({ textContent: JSON.stringify({ packVersion: 'v1', viewState: {}, source: { map: { id: 'design' } }, graph: { nodes: [], groups: [], edges: [] } }) }) });
+  const listen = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
+  vi.stubGlobal('window', listen);
+  vi.stubGlobal('location', { hash: '#review' });
+  vi.stubGlobal('document', { ...listen, querySelector: () => null, getElementById: () => ({ textContent: JSON.stringify({ packVersion: 'v1', viewState: {}, source: { map: { id: 'design' } }, graph: { nodes: [], groups: [], edges: [] } }) }) });
 });
 afterEach(() => { vi.unstubAllGlobals(); });
-it('shares one main callback across both surfaces, changes only comment, and reloads existing storage', async () => {
+it('shares one main callback between Review and saved-quote popups, changes only comment, and reloads existing storage', async () => {
   const storage = new Map([['alignment-pack:v1:annotations', JSON.stringify([first, other])]]);
   vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) });
-  const { Drawer } = await import('../drawer.js');
+  const { Review } = await import('../doc-views.js');
   const { usePostedComments } = await import('../posted-comments.js');
   await import('../main.js');
   const strict = root.render.mock.calls[0][0] as ReactElement<{ children: ReactElement }>;
   const provider = strict.props.children as ReactElement<{ children: ReactElement }>;
   const App = provider.props.children.type as () => ReactNode;
-  const drawer = () => elements(rerender(App)).find(node => node.type === Drawer)!;
-  const original = drawer();
+  const review = () => elements(rerender(App)).find(node => node.type === Review)!;
+  const original = review();
   expect(vi.mocked(usePostedComments).mock.lastCall?.[3]).toBe(original.props.onEdit);
   original.props.onEdit!(first.id, 'Updated feedback');
-  expect(drawer().props.annotations).toEqual([{ ...first, comment: 'Updated feedback' }, other]);
-  expect(vi.mocked(usePostedComments).mock.lastCall?.[0]).toEqual(drawer().props.annotations);
-  hooks.effects[0](); // useStored persists the value through its existing effect.
+  expect(review().props.annotations).toEqual([{ ...first, comment: 'Updated feedback' }, other]);
+  expect(vi.mocked(usePostedComments).mock.lastCall?.[0]).toEqual(review().props.annotations);
+  for (const effect of hooks.effects) effect(); // useStored persists the value through its existing effect.
   hooks.slots = []; // A fresh mount reads the saved browser value.
-  expect(drawer().props.annotations).toEqual([{ ...first, comment: 'Updated feedback' }, other]);
+  expect(review().props.annotations).toEqual([{ ...first, comment: 'Updated feedback' }, other]);
 });
 it('edits the matching Comments entry and leaves cancelled text unchanged', async () => {
-  const { Comments } = await import('../drawer.js');
+  const { Comments } = await import('../comments.js');
   const { CommentEditor } = await import('../comment-editor.js');
   const onEdit = vi.fn();
   const render = () => elements(rerender(() => Comments({ annotations: [first, other], onEdit, onDelete: vi.fn(), onSelect: vi.fn() })));
@@ -98,7 +101,7 @@ it('puts accessible pencil and X actions in the popup header, with Edit before C
 });
 
 it('puts the matching edit icon beside Delete in each Comments header', async () => {
-  const { Comments } = await import('../drawer.js');
+  const { Comments } = await import('../comments.js');
   const tree = elements(rerender(() => Comments({ annotations: [first], onEdit: vi.fn(), onDelete: vi.fn(), onSelect: vi.fn() })));
   const item = tree.find(node => node.type === 'li')!;
   const header = Children.toArray(item.props.children)[0];

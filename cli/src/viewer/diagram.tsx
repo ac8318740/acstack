@@ -8,13 +8,14 @@ import { useQuestionCounts } from './design-questions.js';
 import { ElementMetadata } from './element-metadata.js';
 import { CARD_WIDTH, commentsOn, diagramBounds, fitViewport, LABEL_WIDTH, revealViewport, type Diagram as DiagramModel, type DiagramEdge, type DiagramNode, type MeasuredGeometry } from './alignment-graph.js';
 import type { DiagramOrientation } from '../lib/alignment-packs.js';
-import { pack } from './pack.js';
+import { labelOf, pack } from './pack.js';
+import type { VisibleHighlight } from './doc-model.js';
 import { DESIGN_ROOT_GROUP } from '../lib/alignment-review-protocol.js';
 
 export type Zoom = 'business' | 'technical';
 export type ViewportAnchor = { key: string; before: DiagramModel; node: Pick<DiagramNode, 'id' | 'x' | 'y'> };
 type Actions = { onToggle: (groupId: string) => void; onSelect: (id: string) => void; onAnnotate: (id: string) => void; onQuestions: (id: string) => void };
-type BoxData = DiagramNode & Actions & { zoom: Zoom; dimmed: boolean; comments: number; questions: number; orientation?: DiagramOrientation };
+type BoxData = DiagramNode & Actions & { zoom: Zoom; dimmed: boolean; highlighted?: boolean; comments: number; questions: number; orientation?: DiagramOrientation };
 type RouteData = DiagramEdge & Actions & { state: 'idle' | 'active' | 'dimmed'; selectId: string; comments: number; questions: number; selected: boolean };
 const ACCENT = 'oklch(42% 0.14 262)';
 const EDGE = 'oklch(55% 0.035 262)';
@@ -24,7 +25,9 @@ const noActions: Actions = { onToggle: () => {}, onSelect: () => {}, onAnnotate:
 
 function sourceFile(nodeId: string): string | undefined {
   const refs = pack.graph.nodes.find(node => node.id === nodeId)?.sourceRefs ?? [];
-  return pack.source.references.filter(ref => refs.includes(ref.id)).map(ref => ref.uri).join(' · ');
+  return pack.source.references.filter(ref => refs.includes(ref.id))
+    // The pack falls back to "Map node <id>" when a node has no file; readers see its title instead.
+    .map(ref => ref.uri.replace(/^Map node (.+)$/, (_, id: string) => labelOf(id))).join(' · ');
 }
 function AnnotateButton({ onClick, label }: { onClick: () => void; label: string }) {
   return <div className="annotation-actions nodrag nopan" role="group" aria-label={label.replace('Comment on ', 'Actions for ')}>
@@ -42,7 +45,7 @@ function BoxContent({ data }: { data: BoxData }) {
   const folded = data.kind === 'folded-group';
   const ref = data.ownerNodeId ?? data.refId;
   const technical = data.zoom === 'technical';
-  const meta = technical ? [ref, sourceFile(ref)].filter(Boolean).join(' · ') : undefined;
+  const meta = technical ? sourceFile(ref) || undefined : undefined;
   return <div className={`${framed ? 'group-content' : 'card-content'}${data.questions ? ' has-questions' : ''}`}>
     <div className="box-text nodrag nopan" data-annotate-type={data.ownerNodeId || !framed && !folded ? 'node' : 'group'} data-annotate-id={ref}>
       <div className="box-heading">
@@ -65,7 +68,7 @@ function BoxContent({ data }: { data: BoxData }) {
   </div>;
 }
 function ItemBox({ data, selected }: NodeProps<Node<BoxData>>) {
-  return <div className={`box${data.kind === 'folded-group' ? ' folded' : ''}${selected ? ' selected' : ''}${data.dimmed ? ' dimmed' : ''}`} data-change={data.change} onClick={() => !window.getSelection()?.toString() && data.onSelect(data.id)}>
+  return <div className={`box${data.kind === 'folded-group' ? ' folded' : ''}${selected ? ' selected' : ''}${data.dimmed ? ' dimmed' : ''}${data.highlighted ? ' highlighted' : ''}`} data-change={data.change} onClick={() => !window.getSelection()?.toString() && data.onSelect(data.id)}>
     <Handle type="target" position={data.orientation === 'left-to-right' ? Position.Left : Position.Top} /><BoxContent data={data} /><Handle type="source" position={data.orientation === 'left-to-right' ? Position.Right : Position.Bottom} />
   </div>;
 }
@@ -155,7 +158,9 @@ function RestoreToggleFocus({ diagram, layoutKey, requestedKey, expanded, pendin
   return null;
 }
 
-export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selected, onSelect, onAnnotate, onQuestions = () => {}, commentCounts, layoutKey = '', anchor, contentZoom = zoom, orientation = 'top-to-bottom', reveal }: {
+export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selected, onSelect, onAnnotate, onQuestions = () => {}, commentCounts, layoutKey = '', anchor, contentZoom = zoom, orientation = 'top-to-bottom', reveal, highlight }: {
+  /** Cards and arrows to emphasise while the rest fades, such as a workflow step's elements. Wins over the selection. */
+  highlight?: VisibleHighlight | null;
   /** A card to bring into view once the layout holds it, such as an approval blocker's element. */
   reveal?: { id: string };
   diagram: DiagramModel; expanded: string[]; setExpanded: (ids: string[], anchorId?: string) => void; zoom: Zoom; setZoom: (zoom: Zoom) => void; anchor?: ViewportAnchor | null;
@@ -194,7 +199,8 @@ export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selecte
     if (!keepFocus) pending.current = null;
     userMoved.current = false;
     const { top, bottom, x } = fitPadding();
-    if (!latest.current.nodes.length || !canvas.current) return;
+    // A collapsed canvas has no area to fit; the resize observer refits when it reopens.
+    if (!latest.current.nodes.length || !canvas.current || canvas.current.clientWidth < 50) return;
     // React Flow's fitView sees only cards, so labels beside them could fall off screen.
     const area = { x, y: top, width: canvas.current.clientWidth - 2 * x, height: canvas.current.clientHeight - top - bottom };
     void setViewport(fitViewport(diagramBounds(latest.current), area, 0.15, 1.25), { duration: animate && !reducedMotion() ? 200 : 0 });
@@ -259,10 +265,10 @@ export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selecte
     const zIndex = node.kind === 'group' ? depth - diagram.nodes.length : 1;
     return { id: node.id, type: node.kind, parentId: node.parentId, position: { x: node.x - (parent?.x ?? 0), y: node.y - (parent?.y ?? 0) }, initialWidth: node.width, initialHeight: node.height,
       // Every render passes new node objects; without `measured`, ReactFlow drops each node's handle bounds and hides its edges until that node happens to resize.
-      measured: { width: node.width, height: node.height }, style: { width: node.width, height: node.height }, selectable: true, draggable: false, selected: node.id === selected, zIndex, data: { ...node, ...actions, orientation, zoom: contentZoom, dimmed: Boolean(selected) && !linked.has(node.id), comments, questions: questionCounts.get(node.id) ?? 0 } };
+      measured: { width: node.width, height: node.height }, style: { width: node.width, height: node.height }, selectable: true, draggable: false, selected: node.id === selected, zIndex, data: { ...node, ...actions, orientation, zoom: contentZoom, dimmed: highlight ? !highlight.nodes.has(node.id) : Boolean(selected) && !linked.has(node.id), highlighted: highlight?.nodes.has(node.id), comments, questions: questionCounts.get(node.id) ?? 0 } };
   });
   const edges: Edge<RouteData>[] = diagram.edges.map(edge => {
-    const state = !selected ? 'idle' : edge === selectedEdge || edge.source === selected || edge.target === selected ? 'active' : 'dimmed';
+    const state = highlight ? highlight.edges.has(edge.id) ? 'active' : 'dimmed' : !selected ? 'idle' : edge === selectedEdge || edge.source === selected || edge.target === selected ? 'active' : 'dimmed';
     const comments = edge.childEdgeIds.reduce((sum, id) => sum + (commentCounts.get(`edge:${id}`) ?? 0), 0);
     const name = (id: string) => byId.get(id)?.label ?? id;
     return { id: edge.id, source: edge.source, target: edge.target, type: 'routed', ariaLabel: `${name(edge.source)} ${edge.label} ${name(edge.target)} (${edge.bidirectional ? 'both directions' : 'source to target'})`, data: { ...edge, ...actions, state, selectId: `edge:${edge.childEdgeIds[0]}`, comments, questions: questionCounts.get(`edge:${edge.childEdgeIds[0]}`) ?? 0, selected: edge === selectedEdge }, markerStart: edge.bidirectional ? { type: MarkerType.ArrowClosed, width: 14, height: 14, color: state === 'active' ? ACCENT : EDGE } : undefined, markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: state === 'active' ? ACCENT : EDGE }, zIndex: state === 'active' ? 2 : 0 };

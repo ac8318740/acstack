@@ -27,12 +27,14 @@ export function useQuestionCounts(diagram: Diagram): Map<string, number> {
   }, [diagram, review?.answered]);
 }
 
-export function DesignQuestions({ selected, diagram, drafts, onDraft, onDetails, focusQuestion, questions: sourceQuestions = pack.designDocument?.questions ?? [], scopeControl }: {
+export function DesignQuestions({ selected, diagram, drafts, onDraft, onDetails, focusQuestion, questions: sourceQuestions = pack.designDocument?.questions ?? [], scopeControl, showBlockers = true }: {
+  /** Off where the page shows approval blockers elsewhere, such as inline under each element. */
+  showBlockers?: boolean;
   questions?: MapQuestion[];
   scopeControl?: ReactNode;
   focusQuestion?: { id: string };
   selected: string | null; diagram: Diagram; drafts: Record<string, AnswerDraft>;
-  onDraft: (id: string, draft?: AnswerDraft) => void; onDetails: (question: MapQuestion) => void;
+  onDraft: (id: string, draft?: AnswerDraft) => void; onDetails?: (question: MapQuestion) => void;
 }) {
   const review = useDesignReview();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -94,7 +96,7 @@ export function DesignQuestions({ selected, diagram, drafts, onDraft, onDetails,
       </button>
       {expandedCard && <div id={bodyId} className="question-body">
         {question.detail && <div className="markdown"><SidebarMarkdown hideImages>{question.detail}</SidebarMarkdown></div>}
-        <button type="button" className="link" aria-haspopup="dialog" onClick={() => onDetails(question)}>View target details</button>
+        {onDetails && <button type="button" className="link" onClick={() => onDetails(question)}>View target details</button>}
         {done && !editing && <div className="question-answer">
           <p className="question-answer-label">Your answer</p>
           {answerText ? <div className="markdown"><SidebarMarkdown hideImages>{answerText}</SidebarMarkdown></div> : null}
@@ -131,7 +133,7 @@ export function DesignQuestions({ selected, diagram, drafts, onDraft, onDetails,
       })}>{allExpanded ? 'Collapse all' : 'Expand all'}</button>}
     </div>
     {!questions.length && <p className="muted">{pack.designDocument?.questions?.length ? 'No reviewer questions for this target.' : 'No reviewer questions for this design.'}</p>}
-    {review && review.agentWork.length > 0 && <div className="muted" role="status">
+    {showBlockers && review && review.agentWork.length > 0 && <div className="muted" role="status">
       <p>{review.agentWork.length === 1 ? '1 agent work item still blocks design approval. The agent must settle it on the map.' : `${review.agentWork.length} agent work items still block design approval. The agent must settle them on the map.`}</p>
       <button type="button" className="btn" disabled={review.disabled} onClick={review.open}>View approval blockers</button>
     </div>}

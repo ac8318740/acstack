@@ -43,7 +43,7 @@ type ApprovalControls = {
 };
 const ApprovalContext = createContext<ApprovalControls | null>(null);
 export function useDesignReview() { return useContext(ApprovalContext); }
-/** Where a blocker link takes the reviewer; the app owns selection and the drawer. */
+/** Where a blocker link takes the reviewer; the app owns selection and the route. */
 export function useBlockerNavigation(handler: (blocker: ApprovalBlocker) => void) {
   const review = useContext(ApprovalContext);
   useEffect(() => { if (review) review.navigate.current = handler; });

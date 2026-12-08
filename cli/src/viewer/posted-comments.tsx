@@ -208,12 +208,12 @@ export function usePostedComments(annotations: Annotation[], draftOpen: boolean,
   useEffect(() => { if (draftOpen) binding.current?.close(); }, [draftOpen]);
   useLayoutEffect(() => {
     const element = panel.current;
-    const canvas = document.querySelector<HTMLElement>('.canvas');
-    const drawer = document.querySelector<HTMLElement>('.drawer');
+    // The body holds the reading pane and the canvas, so a comment can sit beside either.
+    const canvas = document.querySelector<HTMLElement>('.doc-body');
     if (!preview || !element || !canvas) return;
     const position = () => {
       const anchor = preview.range?.startContainer.isConnected ? preview.range.getBoundingClientRect() : preview.anchor;
-      const place = () => commentPosition(anchor, canvas.getBoundingClientRect(), drawer?.getBoundingClientRect(), element.getBoundingClientRect(), { width: innerWidth, height: innerHeight }, true);
+      const place = () => commentPosition(anchor, canvas.getBoundingClientRect(), element.getBoundingClientRect(), { width: innerWidth, height: innerHeight });
       const bounds = place();
       element.style.maxWidth = `${bounds.maxWidth}px`;
       element.style.maxHeight = `${bounds.maxHeight}px`;
@@ -227,11 +227,9 @@ export function usePostedComments(annotations: Annotation[], draftOpen: boolean,
     const movement = new MutationObserver(position);
     const watch = { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style', 'open'] };
     movement.observe(canvas, watch);
-    if (drawer) movement.observe(drawer, watch);
     const observer = new ResizeObserver(position);
     observer.observe(element);
     observer.observe(canvas);
-    if (drawer) observer.observe(drawer);
     window.addEventListener('resize', position);
     document.addEventListener('scroll', position, true);
     return () => { movement.disconnect(); observer.disconnect(); window.removeEventListener('resize', position); document.removeEventListener('scroll', position, true); };

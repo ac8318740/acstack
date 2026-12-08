@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { AlignmentPack, ReviewAnnotation } from '../lib/alignment-packs.js';
 import { EVENTS_PATH, PACK_DATA_ID, REVIEW_HANDOFF_ID, REVIEW_MODE_META, REVIEW_TOKEN_HEADER, REVIEW_TOKEN_META } from '../lib/alignment-review-protocol.js';
 import { createReviewSync, type ReviewSyncCache } from './review-sync.js';
+import { linkLabel } from './doc-model.js';
 
 // A live design doc replaces the pack when the map changes; ES live bindings show every reader the new one.
 export let pack = JSON.parse(document.getElementById(PACK_DATA_ID)?.textContent ?? '{}') as AlignmentPack;
@@ -17,9 +18,16 @@ export type Draft = { target: Annotation['target']; selectedText?: string; ancho
 // Selection ids: item:<node>, group:<group>, edge:<edge>. An edge id may sit inside a merged arrow.
 export const diagramId = (target: Annotation['target']) => `${target.type === 'node' ? 'item' : target.type}:${target.id}`;
 
-export const labelOf = (id: string) => pack.graph.nodes.find(node => node.id === id)?.label ?? id;
+export const labelOf = (id: string) => linkLabel(id, pack);
 
 export function targetLabel(target: Annotation['target']): string {
+  if (target.type === 'task') {
+    // The server accepts any node id for a task comment, so a resolved or removed item keeps its comments.
+    const doc = pack.designDocument;
+    const known = doc?.plan?.some(item => item.id === target.id) || doc?.goals?.some(goal => goal.id === target.id);
+    return known ? linkLabel(target.id, pack) : 'A task no longer in the plan';
+  }
+  if (target.type === 'step') return linkLabel(target.id, pack);
   if (target.type === 'edge') {
     const edge = pack.graph.edges.find(item => item.id === target.id);
     return edge ? `${labelOf(edge.fromNodeId)} → ${labelOf(edge.toNodeId)}` : target.id;

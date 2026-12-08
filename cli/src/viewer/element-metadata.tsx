@@ -28,6 +28,6 @@ export function ProgressList({ progress }: { progress?: Progress }) {
   if (!progress?.length) return null;
   return <div className="progress-list">
     <h3>Work</h3>
-    <ul>{progress.map(item => <li key={item.id}><span className="progress-pill" data-status={item.status}>{STATUS[item.status]}</span> {item.title} <span className="progress-id">{item.id}</span></li>)}</ul>
+    <ul>{progress.map(item => <li key={item.id}><span className="progress-pill" data-status={item.status}>{STATUS[item.status]}</span> {item.title}</li>)}</ul>
   </div>;
 }

@@ -1,7 +1,8 @@
-import { Children, isValidElement, useContext, useEffect, useRef, useState, type ComponentProps, type ContextType } from 'react';
+import { Children, createContext, isValidElement, useContext, useEffect, useRef, useState, type ComponentProps, type ComponentType, type ContextType, type ReactNode } from 'react';
 import type { Element, Root, RootContent } from 'hast';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { decodeId } from './doc-model.js';
 import { markdownHighlights, type QuestionHighlight } from './markdown-highlights.js';
 import { passageComponents, QuestionReferenceContext } from './question-reference.js';
 import rehypeRaw from 'rehype-raw';
@@ -93,8 +94,16 @@ function MarkdownPre({ children }: ComponentProps<'pre'>) {
 }
 const noImage = () => null;
 
+/** Renders in-app links: `[text](#id)` in prose. The app provides it; without it the anchor stays plain. */
+export const HashLinkContext = createContext<ComponentType<{ id: string; children?: ReactNode }> | null>(null);
+function MarkdownLink({ href, children, node: _node, ...props }: ComponentProps<'a'> & { node?: unknown }) {
+  const HashLink = useContext(HashLinkContext);
+  if (HashLink && href?.startsWith('#') && href.length > 1) return <HashLink id={decodeId(href.slice(1))}>{Children.count(children) ? children : undefined}</HashLink>;
+  return <a href={href} {...props}>{children}</a>;
+}
+
 export function SidebarMarkdown({ children, hideImages = false, foldHeadings = false, highlights = [], navigation = null }: { children: string; hideImages?: boolean; foldHeadings?: boolean; highlights?: QuestionHighlight[]; navigation?: ContextType<typeof QuestionReferenceContext> }) {
   return <QuestionReferenceContext.Provider value={navigation}><Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw, [rehypeSanitize, schema], [markdownHighlights, { source: children, highlights }], ...(foldHeadings ? [collapsibleHeadings] : [])]} components={{
-    ...passageComponents, ...(hideImages ? { img: noImage } : {}), table: MarkdownTable, pre: MarkdownPre,
+    ...passageComponents, ...(hideImages ? { img: noImage } : {}), table: MarkdownTable, pre: MarkdownPre, a: MarkdownLink,
   }}>{children}</Markdown></QuestionReferenceContext.Provider>;
 }
