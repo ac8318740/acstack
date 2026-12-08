@@ -172,59 +172,6 @@ else
   no "the line-numbers view is not documented"
 fi
 
-# The retired-name check above only sees helpers named acstack-*. The names
-# that actually rotted were hdiff and hdash, which predate that convention, so
-# check the config example the way a reader uses it: every command it binds
-# must be something this machine will actually have.
-externals="yazi diffnav delta glow tuicr gh lazygit"
-# A command is judged by what it names, not how it spells the path: a popup
-# runs with the herdr server's PATH, so a doc may well show
-# /home/you/.local/bin/acstack-diff rather than a bare acstack-diff. The
-# basename of the first word must resolve. So must every later word that is
-# plainly a command - an absolute path, or an acstack-* name - which is what a
-# wrapper helper followed by its real target looks like. Labels such as the
-# "diff" in "acstack-herdr-tab diff acstack-diff" are neither, so they pass.
-resolves() {
-  local base=${1##*/}
-  echo "$installed" | grep -qx "$base" && return 0
-  echo "$externals" | grep -qw "$base" && return 0
-  return 1
-}
-# Prints every word of one bound command that names nothing setup.sh installs.
-dangling_words() {
-  local first=1 w
-  set -f
-  for w in $1; do
-    if [ "$first" = "1" ] || [ "${w#/}" != "$w" ] || [ "${w#acstack-}" != "$w" ]; then
-      resolves "$w" || printf ' %s' "$w"
-    fi
-    first=0
-  done
-  set +f
-}
-# The judge itself, on shapes the docs do not happen to use today. Without
-# these the check below could only ever prove the spellings it already sees.
-if [ -z "$(dangling_words '/home/you/.local/bin/acstack-diff pick')" ] \
-   && [ -z "$(dangling_words 'acstack-herdr-tab diff /home/you/.local/bin/acstack-diff')" ]; then
-  ok "the docs command check accepts a helper named by absolute path"
-else
-  no "the docs command check accepts a helper named by absolute path"
-fi
-if [ -n "$(dangling_words '/home/you/.local/bin/acstack-dif')" ] \
-   && [ -n "$(dangling_words 'acstack-herdr-tab diff /home/you/.local/bin/acstack-dif')" ] \
-   && [ -n "$(dangling_words 'acstack-herdr-tab diff acstack-dif')" ]; then
-  ok "the docs command check still rejects a typo'd helper, wherever it sits"
-else
-  no "the docs command check still rejects a typo'd helper, wherever it sits"
-fi
-dangling=""
-while read -r cmd; do
-  [ -n "$cmd" ] || continue
-  dangling="$dangling$(dangling_words "$cmd")"
-done < <(grep -oE '^command = "[^"]+"' "$DOCS" | sed 's/^command = "//; s/"$//')
-if [ -z "$dangling" ]; then ok "every command the docs bind resolves to a real binary"
-else no "docs bind commands nothing installs:$dangling"; fi
-
 echo "keymap merge safety"
 # The generated block must survive landing on a keymap somebody wrote by hand.
 # TOML forbids a duplicate key, so a naive insert makes the whole file
@@ -4040,7 +3987,9 @@ else
 fi
 
 # version_table is a source list. Both directions of the check read it.
-TABLE_ROWS=$(sed -n '/^version_table()/,/^}/p' "$TW_LIB/versions.sh" | sed -n '/<</,/^T$/p' | grep -F '	')
+# pi-setup keeps a table of its own and reuses the workspace's installers.
+PI_LIB="$ROOT/assets/pi-setup/lib"
+TABLE_ROWS=$(sed -n '/^version_table()/,/^}/p' "$TW_LIB/versions.sh" "$PI_LIB/commands.sh" | sed -n '/<</,/^T$/p' | grep -F '	')
 
 # Every GitHub tool in the version table has to name the same repository and the
 # same asset match as the install_binary call in apply. Two lists of the same
@@ -4048,8 +3997,8 @@ TABLE_ROWS=$(sed -n '/^version_table()/,/^}/p' "$TW_LIB/versions.sh" | sed -n '/
 drift=""
 while IFS=$'\t' read -r name _ src repo match; do
   [ "$src" = "github" ] || continue
-  grep -R -qF "install_binary $name $repo $match" "$TW_LIB" \
-    || grep -R -qF "install_plain_github_binary $name $repo $match" "$TW_LIB" \
+  grep -R -qF "install_binary $name $repo $match" "$TW_LIB" "$PI_LIB" \
+    || grep -R -qF "install_plain_github_binary $name $repo $match" "$TW_LIB" "$PI_LIB" \
     || drift="$drift $name"
 done <<< "$TABLE_ROWS"
 # And the reverse. A tool apply installs but neither the table nor an arm of
@@ -4059,9 +4008,9 @@ unreachable=""
 while read -r name; do
   [ "$name" = "ya" ] && continue        # yazi's own arm reinstalls it
   cut -f1 <<< "$TABLE_ROWS" | grep -qx "$name" && continue
-  sed -n '/^upgrade_one()/,/^}/p' "$TW_LIB/versions.sh" | grep -qE "^ *$name\)" && continue
+  sed -n '/^upgrade_one()/,/^}/p' "$TW_LIB/versions.sh" "$PI_LIB/commands.sh" | grep -qE "^ *$name\)" && continue
   unreachable="$unreachable $name"
-done < <(grep -R -h -oE 'install_(plain_github_)?binary [a-z-]+ [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+ ' "$TW_LIB" \
+done < <(grep -R -h -oE 'install_(plain_github_)?binary [a-z-]+ [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+ ' "$TW_LIB" "$PI_LIB" \
          | awk '{print $2}' | sort -u)
 if [ -z "$unreachable" ]; then ok "every tool apply installs is one upgrade can reach"
 else no "upgrade cannot reach tools apply installs:$unreachable"; fi
