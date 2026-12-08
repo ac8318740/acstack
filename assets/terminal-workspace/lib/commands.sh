@@ -4,7 +4,7 @@ acstack_tw_main() {
   status)
     echo "config: $CFG $([ -f "$CFG" ] && echo '(found)' || echo '(missing, using defaults)')"
     find_pi
-    for t in herdr delta diffnav fzf lazygit tuicr yazi glow mermaid-ascii harlequin gh nvim pi; do
+    for t in herdr delta diffnav fzf lazygit tuicr yazi glow mermaid-ascii harlequin gh nvim pi rex; do
       case "$t" in
         gh) k=gh_dash ;; glow|mermaid-ascii) k=markdown ;; fzf) k=diffnav ;;
         nvim) k=neovim ;;
@@ -119,6 +119,7 @@ acstack_tw_main() {
     [ "$(cfg_get gh_dash.enabled true)" = "true" ] && apply_ghdash
     [ "$(cfg_get harlequin.enabled true)" = "true" ] && apply_harlequin
     [ "$(cfg_get pi.enabled false)" = "true" ] && apply_pi
+    [ "$(cfg_get rex.enabled false)" = "true" ] && apply_rex
     echo "done. open a herdr session and press prefix+? to see the keymap"
     # Last, so a run that died half way leaves no stamp claiming success.
     write_stamp
@@ -178,7 +179,7 @@ PY
     say "run apply to install anything new"
     ;;
   disable)
-    DISABLE_USAGE="usage: setup.sh disable <herdr|delta|diffnav|gh_dash|harlequin|lazygit|neovim|pi|tuicr>"
+    DISABLE_USAGE="usage: setup.sh disable <herdr|delta|diffnav|gh_dash|harlequin|lazygit|neovim|pi|rex|tuicr>"
     comp="${2:?$DISABLE_USAGE}"
     case "$comp" in
       delta) for k in core.pager interactive.diffFilter delta.navigate delta.line-numbers; do
@@ -210,6 +211,17 @@ PY
         # stay, and so does anything the user installed into pi themselves.
         remove_pi
         say "now set pi.enabled: false in $CFG so apply does not restore it" ;;
+      rex)
+        rm -f "$(dirname "$REX_INIT")/acstack-worktree.lua"
+        py "$REX_INIT" "$REX_BEGIN" "$REX_END" <<'PY'
+import re, sys, os
+p, b, e = sys.argv[1:4]
+if os.path.isfile(p):
+    t = open(p).read()
+    open(p, "w").write(re.sub(re.escape(b) + r".*?" + re.escape(e) + r"\n?", "", t, flags=re.S))
+PY
+        say "rex worktree keys removed; run: rex config reload"
+        say "now set rex.enabled: false in $CFG so apply does not restore it" ;;
       diffnav|gh_dash|harlequin|lazygit|tuicr)
         # Only this component's popup goes away. Rebuild the managed block so
         # the rest of the keymap survives.
@@ -234,7 +246,7 @@ PY
     esac
     ;;
   uninstall)
-    "$0" disable herdr; "$0" disable delta; "$0" disable neovim; "$0" disable pi
+    "$0" disable herdr; "$0" disable delta; "$0" disable neovim; "$0" disable pi; "$0" disable rex
     # By prefix, which is why helpers are named acstack-*: anything this
     # script ever wrote goes, including helpers retired in an older version.
     herdr plugin unlink acstack.herdr-numbers >/dev/null 2>&1 || true
