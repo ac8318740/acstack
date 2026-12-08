@@ -27,17 +27,13 @@ afterEach(() => {
 });
 
 describe('HOST_AXES', () => {
-  it('declares the nine host axes with kind, required and allowed values', () => {
+  it('declares the seven host axes with kind, required and allowed values', () => {
     const byKey = Object.fromEntries(HOST_AXES.map(a => [a.key, a]));
 
     // One boolean per orchestrator, each required in its own right: a host can
     // have both installed, or neither, and declaring one says nothing about
     // the other.
     expect(byKey['host.orchestrators.herdr']).toMatchObject({
-      required: true,
-      kind: 'boolean',
-    });
-    expect(byKey['host.orchestrators.orca']).toMatchObject({
       required: true,
       kind: 'boolean',
     });
@@ -58,15 +54,10 @@ describe('HOST_AXES', () => {
     expect(byKey['host.element_picker']).toMatchObject({
       required: false,
       kind: 'enum',
-      values: ['stagewise', 'orca-design-mode', 'none'],
-    });
-    expect(byKey['host.orca.topology']).toMatchObject({
-      required: false,
-      kind: 'enum',
-      values: ['local', 'remote'],
+      values: ['stagewise', 'none'],
     });
 
-    expect(HOST_AXES).toHaveLength(9);
+    expect(HOST_AXES).toHaveLength(7);
   });
 
   it('no longer declares the single host.orchestrator enum axis', () => {
@@ -80,10 +71,10 @@ describe('readGlobalConfig', () => {
   });
 
   it('parses an existing JSON config file', () => {
-    writeGlobalConfig({ foo: 'bar', host: { orchestrators: { orca: true } } }, configFile);
+    writeGlobalConfig({ foo: 'bar', host: { orchestrators: { herdr: true } } }, configFile);
     expect(readGlobalConfig(configFile)).toEqual({
       foo: 'bar',
-      host: { orchestrators: { orca: true } },
+      host: { orchestrators: { herdr: true } },
     });
   });
 });
@@ -110,44 +101,17 @@ describe('writeGlobalConfig', () => {
 describe('parseValue: host.* enum axes', () => {
   it('accepts allowed values for host.element_picker', () => {
     expect(parseValue('host.element_picker', 'stagewise')).toBe('stagewise');
-    expect(parseValue('host.element_picker', 'orca-design-mode')).toBe('orca-design-mode');
     expect(parseValue('host.element_picker', 'none')).toBe('none');
   });
 
   it('rejects an unknown value for host.element_picker', () => {
     expect(() => parseValue('host.element_picker', 'bogus')).toThrow(ConfigValidationError);
   });
-
-  it('accepts allowed values for host.orca.topology', () => {
-    expect(parseValue('host.orca.topology', 'local')).toBe('local');
-    expect(parseValue('host.orca.topology', 'remote')).toBe('remote');
-  });
-
-  it('rejects an unknown value for host.orca.topology and names the allowed values', () => {
-    expect(() => parseValue('host.orca.topology', 'bogus')).toThrow(ConfigValidationError);
-    try {
-      parseValue('host.orca.topology', 'bogus');
-      throw new Error('expected parseValue to throw');
-    } catch (err) {
-      const message = (err as Error).message;
-      // "local" and "remote" also appear inside the unrelated "unknown key"
-      // message (as substrings of host.browser.local/host.browser.remote), so
-      // check for them named together as the allowed-values list rather than
-      // as loose substrings, to avoid a false pass off the wrong error.
-      expect(message).toContain('local, remote');
-    }
-  });
-
-  it('rejects values with the wrong case for host.orca.topology (enum values are case-sensitive)', () => {
-    expect(() => parseValue('host.orca.topology', 'Local')).toThrow(ConfigValidationError);
-    expect(() => parseValue('host.orca.topology', 'REMOTE')).toThrow(ConfigValidationError);
-  });
 });
 
 describe('parseValue: host.* boolean axes', () => {
   const booleanKeys = [
     'host.orchestrators.herdr',
-    'host.orchestrators.orca',
     'host.browser.remote',
     'host.browser.headless',
     'host.browser.local',
@@ -198,24 +162,23 @@ describe('host.orchestrator is no longer an axis', () => {
       // so appears in the allowed-keys list of every unknown-key message.
       expect(message).toContain('Unknown config key "host.orchestrator"');
       expect(message).toContain('host.orchestrators.herdr');
-      expect(message).toContain('host.orchestrators.orca');
     }
   };
 
   it('rejects parseValue for host.orchestrator', () => {
-    oldKeyIsUnknown(() => parseValue('host.orchestrator', 'orca'));
+    oldKeyIsUnknown(() => parseValue('host.orchestrator', 'herdr'));
   });
 
   it('rejects setKey for host.orchestrator', () => {
-    oldKeyIsUnknown(() => setKey({}, 'host.orchestrator', 'orca'));
+    oldKeyIsUnknown(() => setKey({}, 'host.orchestrator', 'herdr'));
   });
 
   it('rejects getKey for host.orchestrator', () => {
-    oldKeyIsUnknown(() => getKey({ host: { orchestrator: 'orca' } }, 'host.orchestrator'));
+    oldKeyIsUnknown(() => getKey({ host: { orchestrator: 'herdr' } }, 'host.orchestrator'));
   });
 
   it('rejects unsetKey for host.orchestrator', () => {
-    oldKeyIsUnknown(() => unsetKey({ host: { orchestrator: 'orca' } }, 'host.orchestrator'));
+    oldKeyIsUnknown(() => unsetKey({ host: { orchestrator: 'herdr' } }, 'host.orchestrator'));
   });
 });
 
@@ -228,13 +191,11 @@ describe('parseValue: unknown host key', () => {
     } catch (err) {
       const message = (err as Error).message;
       expect(message).toContain('host.orchestrators.herdr');
-      expect(message).toContain('host.orchestrators.orca');
       expect(message).toContain('host.browser.remote');
       expect(message).toContain('host.browser.headless');
       expect(message).toContain('host.browser.local');
       expect(message).toContain('host.element_picker');
       expect(message).toContain('host.preview.tailscale_serve');
-      expect(message).toContain('host.orca.topology');
     }
   });
 });
@@ -257,17 +218,10 @@ describe('parseValue: non-host keys', () => {
 describe('setKey', () => {
   it('sets a nested host.* value from a dotted path without mutating the input', () => {
     const before: Record<string, unknown> = {};
-    const after = setKey(before, 'host.orchestrators.orca', true);
+    const after = setKey(before, 'host.orchestrators.herdr', true);
 
     expect(before).toEqual({});
-    expect(after).toEqual({ host: { orchestrators: { orca: true } } });
-  });
-
-  it('sets one orchestrator boolean without disturbing the other', () => {
-    const existing = { host: { orchestrators: { herdr: true } } };
-    const after = setKey(existing, 'host.orchestrators.orca', false);
-
-    expect(after).toEqual({ host: { orchestrators: { herdr: true, orca: false } } });
+    expect(after).toEqual({ host: { orchestrators: { herdr: true } } });
   });
 
   it('sets a deeply nested host.* value', () => {
@@ -289,22 +243,17 @@ describe('setKey', () => {
 
   it('preserves existing non-host top-level keys', () => {
     const existing = { editor: 'vim' };
-    const after = setKey(existing, 'host.orchestrators.orca', true);
-    expect(after).toEqual({ editor: 'vim', host: { orchestrators: { orca: true } } });
-  });
-
-  it('sets a nested host.orca.topology value from a dotted path', () => {
-    const after = setKey({}, 'host.orca.topology', 'local');
-    expect(after).toEqual({ host: { orca: { topology: 'local' } } });
+    const after = setKey(existing, 'host.orchestrators.herdr', true);
+    expect(after).toEqual({ editor: 'vim', host: { orchestrators: { herdr: true } } });
   });
 });
 
 describe('getKey', () => {
   it('returns status "set" with the whole host object when reading "host"', () => {
-    const config = { host: { orchestrators: { orca: true }, browser: { remote: true } } };
+    const config = { host: { orchestrators: { herdr: true }, browser: { remote: true } } };
     expect(getKey(config, 'host')).toEqual({
       status: 'set',
-      value: { orchestrators: { orca: true }, browser: { remote: true } },
+      value: { orchestrators: { herdr: true }, browser: { remote: true } },
     });
   });
 
@@ -313,22 +262,12 @@ describe('getKey', () => {
   });
 
   it('returns status "set" with the value for a set nested axis', () => {
-    const config = { host: { orchestrators: { orca: true } } };
-    expect(getKey(config, 'host.orchestrators.orca')).toEqual({ status: 'set', value: true });
-  });
-
-  it('distinguishes an orchestrator declared false from one never declared', () => {
-    const config = { host: { orchestrators: { herdr: false } } };
-    expect(getKey(config, 'host.orchestrators.herdr')).toEqual({ status: 'set', value: false });
-    expect(getKey(config, 'host.orchestrators.orca')).toEqual({
-      status: 'unset',
-      required: true,
-    });
+    const config = { host: { orchestrators: { herdr: true } } };
+    expect(getKey(config, 'host.orchestrators.herdr')).toEqual({ status: 'set', value: true });
   });
 
   it('returns status "unset" with required true for an unset required axis', () => {
     expect(getKey({}, 'host.orchestrators.herdr')).toEqual({ status: 'unset', required: true });
-    expect(getKey({}, 'host.orchestrators.orca')).toEqual({ status: 'unset', required: true });
   });
 
   it('returns status "unset" with required false for an unset optional axis', () => {
@@ -342,40 +281,20 @@ describe('getKey', () => {
     const config = { host: { browser: { remote: true } } };
     expect(getKey(config, 'host.browser.remote')).toEqual({ status: 'set', value: true });
   });
-
-  it('returns status "unset" with required false for an unset host.orca.topology axis', () => {
-    expect(getKey({}, 'host.orca.topology')).toEqual({ status: 'unset', required: false });
-  });
-
-  it('returns the set value for host.orca.topology', () => {
-    const config = { host: { orca: { topology: 'remote' } } };
-    expect(getKey(config, 'host.orca.topology')).toEqual({ status: 'set', value: 'remote' });
-  });
 });
 
 describe('unsetKey', () => {
   it('removes a set nested axis, keeps siblings, and does not mutate the input', () => {
-    const before = { host: { orchestrators: { orca: true }, browser: { remote: true } } };
+    const before = { host: { orchestrators: { herdr: true }, browser: { remote: true } } };
 
-    const result = unsetKey(before, 'host.orchestrators.orca');
+    const result = unsetKey(before, 'host.orchestrators.herdr');
 
     expect(result).toEqual({
       config: { host: { orchestrators: {}, browser: { remote: true } } },
       removed: true,
     });
     expect(before).toEqual({
-      host: { orchestrators: { orca: true }, browser: { remote: true } },
-    });
-  });
-
-  it('removes one orchestrator boolean and leaves the other in place', () => {
-    const before = { host: { orchestrators: { herdr: true, orca: false } } };
-
-    const result = unsetKey(before, 'host.orchestrators.orca');
-
-    expect(result).toEqual({
-      config: { host: { orchestrators: { herdr: true } } },
-      removed: true,
+      host: { orchestrators: { herdr: true }, browser: { remote: true } },
     });
   });
 
@@ -402,12 +321,12 @@ describe('unsetKey', () => {
   });
 
   it('reports removed: false and does not create an empty parent when the parent is absent', () => {
-    const before = { host: { orchestrators: { orca: true } } };
+    const before = { host: { orchestrators: { herdr: true } } };
 
     const result = unsetKey(before, 'host.browser.remote');
 
     expect(result).toEqual({
-      config: { host: { orchestrators: { orca: true } } },
+      config: { host: { orchestrators: { herdr: true } } },
       removed: false,
     });
     expect(result.config.host).not.toHaveProperty('browser');
@@ -421,7 +340,7 @@ describe('unsetKey', () => {
   it('removes the whole host section for the bare key "host"', () => {
     const before = {
       editor: 'vim',
-      host: { orchestrators: { orca: true }, browser: { remote: true } },
+      host: { orchestrators: { herdr: true }, browser: { remote: true } },
     };
 
     const result = unsetKey(before, 'host');
@@ -437,22 +356,12 @@ describe('unsetKey', () => {
     } catch (err) {
       const message = (err as Error).message;
       expect(message).toContain('host.orchestrators.herdr');
-      expect(message).toContain('host.orchestrators.orca');
       expect(message).toContain('host.browser.remote');
       expect(message).toContain('host.browser.headless');
       expect(message).toContain('host.browser.local');
       expect(message).toContain('host.element_picker');
       expect(message).toContain('host.preview.tailscale_serve');
-      expect(message).toContain('host.orca.topology');
     }
-  });
-
-  it('removes host.orca.topology when set, and reports removed: false when it was never set', () => {
-    const removedResult = unsetKey({ host: { orca: { topology: 'local' } } }, 'host.orca.topology');
-    expect(removedResult).toEqual({ config: { host: { orca: {} } }, removed: true });
-
-    const notSetResult = unsetKey({}, 'host.orca.topology');
-    expect(notSetResult).toEqual({ config: {}, removed: false });
   });
 });
 
@@ -472,40 +381,28 @@ describe('round-trip: set, write, read back, get', () => {
   it('keeps existing non-host top-level keys alongside a newly set host section', () => {
     writeGlobalConfig({ editor: 'vim', retries: 3 }, configFile);
     let config = readGlobalConfig(configFile);
-    config = setKey(config, 'host.orchestrators.orca', parseValue('host.orchestrators.orca', 'yes'));
+    config = setKey(config, 'host.orchestrators.herdr', parseValue('host.orchestrators.herdr', 'yes'));
     writeGlobalConfig(config, configFile);
 
     const reloaded = readGlobalConfig(configFile);
     expect(reloaded).toEqual({
       editor: 'vim',
       retries: 3,
-      host: { orchestrators: { orca: true } },
+      host: { orchestrators: { herdr: true } },
     });
   });
 
-  it('preserves both orchestrator booleans, including a false one, across a write/read cycle', () => {
+  it('preserves true and false booleans across a write/read cycle', () => {
     let config = readGlobalConfig(configFile);
     config = setKey(config, 'host.orchestrators.herdr', parseValue('host.orchestrators.herdr', 'true'));
-    config = setKey(config, 'host.orchestrators.orca', parseValue('host.orchestrators.orca', 'no'));
+    config = setKey(config, 'host.browser.local', parseValue('host.browser.local', 'no'));
     writeGlobalConfig(config, configFile);
 
     const reloaded = readGlobalConfig(configFile);
     expect(getKey(reloaded, 'host.orchestrators.herdr')).toEqual({ status: 'set', value: true });
-    expect(getKey(reloaded, 'host.orchestrators.orca')).toEqual({ status: 'set', value: false });
+    expect(getKey(reloaded, 'host.browser.local')).toEqual({ status: 'set', value: false });
 
     const raw = JSON.parse(readFileSync(configFile, 'utf-8')) as GlobalConfig;
-    expect(raw).toEqual({ host: { orchestrators: { herdr: true, orca: false } } });
-  });
-
-  it('preserves a nested enum value across a full write/read cycle for host.orca.topology', () => {
-    let config = readGlobalConfig(configFile);
-    config = setKey(config, 'host.orca.topology', parseValue('host.orca.topology', 'remote'));
-    writeGlobalConfig(config, configFile);
-
-    const reloaded = readGlobalConfig(configFile);
-    expect(getKey(reloaded, 'host.orca.topology')).toEqual({ status: 'set', value: 'remote' });
-
-    const raw = JSON.parse(readFileSync(configFile, 'utf-8')) as GlobalConfig;
-    expect(raw).toEqual({ host: { orca: { topology: 'remote' } } });
+    expect(raw).toEqual({ host: { orchestrators: { herdr: true }, browser: { local: false } } });
   });
 });
