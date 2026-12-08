@@ -205,6 +205,8 @@ apply_delta() {
   git config --global delta.navigate true
   git config --global delta.line-numbers true
   git config --global merge.conflictstyle zdiff3
+  # Marks the pager as ours, so turning delta off never unsets one the user set.
+  git config --global acstack.delta-pager true
   say "delta set as git pager"
 }
 

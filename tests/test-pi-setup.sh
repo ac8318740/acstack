@@ -876,6 +876,20 @@ PYBRIDGE
   else
     no "apply moves the pi block and the ownership record out of the terminal workspace (said: $(flat "$out"))"
   fi
+  # The old example shipped pi off, and a block with no enabled key was off.
+  for block in 'pi:\n  enabled: false\n  lens: true\n' 'pi:\n  lens: true\n'; do
+    IHOME="$IWORK/migrate-off-home"; rm -rf "$IHOME"
+    mkdir -p "$IHOME/.acstack" "$IHOME/.pi/agent"
+    printf "herdr:\n  enabled: true\n$block" > "$IHOME/.acstack/terminal-workspace.yaml"
+    out=$(env HOME="$IHOME" PATH="$ISTUB:/usr/bin:/bin" ACSTACK_TW_BIN="$IHOME/.local/bin" \
+          ACSTACK_TW_OFFLINE=1 bash "$SETUP" apply 2>&1)
+    if grep -qx '  enabled: false' "$IHOME/.acstack/pi-setup.yaml" 2>/dev/null \
+       && [ ! -e "$IHOME/npm.log" ] && [ ! -e "$IHOME/pi.log" ]; then
+      ok "a pi block that was off moves over off, and apply installs nothing ($(printf "$block" | sed -n 2p | tr -d ' '))"
+    else
+      no "a pi block that was off moves over off, and apply installs nothing (said: $(flat "$out"))"
+    fi
+  done
 else
   printf '  note: apply installs x86_64 binaries only and reads its config with\n'
   printf '        PyYAML, so the pi checks are skipped\n'

@@ -100,15 +100,19 @@ pi_on() { [ "$(cfg_get pi.enabled true)" = "true" ]; }
 
 # pi used to be a terminal-workspace component. Move its settings and its
 # record of what it changed, once, so nothing apply did before is forgotten.
-# A pi block that was switched off there has nothing to move.
+# A block switched off there moves too, so it stays off here; the old example
+# shipped one with enabled: false, and the old component treated a missing key as off.
 migrate_from_tw() {
-  if [ ! -e "$CFG" ] && [ "$(CFG="$TW_CFG" cfg_get pi.enabled false)" = "true" ]; then
+  if [ ! -e "$CFG" ] && grep -q '^pi:' "$TW_CFG" 2>/dev/null; then
     mkdir -p "$(dirname "$CFG")"
     py "$TW_CFG" "$CFG" <<'PY'
 import re, sys
 m = re.search(r"(?ms)^pi:.*?(?=^\S+:|\Z)", open(sys.argv[1]).read())
-open(sys.argv[2], "w").write(
-    "# Moved from terminal-workspace.yaml by pi-setup.\n" + m.group(0).rstrip() + "\n")
+block = m.group(0).rstrip() + "\n"
+# The old component started off, so a block with no enabled key meant off.
+if not re.search(r"(?m)^[ \t]+enabled:", block):
+    block = block.replace("pi:", "pi:\n  enabled: false", 1)
+open(sys.argv[2], "w").write("# Moved from terminal-workspace.yaml by pi-setup.\n" + block)
 PY
     say "pi settings moved from $TW_CFG to $CFG; delete the pi block there"
   fi
@@ -120,11 +124,15 @@ PY
 
 acstack_pi_main() {
   ACTION="${1:-status}"
-  case "$ACTION" in status|outdated) ;; *) migrate_from_tw ;; esac
+  # status and outdated only read, so they read the old record where it still sits.
+  case "$ACTION" in
+    status|outdated) [ -e "$PI_OWNED" ] || [ ! -e "$TW_OWNED" ] || PI_OWNED="$TW_OWNED" ;;
+    *) migrate_from_tw ;;
+  esac
   case "$ACTION" in
   status)
     echo "config: $CFG $([ -f "$CFG" ] && echo '(found)' || echo '(missing, using defaults)')"
-    [ -f "$CFG" ] || [ "$(CFG="$TW_CFG" cfg_get pi.enabled false)" != "true" ] \
+    [ -f "$CFG" ] || ! grep -q '^pi:' "$TW_CFG" 2>/dev/null \
       || say "pi settings still sit in $TW_CFG; apply moves them"
     find_pi
     # Read from pi's own files, so a pi installed by hand shows too.
