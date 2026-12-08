@@ -30,7 +30,7 @@ It is **machine-level**: it writes into pi's own config under `~/.pi/agent`.
     bash "$SETUP" status
     ```
 
-2. **Copy the config, then ask about the toggles.** Skip the copy when the file exists, or when `~/.acstack/terminal-workspace.yaml` still has a `pi:` block with `enabled: true`: `apply` moves that block over itself
+2. **Copy the config, then ask about the toggles.** Skip the copy when the file exists, or when `~/.acstack/terminal-workspace.yaml` still has a `pi:` block: `apply` moves that block over itself, keeping its `enabled` value. If it moved in as `enabled: false` and the user wants pi, set `pi.enabled: true` in `~/.acstack/pi-setup.yaml` and apply again
 
     ```bash
     mkdir -p ~/.acstack && cp "$(dirname "$SETUP")/config.example.yaml" ~/.acstack/pi-setup.yaml

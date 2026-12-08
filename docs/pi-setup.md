@@ -56,7 +56,8 @@ Run `pi`, then `/login`, yourself: `apply` never touches `auth.json`. Start a ne
 
 pi used to be a `pi` component of `/acstack:terminal-workspace`. The first `apply`, `upgrade`, `disable` or `uninstall` here moves it over:
 
-- A `pi:` block with `enabled: true` in `~/.acstack/terminal-workspace.yaml` is copied to `~/.acstack/pi-setup.yaml`, when that file does not exist yet
+- The `pi:` block in `~/.acstack/terminal-workspace.yaml` is copied to `~/.acstack/pi-setup.yaml`, when that file does not exist yet
+    - A block that was off stays off, so that `apply` installs nothing; one with no `enabled` key was off too, and gets `enabled: false`
 - `~/.acstack/terminal-workspace.pi.json` moves to `~/.acstack/pi-setup.json`
 - The terminal workspace now ignores its `pi:` block and says so on `apply`; delete the block once it has moved
 

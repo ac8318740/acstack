@@ -158,11 +158,10 @@ binaries, so the offer belongs after the project works.
 PI_SETUP="<plugin root>/assets/pi-setup/setup.sh"
 ```
 
-- If `~/.acstack/pi-setup.yaml` exists, or `~/.acstack/terminal-workspace.yaml` has a `pi:` block, run `bash "$PI_SETUP" outdated`
+- If `~/.acstack/pi-setup.yaml` exists, or `~/.acstack/terminal-workspace.yaml` has a `pi:` block with `enabled: true`, run `bash "$PI_SETUP" outdated`
     - Exit 1: show the rows verbatim, then print `Run /acstack:pi-setup upgrade – the installer is reserved for you to start.`
-    - A `pi:` block in `terminal-workspace.yaml` and no `pi-setup.yaml`: print `Run /acstack:pi-setup apply – it moves your pi settings out of the terminal workspace.`
+    - No `pi-setup.yaml` yet: print `Run /acstack:pi-setup apply – it moves your pi settings out of the terminal workspace.`
     - Otherwise say nothing
-- Otherwise, if the user runs pi (`command -v pi` succeeds), name `/acstack:pi-setup` once in a single line, and do not ask
-- Otherwise say nothing
+- Otherwise name `/acstack:pi-setup` once in a single line (it installs pi, a second coding agent, with ACStack in it), and do not ask
 
 Never run `apply` or `upgrade` yourself; the `pi-setup` skill owns both.

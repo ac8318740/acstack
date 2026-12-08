@@ -3822,10 +3822,28 @@ if [ "$rc" = "0" ] \
    && ! grep -qsF "$BEGIN_MARK" "$UWORK/home/.config/yazi/yazi.toml" \
    && ! grep -qsF "$BEGIN_MARK" "$UWORK/home/.config/tuicr/config.toml" \
    && ! grep -qs 'open in browser' "$UWORK/home/.config/gh-dash/config.yml" \
-   && [ -z "$(GIT_CONFIG_GLOBAL="$UWORK/gitconfig" git config --global core.pager)" ]; then
+   && [ -z "$(GIT_CONFIG_GLOBAL="$UWORK/gitconfig" git config --global core.pager)" ] \
+   && ! ls "$UWORK/home/.local/bin"/acstack-* >/dev/null 2>&1; then
   ok "apply with enabled: false removes what every component wrote"
 else
   no "apply with enabled: false removes what every component wrote (rc=$rc, said: $(flat "$out"))"
+fi
+
+# delta off unsets only a pager apply_delta marked; one the user set stays.
+ugit() { GIT_CONFIG_GLOBAL="$UWORK/gitconfig" git config --global "$@"; }
+ugit core.pager delta
+tw apply >/dev/null
+if [ "$(ugit core.pager)" = "delta" ]; then
+  ok "turning delta off keeps a delta pager the user set"
+else
+  no "turning delta off keeps a delta pager the user set"
+fi
+ugit acstack.delta-pager true
+tw apply >/dev/null
+if [ -z "$(ugit core.pager)" ] && [ -z "$(ugit acstack.delta-pager)" ]; then
+  ok "turning delta off unsets the pager apply set"
+else
+  no "turning delta off unsets the pager apply set"
 fi
 cp "$ROOT/assets/terminal-workspace/config.example.yaml" \
    "$UWORK/home/.acstack/terminal-workspace.yaml"

@@ -8,9 +8,13 @@ turn_off() {  # turn_off <component> - undo what apply wrote for it; silent when
       fi
       rm -rf "$ACSTACK_ROOT/herdr-numbers" ;;
     delta)
-      # Only a pager this script set. One the user chose is theirs.
-      if [ "$(git config --global core.pager 2>/dev/null)" = "delta" ]; then
-        for k in core.pager interactive.diffFilter delta.navigate delta.line-numbers; do
+      # Only a pager this script set, which apply_delta marks. One the user chose is theirs.
+      if [ "$(git config --global acstack.delta-pager 2>/dev/null)" = "true" ]; then
+        [ "$(git config --global core.pager 2>/dev/null)" = "delta" ] \
+          || git config --global --unset acstack.delta-pager
+      fi
+      if [ "$(git config --global acstack.delta-pager 2>/dev/null)" = "true" ]; then
+        for k in core.pager interactive.diffFilter delta.navigate delta.line-numbers acstack.delta-pager; do
           git config --global --unset "$k" 2>/dev/null
         done
         say "delta unset as git pager"
@@ -78,6 +82,7 @@ PY
 pi_moved_notice() {
   grep -q '^pi:' "$CFG" 2>/dev/null || return 0
   say "pi is now set up by /acstack:pi-setup; the pi block in $CFG is ignored"
+  [ "$(cfg_get pi.enabled false)" = "true" ] || return 0
   say "run: bash $(dirname "$SCRIPT_DIR")/pi-setup/setup.sh apply (it moves your pi settings over)"
 }
 
@@ -166,7 +171,8 @@ acstack_tw_main() {
     # fzf drives the comparison picker behind acstack-diff pick.
     on diffnav && install_binary fzf junegunn/fzf linux_amd64
     on lazygit && install_binary lazygit jesseduffield/lazygit linux_x86_64
-    write_helpers
+    # The master switch off means nothing of the workspace stays, helpers included.
+    if [ "$(cfg_get enabled true)" = "true" ]; then write_helpers; else rm -f "$BIN"/acstack-*; fi
     # A component switched off loses what an earlier apply wrote for it, so
     # enabled: false plus apply is the one way to turn anything off.
     for c in $COMPONENTS; do on "$c" || turn_off "$c"; done
@@ -181,7 +187,11 @@ acstack_tw_main() {
     on gh_dash   && apply_ghdash
     on harlequin && apply_harlequin
     on rex       && apply_rex
-    echo "done. open a herdr session and press prefix+? to see the keymap"
+    if [ "$(cfg_get enabled true)" = "true" ]; then
+      echo "done. open a herdr session and press prefix+? to see the keymap"
+    else
+      echo "done. enabled is false, so every component is off and the helpers are gone"
+    fi
     # Last, so a run that died half way leaves no stamp claiming success.
     write_stamp
     pi_moved_notice

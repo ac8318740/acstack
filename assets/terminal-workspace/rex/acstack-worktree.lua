@@ -108,7 +108,7 @@ function M.setup(opts)
       -- Close the session only when it is the one acstack_worktree_new made,
       -- so a key pressed in another session never closes that one.
       local view = rex.call("session.attach", { session_id = ctx.session_id })
-      if view and view.view and view.view.label == out.LABEL then
+      if out.LABEL and out.LABEL ~= "" and view and view.view and view.view.label == out.LABEL then
         rex.call("session.destroy", { session_id = ctx.session_id })
       end
       return { removed = true, branch = out.BRANCH }
