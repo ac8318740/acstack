@@ -3680,10 +3680,15 @@ else
   no "disable leaves an acstack.lua the user wrote by hand alone (said: $(flat "$out"))"
 fi
 
+# disable leaves neovim.enabled: false in the config, as a user would.
+nvim_on() { sed -i '/^neovim:/,/^[^ ]/ s/^\( *enabled:\).*/\1 true/' "$NWORK/home/.acstack/terminal-workspace.yaml"; }
+
 # Back to a file this script owns, so the deletion paths have something of
 # ours to delete.
+nvim_on
 rm -f "$NPLUG"
 nw apply >/dev/null
+[ -f "$NPLUG" ] || [ "$NVIM_APPLY" != "1" ] || no "apply after re-enabling neovim writes the plugin file again"
 out=$(nw disable neovim)
 if [ ! -e "$NPLUG" ] && printf '%s' "$out" | grep -qF "neovim.enabled: false"; then
   okn "disable deletes the plugin file and names the config edit that keeps it off"
@@ -3692,6 +3697,7 @@ else
       "disable deletes the plugin file and names the config edit that keeps it off"
 fi
 
+nvim_on
 nw apply >/dev/null
 out=$(nw uninstall)
 if [ ! -e "$NPLUG" ]; then
@@ -3841,18 +3847,41 @@ tw() {
 cp "$ROOT/assets/terminal-workspace/config.example.yaml" \
    "$UWORK/home/.acstack/terminal-workspace.yaml"
 
-# The three components with no branch. Turning one of these off is a config
-# edit, so the only useful answer is to refuse and say which edit to make.
+# Every component turns off the same way: disable writes enabled: false into
+# the config, then apply removes what that component wrote.
 for comp in yazi markdown remote; do
   out=$(tw disable "$comp"); rc=$?
-  if [ "$rc" != "0" ] \
-     && printf '%s' "$out" | grep -qF "$comp.enabled: false" \
-     && printf '%s' "$out" | grep -q 'apply'; then
-    ok "disable $comp refuses and names the config edit that turns it off"
+  if [ "$rc" = "0" ] \
+     && printf '%s' "$out" | grep -qF "$comp.enabled: false written" \
+     && awk -v c="$comp:" '$1==c{f=1;next} /^[^ #]/{f=0} f&&/enabled: false/{e=1} END{exit !e}' \
+          "$UWORK/home/.acstack/terminal-workspace.yaml"; then
+    ok "disable $comp writes $comp.enabled: false and reapplies"
   else
-    no "disable $comp refuses and names the config edit that turns it off (rc=$rc, said: $(flat "$out"))"
+    no "disable $comp writes $comp.enabled: false and reapplies (rc=$rc, said: $(flat "$out"))"
   fi
 done
+[ ! -e "$UWORK/home/.acstack/cache/mermaid.min.js" ] \
+  && ok "disabling markdown removes the vendored mermaid.js" \
+  || no "disabling markdown removes the vendored mermaid.js"
+cp "$ROOT/assets/terminal-workspace/config.example.yaml" \
+   "$UWORK/home/.acstack/terminal-workspace.yaml"
+
+# The top-level switch turns every component off through the same path.
+tw apply >/dev/null
+sed -i 's/^enabled: true/enabled: false/' "$UWORK/home/.acstack/terminal-workspace.yaml"
+out=$(tw apply); rc=$?
+if [ "$rc" = "0" ] \
+   && ! grep -qsF "$BEGIN_MARK" "$UWORK/home/.config/herdr/config.toml" \
+   && ! grep -qsF "$BEGIN_MARK" "$UWORK/home/.config/yazi/yazi.toml" \
+   && ! grep -qsF "$BEGIN_MARK" "$UWORK/home/.config/tuicr/config.toml" \
+   && ! grep -qs 'open in browser' "$UWORK/home/.config/gh-dash/config.yml" \
+   && [ -z "$(GIT_CONFIG_GLOBAL="$UWORK/gitconfig" git config --global core.pager)" ]; then
+  ok "apply with enabled: false removes what every component wrote"
+else
+  no "apply with enabled: false removes what every component wrote (rc=$rc, said: $(flat "$out"))"
+fi
+cp "$ROOT/assets/terminal-workspace/config.example.yaml" \
+   "$UWORK/home/.acstack/terminal-workspace.yaml"
 
 # A name that is not a component at all takes the same silent path today.
 out=$(tw disable bogus); rc=$?
