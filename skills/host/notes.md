@@ -9,7 +9,7 @@ Read this file when a `config set` call fails, or when the user asks one of two 
 
 The same repository gets opened on several machines, and those machines differ.
 A laptop with a screen can launch a visible browser; a headless build server
-cannot. One machine has herdr installed, another has Orca, another has neither.
+cannot. One machine has herdr installed, another does not.
 
 None of that is a property of the project, so none of it belongs in the
 project's config file.
@@ -35,9 +35,8 @@ different questions, and they live in different files.
 
 - **An unknown key.** The message reads `Unknown config key "<key>"` and lists
   the host keys the tool does know. That is version skew: the command line tool
-  in this plugin cache is older than these skills. `host.orchestrators.herdr`,
-  `host.orchestrators.orca` and `host.orca.topology` are the newest axes, so
-  they are the ones an old cached tool rejects.
+  in this plugin cache is older than these skills. `host.orchestrators.herdr`
+  is the newest axis, so it is the one an old cached tool rejects.
 
 - **Recovering from version skew.** Do not re-ask – the answer is not the
     problem, and re-asking a boolean axis only loops. Tell the user to restart
@@ -48,18 +47,16 @@ different questions, and they live in different files.
 
 ## Notes
 
-**Declared means installed.** Each of the two declarations says that this
-machine has that orchestrator installed. They are independent, so both can be
-true at once. Neither says that the orchestrator is hosting the current
+**Declared means installed.** `host.orchestrators.herdr` says that this
+machine has herdr installed. It does not say that herdr is hosting the current
 session.
 
 At worktree time, `/acstack:new-worktree` and `/acstack:teardown-worktree` run
-the same detector. It reads the environment markers an orchestrator sets in the
-terminals it opens, and those markers name the orchestrator hosting this
-session. The markers are `HERDR_ENV` or `HERDR_PANE_ID` for herdr, and
-`ORCA_PANE_KEY` for Orca.
+the same detector. It reads the environment markers herdr sets in the
+terminals it opens, `HERDR_ENV` or `HERDR_PANE_ID`, which mark a session
+herdr hosts.
 
-When no marker holds a value, those skills use plain
+When neither marker holds a value, those skills use plain
 git worktrees and say so. An environment variable for an orchestrator that was
 never declared is worth a warning, not a refusal.
 

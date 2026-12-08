@@ -19,10 +19,9 @@ Three terms, before they get used:
   private network.
 
 - An **orchestrator**, in this skill, means a tool that owns terminal panes and
-  git worktrees. There are two of them, `herdr` and `orca`, and they are
-  declared separately – one yes-or-no answer each – because a machine can have
-  both installed, one, or neither. A machine with neither uses plain git
-  worktrees under `.claude/worktrees` in the repository.
+  git worktrees. ACStack supports one, `herdr`, declared with a yes-or-no
+  answer. A machine without it uses plain git worktrees under
+  `.claude/worktrees` in the repository.
 
 - An **axis** is one setting of the dev setup, recorded as one `host.*` key.
 
@@ -33,20 +32,18 @@ project's `project.yaml`. Read [`notes.md`](notes.md) when the user asks why.
 
 ## What this skill installs
 
-This skill declares a setup, and it installs two parts of one. It offers to
-install Orca when Orca is missing here. It offers to write the managed block
-that points herdr at its worktree directory.
+This skill declares a setup, and it installs one part of one. It offers to
+write the managed block that points herdr at its worktree directory.
 
-Both offers live in Step 5. Each one plans first, shows you the steps, and waits
-for your approval.
+The offer lives in Step 5. It plans first, shows you the steps, and waits for
+your approval.
 
-Linux is the only target both installs support. On macOS, on Windows and on the
-Windows Subsystem for Linux, each script says it does not support the install
+Linux is the only target the install supports. On macOS, on Windows and on the
+Windows Subsystem for Linux, the script says it does not support the install
 there, then stops.
 
 This skill does not install a project, and it does not install herdr itself.
-Logging in to Tailscale, connecting the Playwriter bridge and pairing a client
-to Orca stay with you.
+Logging in to Tailscale and connecting the Playwriter bridge stay with you.
 
 One axis this skill never asks: `host.terminal_workspace`. The `setup` skill
 offers the terminal workspace in its last step, because that workspace installs
@@ -98,22 +95,17 @@ A detected fact belongs in an option's description – "detected: this session i
 running in a herdr pane" – and never in a silent write. The user answers, and
 the detection only makes the answer easy.
 
-### 2a. Orchestrators
+### 2a. Orchestrator
 
-There are two orchestrators, and they are two separate questions rather than one
-choice between them. A machine can have both installed, one, or neither, so an
-answer about one says nothing about the other.
+Ask whether herdr is installed, with the question tool (AskUserQuestion on
+Claude Code). There is no skip: every machine has an answer.
 
-Ask both in one call to the question tool (AskUserQuestion on Claude Code),
-one question per orchestrator. There is no skip: every machine has an answer
-to each.
-
-Answering no to both is a real answer. It declares that this machine has no
+Answering no is a real answer. It declares that this machine has no
 orchestrator. The worktree skills then fall back to plain git worktrees under
 `.claude/worktrees`.
 
-The two questions, and the rules for filling their evidence placeholders,
-are in [`questions.md`](questions.md).
+The question, and the rules for filling its evidence placeholders, are in
+[`questions.md`](questions.md).
 
 ### 2b. Browser-verification modes
 
@@ -136,12 +128,8 @@ must ask it.
 
 ## Step 3: The optional axes – with skip
 
-Ask these in one question-tool call. It carries a third question only when you
-answered yes to Orca in Step 2. Otherwise omit that question rather than asking
-it and discarding the answer.
-
-The three questions – preview publishing, element picker and Orca topology –
-are in [`questions.md`](questions.md).
+Ask these in one question-tool call. The two questions – preview publishing
+and element picker – are in [`questions.md`](questions.md).
 
 A skipped axis and an axis answered `none` or `false` are different things, and
 the difference matters:
@@ -170,13 +158,11 @@ One `config set` call per answered axis:
 
 ```bash
 ~/.claude/acstack/bin/acstack config set host.orchestrators.herdr <true|false>
-~/.claude/acstack/bin/acstack config set host.orchestrators.orca <true|false>
 ~/.claude/acstack/bin/acstack config set host.browser.remote <true|false>
 ~/.claude/acstack/bin/acstack config set host.browser.headless <true|false>
 ~/.claude/acstack/bin/acstack config set host.browser.local <true|false>
 ~/.claude/acstack/bin/acstack config set host.preview.tailscale_serve <true|false>
-~/.claude/acstack/bin/acstack config set host.element_picker <stagewise|orca-design-mode|none>
-~/.claude/acstack/bin/acstack config set host.orca.topology <local|remote>
+~/.claude/acstack/bin/acstack config set host.element_picker <stagewise|none>
 ```
 
 The rules for this step:
@@ -190,45 +176,25 @@ The rules for this step:
 - On a non-zero exit, read [`notes.md`](notes.md) – it covers both causes
   and how to recover from each
 
-- Setting `host.orca.topology` while `host.orchestrators.orca` is not true is
-  accepted, and the CLI warns that nothing reads it, so do not write it in that
-  case at all.
-
-## Step 5: Follow-up for each orchestrator declared installed
-
-Run the follow-up for every orchestrator answered yes in Step 2. Two yes answers
-means both follow-ups run, in either order. Two no answers means neither runs,
-and the last section applies instead.
-
-### What both installers share
-
-Both scripts take `--plan`, `--apply` and `--help`. `--help` prints the usage
-and the options.
-
-| Exit code | Meaning |
-| --- | --- |
-| 0 | the run succeeded |
-| 1 | a step failed, or the write failed |
-| 3 | the script does not support this platform, and it changed nothing |
-| 4 | the script cannot safely edit the config file (`install-herdr-block.sh` only) |
-| 64 | the script rejected an argument |
-
-`install-orca.sh` checks `--pairing-address` when it parses the arguments. It
-takes a plain host name or address, and rejects anything else with exit 64. A
-value holding a space or a slash never reaches the unit.
-
-### When you declared Orca installed
-
-Read [`orca.md`](orca.md) when the user declared Orca installed in Step 2.
-It registers this repository, states the Claude settings rewrite, and
-offers to install Orca when it is missing.
+## Step 5: Follow-up when herdr is declared installed
 
 ### When you declared herdr installed
 
 Read [`herdr.md`](herdr.md) when the user declared herdr installed in
 Step 2. It offers to write the managed block in herdr's config.
 
-### When you declared neither installed
+`install-herdr-block.sh` takes `--plan`, `--apply` and `--help`. `--help`
+prints the usage and the options.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | the run succeeded |
+| 1 | a step failed, or the write failed |
+| 3 | the script does not support this platform, and it changed nothing |
+| 4 | the script cannot safely edit the config file |
+| 64 | the script rejected an argument |
+
+### When you declared herdr not installed
 
 There is nothing to provision. The worktree skills fall back to plain git
 worktrees under `.claude/worktrees` in the repository.

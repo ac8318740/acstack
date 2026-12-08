@@ -24,15 +24,11 @@ interface StoredConfig {
   host: {
     orchestrators: {
       herdr?: boolean;
-      orca?: boolean;
     };
     browser: {
       remote?: boolean;
       headless?: boolean;
       local?: boolean;
-    };
-    orca: {
-      topology?: string;
     };
   };
 }
@@ -200,42 +196,6 @@ function fakeBinDir(name: string, exitCode: number): string {
   chmodSync(file, 0o755);
   return dir;
 }
-
-/**
- * Like `fakeBinDir`, but the fake executable also writes `stdout` to its
- * standard output (and `stderr`, when given, to its standard error) before
- * exiting with `exitCode`. For probes that read what a command printed, not
- * just whether it succeeded – the Orca probe reads its JSON, not merely its
- * exit status.
- */
-function fakeBinDirWithOutput(
-  name: string,
-  exitCode: number,
-  stdout: string,
-  stderr = ''
-): string {
-  const dir = mkdtempSync(join(tmpdir(), 'acstack-fake-bin-'));
-  const file = join(dir, name);
-  const shQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
-  const lines = ['#!/bin/sh'];
-  if (stdout) lines.push(`printf '%s' ${shQuote(stdout)}`);
-  if (stderr) lines.push(`printf '%s' ${shQuote(stderr)} >&2`);
-  lines.push(`exit ${exitCode}`);
-  writeFileSync(file, lines.join('\n') + '\n');
-  chmodSync(file, 0o755);
-  return dir;
-}
-
-/** A minimal `orca-ide status --json` / `orca status --json` response body. */
-function orcaStatusJson(reachable: boolean, state: string): string {
-  return JSON.stringify({ id: '1', ok: true, result: { runtime: { reachable, state } } });
-}
-
-/** The reachable-and-ready response that makes the Orca probe pass. */
-const ORCA_READY_JSON = orcaStatusJson(true, 'ready');
-
-/** The docs URL a failing Orca probe must point the user at. */
-const ORCA_DOCS_URL = 'https://github.com/stablyai/orca/blob/main/docs/reference/headless-linux-server.md';
 
 /** An isolated cwd guaranteed to have no acstack/ directory anywhere above it. */
 function noProjectDir(): string {
@@ -478,9 +438,8 @@ function homeWithImpeccable(opts: ImpeccableInstall): string {
 
 /** What a test declares on the `host` side of the global config file. */
 interface HostDeclarations {
-  orchestrators?: { herdr?: boolean; orca?: boolean };
+  orchestrators?: { herdr?: boolean };
   browser?: { remote?: boolean; headless?: boolean; local?: boolean };
-  orca?: { topology?: string };
 }
 
 /**
@@ -492,7 +451,7 @@ interface HostDeclarations {
  * project row it is actually pinning.
  */
 const HOST_QUIET: HostDeclarations = {
-  orchestrators: { herdr: false, orca: false },
+  orchestrators: { herdr: false },
   browser: { remote: false, headless: false, local: false },
 };
 
@@ -644,16 +603,14 @@ function lineContaining(output: string, needle: string): string | undefined {
 }
 
 /**
- * Declare both orchestrator booleans in one call.
+ * Declare the herdr boolean.
  *
  * Every check other than check 2 still needs check 1 satisfied before its own
- * outcome can be read off the exit code, and check 1 wants both booleans
- * answered. `false, false` is the "no orchestrator on this host" setup that
- * the retired `host.orchestrator none` used to express.
+ * outcome can be read off the exit code, and check 1 wants herdr answered.
+ * `false` is the "no orchestrator on this host" setup.
  */
-function declareOrchestrators(herdr: boolean, orca: boolean): void {
+function declareHerdr(herdr: boolean): void {
   expect(runCli(['config', 'set', 'host.orchestrators.herdr', String(herdr)]).status).toBe(0);
-  expect(runCli(['config', 'set', 'host.orchestrators.orca', String(orca)]).status).toBe(0);
 }
 
 /**
@@ -728,18 +685,7 @@ describe('acstack config set host.*', () => {
     expect(raw).toEqual({ host: { orchestrators: { herdr: true } } });
   });
 
-  it('sets host.orchestrators.orca independently, without disturbing herdr', () => {
-    expect(runCli(['config', 'set', 'host.orchestrators.herdr', 'true']).status).toBe(0);
-
-    const result = runCli(['config', 'set', 'host.orchestrators.orca', 'false']);
-
-    expect(result.status).toBe(0);
-
-    const raw = JSON.parse(readFileSync(configFilePath(), 'utf-8')) as StoredConfig;
-    expect(raw).toEqual({ host: { orchestrators: { herdr: true, orca: false } } });
-  });
-
-  it.each(['host.orchestrators.herdr', 'host.orchestrators.orca'])(
+  it.each(['host.orchestrators.herdr'])(
     'accepts the same boolean spellings for %s as host.browser.* does',
     key => {
       for (const raw of ['true', 'yes', 'ON']) {
@@ -753,7 +699,7 @@ describe('acstack config set host.*', () => {
     }
   );
 
-  it.each(['host.orchestrators.herdr', 'host.orchestrators.orca'])(
+  it.each(['host.orchestrators.herdr'])(
     'rejects a non-boolean value for %s with exit 1, naming the boolean form',
     key => {
       const result = runCli(['config', 'set', key, 'herdr']);
@@ -766,14 +712,13 @@ describe('acstack config set host.*', () => {
   );
 
   it('rejects the retired host.orchestrator key with exit 1, like any unknown host key', () => {
-    const result = runCli(['config', 'set', 'host.orchestrator', 'orca']);
+    const result = runCli(['config', 'set', 'host.orchestrator', 'herdr']);
 
     expect(result.status).toBe(1);
-    // Quoted, because the bare key is a prefix of the two that replaced it and
+    // Quoted, because the bare key is a prefix of the one that replaced it and
     // so appears in the allowed-keys list of every unknown-key message.
     expect(result.stderr).toContain('Unknown config key "host.orchestrator"');
     expect(result.stderr).toContain('host.orchestrators.herdr');
-    expect(result.stderr).toContain('host.orchestrators.orca');
   });
 
   it('rejects an unknown host.* key with exit 1 and lists allowed host keys', () => {
@@ -781,7 +726,6 @@ describe('acstack config set host.*', () => {
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('host.orchestrators.herdr');
-    expect(result.stderr).toContain('host.orchestrators.orca');
     expect(result.stderr).toContain('host.browser.remote');
   });
 
@@ -793,96 +737,11 @@ describe('acstack config set host.*', () => {
     expect(raw.host.browser.remote).toBe(true);
   });
 
-  it('sets host.orca.topology to local with exit 0 and writes the nested value to disk', () => {
-    const result = runCli(['config', 'set', 'host.orca.topology', 'local']);
-
-    expect(result.status).toBe(0);
-
-    const raw = JSON.parse(readFileSync(configFilePath(), 'utf-8')) as StoredConfig;
-    expect(raw).toEqual({ host: { orca: { topology: 'local' } } });
-  });
-
-  it('sets host.orca.topology to remote with exit 0 and writes the nested value to disk', () => {
-    const result = runCli(['config', 'set', 'host.orca.topology', 'remote']);
-
-    expect(result.status).toBe(0);
-
-    const raw = JSON.parse(readFileSync(configFilePath(), 'utf-8')) as StoredConfig;
-    expect(raw).toEqual({ host: { orca: { topology: 'remote' } } });
-  });
-
-  it('rejects an unknown value for host.orca.topology with exit 1 and names the allowed values', () => {
-    const result = runCli(['config', 'set', 'host.orca.topology', 'bogus']);
-
-    expect(result.status).toBe(1);
-    // "local" and "remote" also appear inside the unrelated "unknown key"
-    // message (as substrings of host.browser.local/host.browser.remote), so
-    // check for them named together as the allowed-values list rather than
-    // as loose substrings, to avoid a false pass off the wrong error.
-    expect(result.stderr).toContain('local, remote');
-  });
-
-  it('rejects an unknown key under host.orca with exit 1 and lists allowed host keys including host.orca.topology', () => {
-    const result = runCli(['config', 'set', 'host.orca.bogus', 'x']);
-
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain('host.orchestrators.orca');
-    expect(result.stderr).toContain('host.orca.topology');
-  });
-
   it('rejects an unknown key under host.orchestrators with exit 1', () => {
     const result = runCli(['config', 'set', 'host.orchestrators.tmux', 'true']);
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('host.orchestrators.herdr');
-    expect(result.stderr).toContain('host.orchestrators.orca');
-  });
-});
-
-describe('acstack config set host.orca.topology warns unless orca is declared', () => {
-  it('sets successfully and warns that it has no effect when host.orchestrators.orca is unset', () => {
-    const result = runCli(['config', 'set', 'host.orca.topology', 'local']);
-
-    expect(result.status).toBe(0);
-    const combined = result.stdout + result.stderr;
-    expect(combined).toContain('no effect');
-    expect(combined).toContain('host.orchestrators.orca');
-
-    const raw = JSON.parse(readFileSync(configFilePath(), 'utf-8')) as StoredConfig;
-    expect(raw).toEqual({ host: { orca: { topology: 'local' } } });
-  });
-
-  it('sets successfully and warns that it has no effect when host.orchestrators.orca is false', () => {
-    declareOrchestrators(true, false);
-
-    const result = runCli(['config', 'set', 'host.orca.topology', 'remote']);
-
-    expect(result.status).toBe(0);
-    const combined = result.stdout + result.stderr;
-    expect(combined).toContain('no effect');
-    expect(combined).toContain('host.orchestrators.orca');
-
-    const raw = JSON.parse(readFileSync(configFilePath(), 'utf-8')) as StoredConfig;
-    expect(raw.host.orca.topology).toBe('remote');
-  });
-
-  it('sets successfully with no "no effect" warning when host.orchestrators.orca is true', () => {
-    declareOrchestrators(false, true);
-
-    const result = runCli(['config', 'set', 'host.orca.topology', 'local']);
-
-    expect(result.status).toBe(0);
-    const combined = result.stdout + result.stderr;
-    expect(combined).not.toContain('no effect');
-  });
-
-  it('warns even when herdr is declared true, since only orca makes topology mean anything', () => {
-    declareOrchestrators(true, false);
-
-    const result = runCli(['config', 'set', 'host.orca.topology', 'local']);
-
-    expect(result.status).toBe(0);
-    expect(result.stdout + result.stderr).toContain('no effect');
   });
 });
 
@@ -1955,44 +1814,33 @@ describe('acstack config set <key> null does not store a null', () => {
 
 describe('acstack config get host', () => {
   it('returns the whole host section as JSON', () => {
-    expect(runCli(['config', 'set', 'host.orchestrators.orca', 'true']).status).toBe(0);
+    expect(runCli(['config', 'set', 'host.orchestrators.herdr', 'true']).status).toBe(0);
     expect(runCli(['config', 'set', 'host.browser.remote', 'true']).status).toBe(0);
 
     const result = runCli(['config', 'get', 'host']);
 
     expect(result.status).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual({
-      orchestrators: { orca: true },
+      orchestrators: { herdr: true },
       browser: { remote: true },
     });
   });
 
-  it('includes host.orca.topology in the host section when set', () => {
-    expect(runCli(['config', 'set', 'host.orchestrators.orca', 'true']).status).toBe(0);
-    expect(runCli(['config', 'set', 'host.orca.topology', 'remote']).status).toBe(0);
-
-    const result = runCli(['config', 'get', 'host']);
-
-    expect(result.status).toBe(0);
-    expect(JSON.parse(result.stdout)).toEqual({
-      orchestrators: { orca: true },
-      orca: { topology: 'remote' },
-    });
-  });
 });
 
 describe('acstack config unset host.*', () => {
   it('removes a set axis with exit 0, prints Removed <key>, and the key is gone on disk', () => {
-    declareOrchestrators(true, true);
+    declareHerdr(true);
+    expect(runCli(['config', 'set', 'host.browser.remote', 'true']).status).toBe(0);
 
-    const result = runCli(['config', 'unset', 'host.orchestrators.orca']);
+    const result = runCli(['config', 'unset', 'host.orchestrators.herdr']);
 
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain('Removed host.orchestrators.orca');
+    expect(result.stdout).toContain('Removed host.orchestrators.herdr');
 
     const raw = JSON.parse(readFileSync(configFilePath(), 'utf-8')) as StoredConfig;
-    expect(raw.host?.orchestrators?.orca).toBeUndefined();
-    expect(raw.host?.orchestrators?.herdr).toBe(true);
+    expect(raw.host?.orchestrators?.herdr).toBeUndefined();
+    expect(raw.host?.browser?.remote).toBe(true);
   });
 
   it('rejects unsetting the retired host.orchestrator key with exit 1', () => {
@@ -2003,7 +1851,7 @@ describe('acstack config unset host.*', () => {
   });
 
   it('reports "was not set" with exit 0 and does not rewrite the file for a never-set axis', () => {
-    expect(runCli(['config', 'set', 'host.orchestrators.orca', 'true']).status).toBe(0);
+    expect(runCli(['config', 'set', 'host.orchestrators.herdr', 'true']).status).toBe(0);
     const before = statSync(configFilePath());
     const beforeBytes = readFileSync(configFilePath());
 
@@ -2023,41 +1871,13 @@ describe('acstack config unset host.*', () => {
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('host.orchestrators.herdr');
-    expect(result.stderr).toContain('host.orchestrators.orca');
     expect(result.stderr).toContain('host.browser.remote');
   });
 
-  it('removes host.orca.topology with exit 0, prints Removed <key>, and the key is gone on disk', () => {
-    expect(runCli(['config', 'set', 'host.orca.topology', 'local']).status).toBe(0);
-
-    const result = runCli(['config', 'unset', 'host.orca.topology']);
-
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain('Removed host.orca.topology');
-
-    const raw = JSON.parse(readFileSync(configFilePath(), 'utf-8')) as StoredConfig;
-    expect(raw.host?.orca?.topology).toBeUndefined();
-  });
-
-  it('reports "was not set" with exit 0 and does not rewrite the file when host.orca.topology was never set', () => {
-    expect(runCli(['config', 'set', 'host.orchestrators.orca', 'true']).status).toBe(0);
-    const before = statSync(configFilePath());
-    const beforeBytes = readFileSync(configFilePath());
-
-    const result = runCli(['config', 'unset', 'host.orca.topology']);
-
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain('was not set');
-
-    const after = statSync(configFilePath());
-    const afterBytes = readFileSync(configFilePath());
-    expect(afterBytes.equals(beforeBytes)).toBe(true);
-    expect(after.mtimeMs).toBe(before.mtimeMs);
-  });
 });
 
 describe('acstack config get host.<axis>', () => {
-  it.each(['host.orchestrators.herdr', 'host.orchestrators.orca'])(
+  it.each(['host.orchestrators.herdr'])(
     'exits 2 and reports unset + required for the unset required axis %s',
     key => {
       const result = runCli(['config', 'get', key]);
@@ -2092,22 +1912,6 @@ describe('acstack config get host.<axis>', () => {
     expect(result.stdout.trim()).toBe('true');
   });
 
-  it('exits 2 and reports unset + optional for host.orca.topology when unset', () => {
-    const result = runCli(['config', 'get', 'host.orca.topology']);
-
-    expect(result.status).toBe(2);
-    expect(result.stderr).toContain('unset');
-    expect(result.stderr).toContain('optional');
-  });
-
-  it('prints the stored value for host.orca.topology after it has been set', () => {
-    expect(runCli(['config', 'set', 'host.orca.topology', 'local']).status).toBe(0);
-
-    const result = runCli(['config', 'get', 'host.orca.topology']);
-
-    expect(result.status).toBe(0);
-    expect(result.stdout.trim()).toBe('local');
-  });
 });
 
 // -----------------------------------------------------------------------
@@ -2813,21 +2617,19 @@ describe('acstack config list', () => {
 // -----------------------------------------------------------------------
 
 describe('acstack config show', () => {
-  it('exits 0 and lists all nine host axes when nothing at all is configured', () => {
+  it('exits 0 and lists all seven host axes when nothing at all is configured', () => {
     const cwd = noProjectDir();
     const result = runCli(['config', 'show'], { cwd, path: [emptyPathDir()] });
 
     expect(result.status).toBe(0);
     for (const key of [
       'host.orchestrators.herdr',
-      'host.orchestrators.orca',
       'host.browser.remote',
       'host.browser.headless',
       'host.browser.local',
       'host.preview.tailscale_serve',
       'host.terminal_workspace',
       'host.element_picker',
-      'host.orca.topology',
     ]) {
       expect(result.stdout).toContain(key);
     }
@@ -2839,7 +2641,7 @@ describe('acstack config show', () => {
     expect(result.status).toBe(0);
   });
 
-  it('--json reports required: true for both orchestrator booleans but false for the browser axes with no project', () => {
+  it('--json reports required: true for the herdr boolean but false for the browser axes with no project', () => {
     const cwd = noProjectDir();
     const result = runCli(['config', 'show', '--json'], { cwd, path: [emptyPathDir()] });
 
@@ -2849,7 +2651,6 @@ describe('acstack config show', () => {
 
     expect(byKey['host.orchestrator']).toBeUndefined();
     expect(byKey['host.orchestrators.herdr'].required).toBe(true);
-    expect(byKey['host.orchestrators.orca'].required).toBe(true);
     expect(byKey['host.browser.remote'].required).toBe(false);
     expect(byKey['host.browser.headless'].required).toBe(false);
     expect(byKey['host.browser.local'].required).toBe(false);
@@ -2864,7 +2665,6 @@ describe('acstack config show', () => {
     const byKey = Object.fromEntries(json.axes.map((a): [string, ConfigShowAxis] => [a.key, a]));
 
     expect(byKey['host.orchestrators.herdr'].required).toBe(true);
-    expect(byKey['host.orchestrators.orca'].required).toBe(true);
     expect(byKey['host.browser.remote'].required).toBe(false);
     expect(byKey['host.browser.headless'].required).toBe(false);
     expect(byKey['host.browser.local'].required).toBe(false);
@@ -2879,7 +2679,6 @@ describe('acstack config show', () => {
     const byKey = Object.fromEntries(json.axes.map((a): [string, ConfigShowAxis] => [a.key, a]));
 
     expect(byKey['host.orchestrators.herdr'].required).toBe(true);
-    expect(byKey['host.orchestrators.orca'].required).toBe(true);
     expect(byKey['host.browser.remote'].required).toBe(true);
     expect(byKey['host.browser.headless'].required).toBe(true);
     expect(byKey['host.browser.local'].required).toBe(true);
@@ -2898,18 +2697,18 @@ describe('acstack config show', () => {
   });
 
   it('--json marks an orchestrator declared false as "declared", not "unset"', () => {
-    expect(runCli(['config', 'set', 'host.orchestrators.orca', 'false']).status).toBe(0);
+    expect(runCli(['config', 'set', 'host.orchestrators.herdr', 'false']).status).toBe(0);
 
     const cwd = noProjectDir();
     const result = runCli(['config', 'show', '--json'], { cwd, path: [emptyPathDir()] });
 
     const json = JSON.parse(result.stdout) as ConfigShowJson;
-    const orca = json.axes.find(a => a.key === 'host.orchestrators.orca')!;
-    expect(orca.status).toBe('declared');
-    expect(orca.value).toBe(false);
+    const herdr = json.axes.find(a => a.key === 'host.orchestrators.herdr')!;
+    expect(herdr.status).toBe('declared');
+    expect(herdr.value).toBe(false);
   });
 
-  it('text mode marks both orchestrator booleans as required, and a declared one as declared', () => {
+  it('text mode marks the herdr boolean as required, and as declared', () => {
     expect(runCli(['config', 'set', 'host.orchestrators.herdr', 'true']).status).toBe(0);
 
     const cwd = noProjectDir();
@@ -2919,10 +2718,6 @@ describe('acstack config show', () => {
     expect(herdrLine).toBeDefined();
     expect(herdrLine).toContain('declared');
     expect(herdrLine).toContain('required');
-
-    const orcaLine = lineContaining(result.stdout, 'host.orchestrators.orca');
-    expect(orcaLine).toBeDefined();
-    expect(orcaLine).toContain('required');
   });
 
   it('--json marks an axis with no config value and nothing detectable as status "unset" with no value', () => {
@@ -2935,7 +2730,7 @@ describe('acstack config show', () => {
     expect(picker.value ?? null).toBeNull();
   });
 
-  it('--json detects herdr alone when only the herdr binary is on PATH', () => {
+  it('--json detects herdr when the herdr binary is on PATH', () => {
     const cwd = noProjectDir();
     const result = runCli(['config', 'show', '--json'], {
       cwd,
@@ -2946,48 +2741,6 @@ describe('acstack config show', () => {
     const byKey = Object.fromEntries(json.axes.map((a): [string, ConfigShowAxis] => [a.key, a]));
     expect(byKey['host.orchestrators.herdr'].status).toBe('detected');
     expect(byKey['host.orchestrators.herdr'].value).toBe(true);
-    // Detection is per-orchestrator: finding one says nothing about the other.
-    expect(byKey['host.orchestrators.orca'].status).toBe('unset');
-  });
-
-  it('--json detects orca alone when only the orca-ide binary is on PATH', () => {
-    const cwd = noProjectDir();
-    const result = runCli(['config', 'show', '--json'], {
-      cwd,
-      path: [fakeBinDir('orca-ide', 0)],
-    });
-
-    const json = JSON.parse(result.stdout) as ConfigShowJson;
-    const byKey = Object.fromEntries(json.axes.map((a): [string, ConfigShowAxis] => [a.key, a]));
-    expect(byKey['host.orchestrators.orca'].status).toBe('detected');
-    expect(byKey['host.orchestrators.orca'].value).toBe(true);
-    expect(byKey['host.orchestrators.herdr'].status).toBe('unset');
-  });
-
-  it('--json detects orca via the fallback `orca` binary when orca-ide is not on PATH', () => {
-    const cwd = noProjectDir();
-    const result = runCli(['config', 'show', '--json'], {
-      cwd,
-      path: [fakeBinDir('orca', 0)],
-    });
-
-    const json = JSON.parse(result.stdout) as ConfigShowJson;
-    const byKey = Object.fromEntries(json.axes.map((a): [string, ConfigShowAxis] => [a.key, a]));
-    expect(byKey['host.orchestrators.orca'].status).toBe('detected');
-    expect(byKey['host.orchestrators.orca'].value).toBe(true);
-  });
-
-  it('--json detects both when both binaries are on PATH', () => {
-    const cwd = noProjectDir();
-    const result = runCli(['config', 'show', '--json'], {
-      cwd,
-      path: [fakeBinDir('herdr', 0), fakeBinDir('orca-ide', 0)],
-    });
-
-    const json = JSON.parse(result.stdout) as ConfigShowJson;
-    const byKey = Object.fromEntries(json.axes.map((a): [string, ConfigShowAxis] => [a.key, a]));
-    expect(byKey['host.orchestrators.herdr'].status).toBe('detected');
-    expect(byKey['host.orchestrators.orca'].status).toBe('detected');
   });
 
   it('--json prefers a declaration over detection, even one that contradicts PATH', () => {
@@ -3002,14 +2755,13 @@ describe('acstack config show', () => {
     expect(herdr.value).toBe(false);
   });
 
-  it('--json reports neither orchestrator as detected when no orchestrator binary is on PATH', () => {
+  it('--json reports herdr undetected when no herdr binary is on PATH', () => {
     const cwd = noProjectDir();
     const result = runCli(['config', 'show', '--json'], { cwd, path: [emptyPathDir()] });
 
     const json = JSON.parse(result.stdout) as ConfigShowJson;
     const byKey = Object.fromEntries(json.axes.map((a): [string, ConfigShowAxis] => [a.key, a]));
     expect(byKey['host.orchestrators.herdr'].status).toBe('unset');
-    expect(byKey['host.orchestrators.orca'].status).toBe('unset');
   });
 
   it('--json marks host.browser.headless and host.browser.local as "detected" true when a chromium binary is on PATH', () => {
@@ -3095,14 +2847,12 @@ describe('acstack config show — Project section', () => {
 
     for (const key of [
       'host.orchestrators.herdr',
-      'host.orchestrators.orca',
       'host.browser.remote',
       'host.browser.headless',
       'host.browser.local',
       'host.preview.tailscale_serve',
       'host.terminal_workspace',
       'host.element_picker',
-      'host.orca.topology',
     ]) {
       expect(result.stdout).toContain(key);
     }
@@ -3325,30 +3075,15 @@ describe('acstack config show --json — project object', () => {
 // -----------------------------------------------------------------------
 
 describe('acstack config check', () => {
-  it('exits 2 when both orchestrator booleans are unset', () => {
+  it('exits 2 when the herdr boolean is unset', () => {
     const cwd = noProjectDir();
     const result = runCli(['config', 'check'], { cwd, path: [emptyPathDir()] });
 
     expect(result.status).toBe(2);
   });
 
-  it.each([
-    ['host.orchestrators.herdr', 'host.orchestrators.orca'],
-    ['host.orchestrators.orca', 'host.orchestrators.herdr'],
-  ])('exits 2 when %s is declared but %s is still unset', (declaredKey, missingKey) => {
-    // The two booleans are independently required: answering one is not an
-    // answer for the other, because a host can run both or neither.
-    expect(runCli(['config', 'set', declaredKey, 'true']).status).toBe(0);
-
-    const cwd = noProjectDir();
-    const result = runCli(['config', 'check'], { cwd, path: [fakeBinDir('herdr', 0), fakeBinDir('orca-ide', 0)] });
-
-    expect(result.status).toBe(2);
-    expect(failLines(checkSection(result.stdout, 1)).join('\n')).toContain(missingKey);
-  });
-
-  it('exits 0 with no project when both orchestrators are declared false and browser axes are unset', () => {
-    declareOrchestrators(false, false);
+  it('exits 0 with no project when herdr is declared false and browser axes are unset', () => {
+    declareHerdr(false);
 
     const cwd = noProjectDir();
     const result = runCli(['config', 'check'], { cwd, path: [emptyPathDir()] });
@@ -3356,8 +3091,8 @@ describe('acstack config check', () => {
     expect(result.status).toBe(0);
   });
 
-  it('passes check 1 and says plain git worktrees will be used when both orchestrators are false', () => {
-    declareOrchestrators(false, false);
+  it('passes check 1 and says plain git worktrees will be used when herdr is false', () => {
+    declareHerdr(false);
 
     const cwd = noProjectDir();
     const result = runCli(['config', 'check'], { cwd, path: [emptyPathDir()] });
@@ -3369,7 +3104,7 @@ describe('acstack config check', () => {
   });
 
   it('exits 0 in a project without a frontend even though the browser axes are unset', () => {
-    declareOrchestrators(false, false);
+    declareHerdr(false);
 
     const cwd = makeProject('name: no-frontend-project\n');
     const result = runCli(['config', 'check'], {
@@ -3382,7 +3117,7 @@ describe('acstack config check', () => {
   });
 
   it('exits 2 in a project with a frontend when the browser axes are unset', () => {
-    declareOrchestrators(false, false);
+    declareHerdr(false);
 
     const cwd = makeProject('frontend:\n  browser:\n    mode: remote\n');
     const result = runCli(['config', 'check'], { cwd, path: [emptyPathDir()] });
@@ -3395,7 +3130,7 @@ describe('acstack config check', () => {
     // of them does not satisfy the requirement for the other two. Pins the
     // strict per-axis reading (as opposed to treating the three as one
     // group question that any single declaration answers).
-    declareOrchestrators(false, false);
+    declareHerdr(false);
     expect(runCli(['config', 'set', 'host.browser.remote', 'true']).status).toBe(0);
 
     const cwd = makeProject('frontend:\n  browser:\n    mode: remote\n');
@@ -3405,7 +3140,7 @@ describe('acstack config check', () => {
   });
 
   it('exits 0 once required axes are all set, isolated from the preferred-mode check (check 1 alone)', () => {
-    declareOrchestrators(false, false);
+    declareHerdr(false);
     expect(runCli(['config', 'set', 'host.browser.remote', 'false']).status).toBe(0);
     expect(runCli(['config', 'set', 'host.browser.headless', 'false']).status).toBe(0);
     expect(runCli(['config', 'set', 'host.browser.local', 'false']).status).toBe(0);
@@ -3424,7 +3159,7 @@ describe('acstack config check', () => {
   });
 
   it('exits 2 when the required-unset failure and another check failure both apply (unset takes precedence)', () => {
-    declareOrchestrators(true, false);
+    declareHerdr(true);
     // host.browser.* left unset (required, since the project has a frontend)
     // while herdr is declared true but its binary is not on PATH at all
     // (which would independently fail check 2).
@@ -3436,7 +3171,7 @@ describe('acstack config check', () => {
 
   describe('declared orchestrators respond (check 2)', () => {
     it('heads the check with "Declared orchestrators respond", not a single-orchestrator heading', () => {
-      declareOrchestrators(false, false);
+      declareHerdr(false);
 
       const cwd = noProjectDir();
       const result = runCli(['config', 'check'], { cwd, path: [emptyPathDir()] });
@@ -3445,7 +3180,7 @@ describe('acstack config check', () => {
     });
 
     it('exits 0 when herdr is declared true and the herdr binary answers `herdr api snapshot` successfully', () => {
-      declareOrchestrators(true, false);
+      declareHerdr(true);
 
       const cwd = noProjectDir();
       const result = runCli(['config', 'check'], { cwd, path: [fakeBinDir('herdr', 0)] });
@@ -3454,7 +3189,7 @@ describe('acstack config check', () => {
     });
 
     it('exits 1 when herdr is declared true but no herdr binary is on PATH', () => {
-      declareOrchestrators(true, false);
+      declareHerdr(true);
 
       const cwd = noProjectDir();
       const result = runCli(['config', 'check'], { cwd, path: [emptyPathDir()] });
@@ -3465,7 +3200,7 @@ describe('acstack config check', () => {
     });
 
     it('exits 1 when herdr is declared true and the binary is present but its server does not answer', () => {
-      declareOrchestrators(true, false);
+      declareHerdr(true);
 
       const cwd = noProjectDir();
       const result = runCli(['config', 'check'], { cwd, path: [fakeBinDir('herdr', 1)] });
@@ -3474,87 +3209,8 @@ describe('acstack config check', () => {
       expect(result.stderr).not.toContain('unknown command');
     });
 
-    it('exits 0 when orca is declared true and orca-ide answers `orca-ide status --json` successfully', () => {
-      declareOrchestrators(false, true);
-
-      const cwd = noProjectDir();
-      const result = runCli(['config', 'check'], {
-        cwd,
-        path: [fakeBinDirWithOutput('orca-ide', 0, ORCA_READY_JSON)],
-      });
-
-      expect(result.status).toBe(0);
-    });
-
-    it('exits 1 when orca is declared true but no orca-ide binary is on PATH', () => {
-      declareOrchestrators(false, true);
-
-      const cwd = noProjectDir();
-      const result = runCli(['config', 'check'], { cwd, path: [emptyPathDir()] });
-
-      expect(result.status).toBe(1);
-      expect(result.stderr).not.toContain('unknown command');
-      expect(failLines(checkSection(result.stdout, 2)).join('\n')).toContain('orca');
-    });
-
-    it('exits 1 when orca is declared true and orca-ide is present but its server does not answer', () => {
-      declareOrchestrators(false, true);
-
-      const cwd = noProjectDir();
-      const result = runCli(['config', 'check'], { cwd, path: [fakeBinDir('orca-ide', 1)] });
-
-      expect(result.status).toBe(1);
-      expect(result.stderr).not.toContain('unknown command');
-    });
-
-    it('probes every declared orchestrator, giving each its own line, when both are true', () => {
-      declareOrchestrators(true, true);
-
-      const cwd = noProjectDir();
-      const result = runCli(['config', 'check'], {
-        cwd,
-        path: [fakeBinDir('herdr', 0), fakeBinDirWithOutput('orca-ide', 0, ORCA_READY_JSON)],
-      });
-
-      expect(result.status).toBe(0);
-      const outcomes = checkSection(result.stdout, 2)
-        .split('\n')
-        .filter(line => line.includes('PASS'));
-      expect(outcomes.filter(line => line.includes('herdr'))).toHaveLength(1);
-      expect(outcomes.filter(line => line.includes('orca'))).toHaveLength(1);
-    });
-
-    it('fails and names the failing orchestrator when one of two declared true does not answer', () => {
-      declareOrchestrators(true, true);
-
-      // herdr answers; orca-ide is not installed at all.
-      const cwd = noProjectDir();
-      const result = runCli(['config', 'check'], { cwd, path: [fakeBinDir('herdr', 0)] });
-
-      expect(result.status).toBe(1);
-      const fails = failLines(checkSection(result.stdout, 2));
-      expect(fails).toHaveLength(1);
-      expect(fails[0]).toContain('orca');
-      expect(fails[0]).not.toContain('herdr');
-    });
-
-    it('fails and names herdr when it is the one of two declared true that does not answer', () => {
-      declareOrchestrators(true, true);
-
-      const cwd = noProjectDir();
-      const result = runCli(['config', 'check'], {
-        cwd,
-        path: [fakeBinDirWithOutput('orca-ide', 0, ORCA_READY_JSON)],
-      });
-
-      expect(result.status).toBe(1);
-      const fails = failLines(checkSection(result.stdout, 2));
-      expect(fails).toHaveLength(1);
-      expect(fails[0]).toContain('herdr');
-    });
-
-    it('passes with nothing to probe when both orchestrators are declared false', () => {
-      declareOrchestrators(false, false);
+    it('passes with nothing to probe when herdr is declared false', () => {
+      declareHerdr(false);
 
       const cwd = noProjectDir();
       const result = runCli(['config', 'check'], { cwd, path: [emptyPathDir()] });
@@ -3565,15 +3221,15 @@ describe('acstack config check', () => {
       expect(section).toMatch(/nothing to probe/i);
     });
 
-    it('does not probe an orchestrator declared false even when its binary is on PATH and broken', () => {
-      declareOrchestrators(true, false);
+    it('does not probe herdr declared false even when its binary is on PATH and broken', () => {
+      declareHerdr(false);
 
-      // A broken orca-ide is on PATH, but orca is declared false, so looking
+      // A broken herdr is on PATH, but herdr is declared false, so looking
       // for it would only nag about a tool the user said they do not use.
       const cwd = noProjectDir();
       const result = runCli(['config', 'check'], {
         cwd,
-        path: [fakeBinDir('herdr', 0), fakeBinDir('orca-ide', 1)],
+        path: [fakeBinDir('herdr', 1)],
       });
 
       expect(result.status).toBe(0);
@@ -3581,203 +3237,11 @@ describe('acstack config check', () => {
     });
   });
 
-  describe("orca's probe reads the JSON, not just the exit status (check 2)", () => {
-    it('exits 0 when orca-ide exits 0 and prints reachable:true, state:"ready"', () => {
-      declareOrchestrators(false, true);
-
-      const cwd = noProjectDir();
-      const result = runCli(['config', 'check'], {
-        cwd,
-        path: [fakeBinDirWithOutput('orca-ide', 0, ORCA_READY_JSON)],
-      });
-
-      expect(result.status).toBe(0);
-    });
-
-    it('exits 1 when orca-ide reports reachable:false, whatever the state', () => {
-      declareOrchestrators(false, true);
-
-      const cwd = noProjectDir();
-      const result = runCli(['config', 'check'], {
-        cwd,
-        path: [fakeBinDirWithOutput('orca-ide', 0, orcaStatusJson(false, 'ready'))],
-      });
-
-      expect(result.status).toBe(1);
-      expect(failLines(checkSection(result.stdout, 2)).join('\n')).toContain('orca');
-    });
-
-    it.each(['starting', 'stopped'])(
-      'exits 1 when orca-ide reports reachable:true but state is "%s", not "ready"',
-      state => {
-        declareOrchestrators(false, true);
-
-        const cwd = noProjectDir();
-        const result = runCli(['config', 'check'], {
-          cwd,
-          path: [fakeBinDirWithOutput('orca-ide', 0, orcaStatusJson(true, state))],
-        });
-
-        expect(result.status).toBe(1);
-      }
-    );
-
-    it('exits 1 when orca-ide exits 0 but its stdout is not JSON at all', () => {
-      declareOrchestrators(false, true);
-
-      const cwd = noProjectDir();
-      const result = runCli(['config', 'check'], {
-        cwd,
-        path: [fakeBinDirWithOutput('orca-ide', 0, 'not json')],
-      });
-
-      expect(result.status).toBe(1);
-    });
-
-    it('exits 1 when orca-ide exits 0 with valid JSON that has no result.runtime', () => {
-      declareOrchestrators(false, true);
-
-      const cwd = noProjectDir();
-      const result = runCli(['config', 'check'], {
-        cwd,
-        path: [fakeBinDirWithOutput('orca-ide', 0, JSON.stringify({ ok: true }))],
-      });
-
-      expect(result.status).toBe(1);
-    });
-
-    it('exits 1 when orca-ide exits non-zero even though its stdout is ready-and-reachable JSON', () => {
-      declareOrchestrators(false, true);
-
-      const cwd = noProjectDir();
-      const result = runCli(['config', 'check'], {
-        cwd,
-        path: [fakeBinDirWithOutput('orca-ide', 1, ORCA_READY_JSON)],
-      });
-
-      expect(result.status).toBe(1);
-    });
-
-    it('exits 0 when the ready JSON is on stdout even with several lines of noise on stderr', () => {
-      declareOrchestrators(false, true);
-
-      const noisyStderr =
-        '[warn] Electron: this app is not signed\n' +
-        'GPU process launch failed\n' +
-        'looks like json but is not: {"reachable":false,"state":"stopped"}\n';
-
-      const cwd = noProjectDir();
-      const result = runCli(['config', 'check'], {
-        cwd,
-        path: [fakeBinDirWithOutput('orca-ide', 0, ORCA_READY_JSON, noisyStderr)],
-      });
-
-      expect(result.status).toBe(0);
-    });
-
-    it('prefers orca-ide over plain orca when both are on PATH: orca-ide answers, plain orca is junk', () => {
-      declareOrchestrators(false, true);
-
-      const orcaIdeDir = fakeBinDirWithOutput('orca-ide', 0, ORCA_READY_JSON);
-      const orcaDir = fakeBinDirWithOutput('orca', 0, 'junk, must not be the one read');
-
-      // Plain `orca` is listed FIRST on PATH, with orca-ide second, so a pass
-      // here can only be explained by a genuine preference for orca-ide over
-      // orca - not by orca-ide merely happening to come first on PATH.
-      const cwd = noProjectDir();
-      const result = runCli(['config', 'check'], { cwd, path: [orcaDir, orcaIdeDir] });
-
-      expect(result.status).toBe(0);
-    });
-
-    it('falls back to plain orca when orca-ide is not on PATH: ready JSON passes', () => {
-      declareOrchestrators(false, true);
-
-      const cwd = noProjectDir();
-      const result = runCli(['config', 'check'], {
-        cwd,
-        path: [fakeBinDirWithOutput('orca', 0, ORCA_READY_JSON)],
-      });
-
-      expect(result.status).toBe(0);
-    });
-
-    it('falls back to plain orca when orca-ide is not on PATH: non-ready JSON fails', () => {
-      declareOrchestrators(false, true);
-
-      const cwd = noProjectDir();
-      const result = runCli(['config', 'check'], {
-        cwd,
-        path: [fakeBinDirWithOutput('orca', 0, orcaStatusJson(false, 'ready'))],
-      });
-
-      expect(result.status).toBe(1);
-    });
-
-    it('names orca-ide and the docs URL in the failure line when orca-ide is the one probed', () => {
-      declareOrchestrators(false, true);
-
-      const cwd = noProjectDir();
-      const result = runCli(['config', 'check'], {
-        cwd,
-        path: [fakeBinDirWithOutput('orca-ide', 0, 'not json')],
-      });
-
-      const fails = failLines(checkSection(result.stdout, 2));
-      expect(fails).toHaveLength(1);
-      expect(fails[0]).toContain('orca-ide status --json');
-      expect(fails[0]).toContain(ORCA_DOCS_URL);
-    });
-
-    it('names plain orca, not orca-ide, in the failure line for the fallback binary', () => {
-      declareOrchestrators(false, true);
-
-      const cwd = noProjectDir();
-      const result = runCli(['config', 'check'], {
-        cwd,
-        path: [fakeBinDirWithOutput('orca', 0, 'not json')],
-      });
-
-      const fails = failLines(checkSection(result.stdout, 2));
-      expect(fails).toHaveLength(1);
-      expect(fails[0]).toContain('orca status --json');
-      expect(fails[0]).not.toContain('orca-ide');
-      expect(fails[0]).toContain(ORCA_DOCS_URL);
-    });
-
-    it('names the command that answered in the passing line', () => {
-      declareOrchestrators(false, true);
-
-      const cwd = noProjectDir();
-      const result = runCli(['config', 'check'], {
-        cwd,
-        path: [fakeBinDirWithOutput('orca-ide', 0, ORCA_READY_JSON)],
-      });
-
-      const section = checkSection(result.stdout, 2);
-      const passLine = section.split('\n').find(line => line.includes('PASS'));
-      expect(passLine).toBeDefined();
-      expect(passLine).toContain('orca-ide status --json');
-    });
-
-    it('leaves herdr passing on exit status alone: herdr exiting 0 while printing non-JSON stdout still passes', () => {
-      declareOrchestrators(true, false);
-
-      const cwd = noProjectDir();
-      const result = runCli(['config', 'check'], {
-        cwd,
-        path: [fakeBinDirWithOutput('herdr', 0, 'not json')],
-      });
-
-      expect(result.status).toBe(0);
-    });
-  });
-
   describe('browser mode probes (check 3)', () => {
     it.each(['chromium', 'chromium-browser', 'google-chrome', 'google-chrome-stable'])(
       'exits 0 when host.browser.headless is declared true and %s is on PATH',
       binaryName => {
-        declareOrchestrators(false, false);
+        declareHerdr(false);
         expect(runCli(['config', 'set', 'host.browser.headless', 'true']).status).toBe(0);
 
         const cwd = makeProject('name: no-frontend-project\n');
@@ -3792,7 +3256,7 @@ describe('acstack config check', () => {
     );
 
     it('exits 1 when host.browser.headless is declared true but no chromium/chrome binary is on PATH', () => {
-      declareOrchestrators(false, false);
+      declareHerdr(false);
       expect(runCli(['config', 'set', 'host.browser.headless', 'true']).status).toBe(0);
 
       // A project with no frontend owes no project rows, so the exit code
@@ -3809,7 +3273,7 @@ describe('acstack config check', () => {
     });
 
     it('exits 1 when host.browser.local is declared true but no chromium/chrome binary is on PATH', () => {
-      declareOrchestrators(false, false);
+      declareHerdr(false);
       expect(runCli(['config', 'set', 'host.browser.local', 'true']).status).toBe(0);
 
       // A project with no frontend owes no project rows, so the exit code
@@ -3826,7 +3290,7 @@ describe('acstack config check', () => {
     });
 
     it('does not probe for chromium/chrome when host.browser.headless and host.browser.local are declared false', () => {
-      declareOrchestrators(false, false);
+      declareHerdr(false);
       expect(runCli(['config', 'set', 'host.browser.headless', 'false']).status).toBe(0);
       expect(runCli(['config', 'set', 'host.browser.local', 'false']).status).toBe(0);
 
@@ -3843,7 +3307,7 @@ describe('acstack config check', () => {
     it('exits 0 when host.browser.remote is declared true and the project cdp_port answers', async () => {
       const { port, close } = await startCdpServer();
       try {
-        declareOrchestrators(false, false);
+        declareHerdr(false);
         expect(runCli(['config', 'set', 'host.browser.remote', 'true']).status).toBe(0);
         // headless/local are each independently required in a frontend
         // project – declare them too so check 1 is satisfied and this test
@@ -3874,7 +3338,7 @@ describe('acstack config check', () => {
 
     it('exits 1 when host.browser.remote is declared true but the project cdp_port is closed', async () => {
       const port = await closedPort();
-      declareOrchestrators(false, false);
+      declareHerdr(false);
       expect(runCli(['config', 'set', 'host.browser.remote', 'true']).status).toBe(0);
       // headless/local are each independently required in a frontend
       // project – declare them too so check 1 is satisfied and this test
@@ -3902,7 +3366,7 @@ describe('acstack config check', () => {
     it('exits 1 when host.browser.remote is declared true but the CDP port only accepts the connection and never answers HTTP', async () => {
       const { port, close } = await startSilentTcpServer();
       try {
-        declareOrchestrators(false, false);
+        declareHerdr(false);
         expect(runCli(['config', 'set', 'host.browser.remote', 'true']).status).toBe(0);
         expect(runCli(['config', 'set', 'host.browser.headless', 'false']).status).toBe(0);
         expect(runCli(['config', 'set', 'host.browser.local', 'false']).status).toBe(0);
@@ -3936,7 +3400,7 @@ describe('acstack config check', () => {
     it('exits 0 when the project prefers remote and host.browser.remote is declared true', async () => {
       const { port, close } = await startCdpServer();
       try {
-        declareOrchestrators(false, false);
+        declareHerdr(false);
         expect(runCli(['config', 'set', 'host.browser.remote', 'true']).status).toBe(0);
         expect(runCli(['config', 'set', 'host.browser.headless', 'false']).status).toBe(0);
         expect(runCli(['config', 'set', 'host.browser.local', 'false']).status).toBe(0);
@@ -3961,7 +3425,7 @@ describe('acstack config check', () => {
     });
 
     it('exits 0 and reports the fallback mode when the project prefers remote but only headless is declared true', () => {
-      declareOrchestrators(false, false);
+      declareHerdr(false);
       expect(runCli(['config', 'set', 'host.browser.remote', 'false']).status).toBe(0);
       expect(runCli(['config', 'set', 'host.browser.headless', 'true']).status).toBe(0);
       expect(runCli(['config', 'set', 'host.browser.local', 'false']).status).toBe(0);
@@ -3987,7 +3451,7 @@ describe('acstack config check', () => {
     });
 
     it('exits 1 when the project prefers a mode and none of the browser axes are declared true', () => {
-      declareOrchestrators(false, false);
+      declareHerdr(false);
       expect(runCli(['config', 'set', 'host.browser.remote', 'false']).status).toBe(0);
       expect(runCli(['config', 'set', 'host.browser.headless', 'false']).status).toBe(0);
       expect(runCli(['config', 'set', 'host.browser.local', 'false']).status).toBe(0);
@@ -4015,7 +3479,7 @@ describe('acstack config check', () => {
   describe('check 4 honours frontend.browser.fallback', () => {
     // Common to every case below: project prefers remote, the host declares
     // remote unavailable and headless available (local unavailable), and
-    // both orchestrators are declared (both false, so check 1 and check 2
+    // herdr is declared (false, so check 1 and check 2
     // never muddy the exit code). A real chromium binary is on PATH so
     // check 3 - which independently probes host.browser.headless because it
     // is declared true - passes too, isolating check 4's own outcome.
@@ -4026,7 +3490,7 @@ describe('acstack config check', () => {
     // failure, so leaving any unsatisfied would move the exit code for a
     // reason that has nothing to do with fallback.
     function declareRemotePreferredHeadlessAvailable(): void {
-      declareOrchestrators(false, false);
+      declareHerdr(false);
       expect(runCli(['config', 'set', 'host.browser.remote', 'false']).status).toBe(0);
       expect(runCli(['config', 'set', 'host.browser.headless', 'true']).status).toBe(0);
       expect(runCli(['config', 'set', 'host.browser.local', 'false']).status).toBe(0);
@@ -4123,7 +3587,7 @@ describe('acstack config check', () => {
     it('fallback: none passes when the host already declares the preferred mode true - there is nothing to fall back to', async () => {
       const { port, close } = await startCdpServer();
       try {
-        declareOrchestrators(false, false);
+        declareHerdr(false);
         expect(runCli(['config', 'set', 'host.browser.remote', 'true']).status).toBe(0);
         expect(runCli(['config', 'set', 'host.browser.headless', 'false']).status).toBe(0);
         expect(runCli(['config', 'set', 'host.browser.local', 'false']).status).toBe(0);
@@ -4146,7 +3610,7 @@ describe('acstack config check', () => {
     });
 
     it('fallback: none still fails when no browser mode is declared true at all (unchanged behaviour)', () => {
-      declareOrchestrators(false, false);
+      declareHerdr(false);
       expect(runCli(['config', 'set', 'host.browser.remote', 'false']).status).toBe(0);
       expect(runCli(['config', 'set', 'host.browser.headless', 'false']).status).toBe(0);
       expect(runCli(['config', 'set', 'host.browser.local', 'false']).status).toBe(0);
@@ -4216,7 +3680,7 @@ describe('acstack config check', () => {
       const cwd = makeProject(frontendBrowser(['    mode: headless']));
 
       const row = preferredRow(cwd, {
-        orchestrators: { herdr: false, orca: false },
+        orchestrators: { herdr: false },
         browser: { remote: false, headless: true, local: false },
       });
 
@@ -4250,7 +3714,7 @@ describe('acstack config check', () => {
       [
         'the host declares no browser mode available at all',
         {
-          orchestrators: { herdr: false, orca: false },
+          orchestrators: { herdr: false },
           browser: { remote: false, headless: false, local: false },
         },
         ['    mode: remote'],
@@ -4258,7 +3722,7 @@ describe('acstack config check', () => {
       [
         'the project forbids the one mode the host does declare from standing in',
         {
-          orchestrators: { herdr: false, orca: false },
+          orchestrators: { herdr: false },
           browser: { remote: false, headless: true, local: false },
         },
         ['    mode: remote', '    fallback: none'],
@@ -4317,8 +3781,8 @@ describe('acstack config check', () => {
   });
 
   describe('optional axes are informational only (check 5)', () => {
-    it('exits 0 with host.preview.tailscale_serve, host.element_picker and host.orca.topology all left unset', () => {
-      declareOrchestrators(false, false);
+    it('exits 0 with host.preview.tailscale_serve and host.element_picker left unset', () => {
+      declareHerdr(false);
 
       const cwd = noProjectDir();
       const result = runCli(['config', 'check'], { cwd, path: [emptyPathDir()] });
@@ -4326,47 +3790,6 @@ describe('acstack config check', () => {
       expect(result.status).toBe(0);
     });
 
-    it('reports host.orca.topology as inert when host.orchestrators.orca is false', () => {
-      declareOrchestrators(true, false);
-      expect(runCli(['config', 'set', 'host.orca.topology', 'local']).status).toBe(0);
-
-      const cwd = noProjectDir();
-      const result = runCli(['config', 'check'], { cwd, path: [fakeBinDir('herdr', 0)] });
-
-      expect(result.status).toBe(0);
-      const line = lineContaining(checkSection(result.stdout, 5), 'host.orca.topology');
-      expect(line).toBeDefined();
-      expect(line).toContain('inert');
-      expect(line).toContain('host.orchestrators.orca');
-    });
-
-    it('reports host.orca.topology as inert when host.orchestrators.orca is unset', () => {
-      expect(runCli(['config', 'set', 'host.orchestrators.herdr', 'false']).status).toBe(0);
-      expect(runCli(['config', 'set', 'host.orca.topology', 'local']).status).toBe(0);
-
-      const cwd = noProjectDir();
-      const result = runCli(['config', 'check'], { cwd, path: [emptyPathDir()] });
-
-      const line = lineContaining(checkSection(result.stdout, 5), 'host.orca.topology');
-      expect(line).toBeDefined();
-      expect(line).toContain('inert');
-    });
-
-    it('does not report host.orca.topology as inert when host.orchestrators.orca is true', () => {
-      declareOrchestrators(false, true);
-      expect(runCli(['config', 'set', 'host.orca.topology', 'remote']).status).toBe(0);
-
-      const cwd = noProjectDir();
-      const result = runCli(['config', 'check'], {
-        cwd,
-        path: [fakeBinDirWithOutput('orca-ide', 0, ORCA_READY_JSON)],
-      });
-
-      expect(result.status).toBe(0);
-      const line = lineContaining(checkSection(result.stdout, 5), 'host.orca.topology');
-      expect(line).toBeDefined();
-      expect(line).not.toContain('inert');
-    });
   });
 
   // ---------------------------------------------------------------------
@@ -5233,7 +4656,7 @@ describe('acstack config check', () => {
 
       const result = runCheck({
         cwd,
-        host: { orchestrators: { herdr: false, orca: false } },
+        host: { orchestrators: { herdr: false } },
         path: [emptyPathDir()],
       });
 
@@ -5519,7 +4942,7 @@ describe('acstack config browser-mode', () => {
     });
 
     it('exits 1 naming /acstack:setup even when the host declares every browser mode available, for a no-frontend project', () => {
-      declareOrchestrators(false, false);
+      declareHerdr(false);
       expect(runCli(['config', 'set', 'host.browser.remote', 'true']).status).toBe(0);
       expect(runCli(['config', 'set', 'host.browser.headless', 'true']).status).toBe(0);
       expect(runCli(['config', 'set', 'host.browser.local', 'true']).status).toBe(0);

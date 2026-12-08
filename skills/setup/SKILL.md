@@ -214,4 +214,4 @@ Read [`report.md`](report.md) on every run, as the last step.
   `/impeccable init` writes that file. Step 13 names the command and copies
   nothing out of the plugin.
 
-- `docs/dev-setups.md` documents the nine `host.*` axes.
+- `docs/dev-setups.md` documents the seven `host.*` axes.
