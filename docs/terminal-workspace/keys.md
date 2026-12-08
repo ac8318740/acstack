@@ -61,16 +61,16 @@ The `ctrl` and `shift` modifiers are not options for a fourth list, and which on
 
 ## Open a tool
 
-A popup floats over your layout and puts you back where you were when you close it. Add `shift` to any of these to open the tool in a full tab instead.
+A popup floats over your layout and puts you back where you were when you close it. The `shift` chord opens the tool in a full tab instead.
 
 | Key | Opens | For |
 |---|---|---|
-| `alt+f` | diffnav | what your branch adds to dev |
-| `alt+x` | diffnav picker | choose what to compare |
-| `alt+g` | lazygit | stage, commit, push |
-| `alt+i` | gh-dash | your pull requests on GitHub |
-| `alt+y` | yazi | find and read a file |
-| `alt+q` | harlequin | run a SQL query |
+| `alt+f` / `alt+shift+f` | diffnav | what your branch adds to dev |
+| `alt+x` / `alt+shift+x` | diffnav picker | choose what to compare |
+| `alt+g` / `alt+shift+g` | lazygit | stage, commit, push |
+| `alt+i` / `alt+shift+i` | gh-dash | your pull requests on GitHub |
+| `alt+y` / `alt+shift+y` | yazi | find and read a file |
+| `alt+q` / `alt+shift+q` | harlequin | run a SQL query |
 
 `g` belongs to git and `e` means edit in every tool that has an editor key, except diffnav, which spends `e` on its file tree.
 
