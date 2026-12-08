@@ -1,5 +1,7 @@
 # Two orchestrators coexist on one host, and a checkout's path names its owner
 
+Superseded by [0027](0027-herdr-is-the-only-orchestrator.md).
+
 An orchestrator is a tool that hosts agent terminal panes and git worktrees. Both herdr and Orca are orchestrators, and one host – a single developer machine – may run both at once.
 
 The host config declares each one as installed or not, at `host.orchestrators.herdr` and `host.orchestrators.orca`. A developer with both installed should not have to pick one, and the session environment already says which tool hosts a session.

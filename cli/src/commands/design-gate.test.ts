@@ -1078,7 +1078,7 @@ describe('acstack design-gate', () => {
       expect(result.status).toBe(0);
     });
 
-    it.each([['herdr'], ['orca-ide'], ['orca'], ['agent-browser']])(
+    it.each([['herdr'], ['agent-browser']])(
       'runs no %s probe',
       binary => {
         // `config check` probes the machine, and that is why it is too slow

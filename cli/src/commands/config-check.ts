@@ -15,7 +15,6 @@ import {
 import {
   getKey,
   HOST_AXES,
-  inertDependency,
   type GlobalConfig,
 } from '../lib/global-config.js';
 import {
@@ -29,9 +28,8 @@ import {
   frontendHelpersDir,
   isBrowserAxis,
   outputStyleOf,
-  ORCHESTRATOR_AXIS_KEYS,
-  ORCHESTRATOR_PROBES,
-  ORCHESTRATORS,
+  HERDR_AXIS_KEY,
+  HERDR_PROBE,
   projectHostContext,
   projectSettings,
   remoteCdpPort,
@@ -184,84 +182,40 @@ export function checkRequiredAxes(
     }
   }
 
-  // Answering "no" to every orchestrator is a valid setup, not a mistake, so
-  // say what that means rather than leaving the user wondering whether they
-  // have broken something.
-  const declaredFalse = (key: string): boolean => {
-    const result = getKey(config, key);
-    return result.status === 'set' && result.value === false;
-  };
-  if (ORCHESTRATORS.every(name => declaredFalse(ORCHESTRATOR_AXIS_KEYS[name]))) {
-    report.line(
-      'info',
-      'no-orchestrator',
-      'neither orchestrator is on this host - plain git worktrees will be used'
-    );
+  // Answering "no" is a valid setup, not a mistake, so say what it means.
+  const herdr = getKey(config, HERDR_AXIS_KEY);
+  if (herdr.status === 'set' && herdr.value === false) {
+    report.line('info', 'no-orchestrator', 'herdr is not on this host - plain git worktrees will be used');
   }
 }
 
-/**
- * Probe every orchestrator the user declared true, each on its own line.
- *
- * One declared true and broken is a real problem whatever the other one says,
- * so the orchestrators are never collapsed into a single outcome. One declared
- * false is left alone entirely: the user said they do not use it, and hunting
- * for it anyway would only nag about a tool they do not want.
- */
+/** Probe herdr when the user declared it true; a false or unset axis is left alone. */
 export function checkOrchestrators(report: CheckReport, config: GlobalConfig): void {
   report.heading('Declared orchestrators respond');
 
-  let probed = false;
-  let anyUndeclared = false;
-
-  for (const name of ORCHESTRATORS) {
-    const axisKey = ORCHESTRATOR_AXIS_KEYS[name];
-    const result = getKey(config, axisKey);
-    if (result.status !== 'set') {
-      anyUndeclared = true;
-      continue;
-    }
-    if (result.value !== true) continue;
-
-    probed = true;
-    const id = `orchestrator:${name}`;
-    const probe = ORCHESTRATOR_PROBES[name];
-    // Where a failed probe sends the user, when this orchestrator has a page
-    // worth reading. Attached to every failure, because a probe that did not
-    // answer is exactly the moment the page is wanted.
-    const hint = probe.docs ? ` - see ${probe.docs}` : '';
-
-    const binary = firstBinaryOnPath(probe.binaries);
-    if (!binary) {
-      report.line(
-        'fail',
-        id,
-        `${probe.binaries.join(' or ')} is not on PATH (${axisKey} is true)${hint}`
-      );
-      continue;
-    }
-
-    // The command is built from the binary actually found, not from the
-    // preferred name, so the line the user reads is the line they can re-run.
-    const command = [binary, ...probe.args].join(' ');
-    const outcome = runCommand(binary, probe.args);
-    if (!outcome.exitedZero || !probe.answered(outcome.stdout)) {
-      report.line('fail', id, `\`${command}\` did not answer (${axisKey} is true)${hint}`);
-      continue;
-    }
-    report.line('pass', id, `\`${command}\` answered`);
-  }
-
-  // Nothing to probe passes only once every orchestrator has actually been
-  // answered for. An unanswered one is a gap check 1 is already reporting, so
-  // this stays informational rather than claiming a clean result.
-  if (!probed) {
+  const result = getKey(config, HERDR_AXIS_KEY);
+  if (result.status !== 'set' || result.value !== true) {
+    // An unset axis is a gap check 1 already reports, so this stays informational.
     report.line(
-      anyUndeclared ? 'info' : 'pass',
+      result.status === 'set' ? 'pass' : 'info',
       'orchestrator:none',
       'no orchestrator is declared true - nothing to probe'
     );
+    return;
   }
+
+  const id = 'orchestrator:herdr';
+  const binary = firstBinaryOnPath([HERDR_PROBE.binary]);
+  if (!binary) {
+    report.line('fail', id, `herdr is not on PATH (${HERDR_AXIS_KEY} is true)`);
+    return;
+  }
+  const command = [binary, ...HERDR_PROBE.args].join(' ');
+  if (!runCommand(binary, HERDR_PROBE.args).exitedZero) {
+    report.line('fail', id, `\`${command}\` did not answer (${HERDR_AXIS_KEY} is true)`);
+    return;
+  }
+  report.line('pass', id, `\`${command}\` answered`);
 }
 
 /** Whether the machine can currently provide `mode`, and why not when it cannot. */
@@ -387,11 +341,7 @@ export function checkOptionalAxes(report: CheckReport, config: GlobalConfig): vo
       continue;
     }
 
-    const dependency = inertDependency(config, axis.key);
-    const note = dependency
-      ? ` - inert unless ${dependency.key} is ${String(dependency.value)}`
-      : '';
-    report.line('info', id, `${axis.key} = ${JSON.stringify(result.value)}${note}`);
+    report.line('info', id, `${axis.key} = ${JSON.stringify(result.value)}`);
   }
 }
 

@@ -5,8 +5,7 @@ import {
   projectHostContext,
   remoteCdpPort,
   DEFAULT_REMOTE_CDP_PORT,
-  ORCHESTRATOR_PROBES,
-  ORCHESTRATORS,
+  HERDR_PROBE,
 } from './host-status.js';
 
 /**
@@ -18,10 +17,7 @@ import {
  *
  * - `requiredHostAxisKeys({ hasFrontend })` returns the dotted keys of every
  *   host axis that is required given whether the current project has a
- *   frontend configured. Both orchestrator booleans,
- *   `host.orchestrators.herdr` and `host.orchestrators.orca`, are always
- *   required: each is a separate yes/no about this machine, and answering one
- *   says nothing about the other. The three `host.browser.*` axes are
+ *   frontend configured. `host.orchestrators.herdr` is always required. The three `host.browser.*` axes are
  *   required only when `hasFrontend` is true. No other axis is ever required.
  *
  * - `fallbackBrowserMode(declared)` picks the browser mode to use when the
@@ -32,12 +28,10 @@ import {
  */
 
 describe('requiredHostAxisKeys', () => {
-  it('requires only the two orchestrator booleans when the project has no frontend configured', () => {
+  it('requires only the herdr boolean when the project has no frontend configured', () => {
     const keys = requiredHostAxisKeys({ hasFrontend: false });
 
-    expect(keys).toEqual(
-      expect.arrayContaining(['host.orchestrators.herdr', 'host.orchestrators.orca'])
-    );
+    expect(keys).toContain('host.orchestrators.herdr');
     expect(keys).not.toContain('host.browser.remote');
     expect(keys).not.toContain('host.browser.headless');
     expect(keys).not.toContain('host.browser.local');
@@ -49,7 +43,6 @@ describe('requiredHostAxisKeys', () => {
     expect(keys).toEqual(
       expect.arrayContaining([
         'host.orchestrators.herdr',
-        'host.orchestrators.orca',
         'host.browser.remote',
         'host.browser.headless',
         'host.browser.local',
@@ -68,7 +61,6 @@ describe('requiredHostAxisKeys', () => {
       const keys = requiredHostAxisKeys({ hasFrontend });
       expect(keys).not.toContain('host.preview.tailscale_serve');
       expect(keys).not.toContain('host.element_picker');
-      expect(keys).not.toContain('host.orca.topology');
     }
   });
 });
@@ -152,7 +144,7 @@ describe('projectHostContext cdp_port bounds', () => {
 });
 
 /**
- * An orchestrator probe answers one question: is this orchestrator actually
+ * The herdr probe answers one question: is herdr actually
  * running on this machine? Its exit status is the whole answer, so a probe
  * that cannot exit 0 on a healthy host fails every host it is pointed at.
  *
@@ -161,19 +153,9 @@ describe('projectHostContext cdp_port bounds', () => {
  * subcommands and exits 2, running server or not. The probe has to name the
  * subcommand that reads live state.
  */
-describe('ORCHESTRATOR_PROBES', () => {
-  it('gives every orchestrator a command to run', () => {
-    for (const name of ORCHESTRATORS) {
-      expect(ORCHESTRATOR_PROBES[name].args.length).toBeGreaterThan(0);
-    }
-  });
-
+describe('HERDR_PROBE', () => {
   it('probes herdr with the api subcommand that reads live state, not the bare api group', () => {
-    expect(ORCHESTRATOR_PROBES.herdr.args).toEqual(['api', 'snapshot']);
-  });
-
-  it('probes orca with the status subcommand', () => {
-    expect(ORCHESTRATOR_PROBES.orca.args).toEqual(['status', '--json']);
+    expect(HERDR_PROBE.args).toEqual(['api', 'snapshot']);
   });
 });
 
