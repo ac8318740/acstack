@@ -44,7 +44,9 @@ A map is a set of small records called nodes. Nothing stores the map itself; it 
 - **`mode`**: who settles the node. `hitl` is a human; `afk` is an agent alone
 - **`answers`**: the one node whose answer raised this one. These links form a tree, which gives a reading order
 - **`blocked-by`**: nodes that must resolve before this one starts. These links never loop
-- **frontier**: the `open` nodes with no unresolved blockers, ready to work now
+- **goal**: a node of kind `goal`, an outcome that must hold for its parent goal or the root to hold. A map charts backwards from the root through goals, and a goal holds once everything beneath it settles
+- **critical path**: the chain of unsettled nodes with the most estimated effort between now and the root. A node's optional `estimate` sets its weight, and one without it counts as 1
+- **frontier**: the `open` nodes with no unresolved blockers, ready to work now. A goal joins once nothing beneath it is unsettled, and the critical path's first node comes first
 - **residue**: what an effort leaves behind: tests, ADRs, and glossary entries
 
 Kinds, labels, and the tracker contract are in [`skills/map/trackers/files.md`](../skills/map/trackers/files.md).

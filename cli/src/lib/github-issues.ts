@@ -15,6 +15,7 @@ import {
   NODE_KINDS,
   bareId,
   labelCapProblem,
+  validateEstimate,
   type NodeKind,
   type NodeStatus,
 } from './nodes.js';
@@ -23,9 +24,9 @@ import type { DiagramNode } from './diagram.js';
 const HEADER_SEPARATOR = '·';
 const KIND_LABEL_PREFIX = 'kind:';
 
-// The five fields the header grammar names – see
-// docs/adr/0011-node-header-is-the-edge-encoding.md.
-const HEADER_FIELDS = ['map', 'root', 'answers', 'blocked-by', 'label'] as const;
+// The fields the header grammar names – see
+// docs/adr/0011-node-header-is-the-edge-encoding.md and ADR 0027 (`estimate`).
+const HEADER_FIELDS = ['map', 'root', 'answers', 'blocked-by', 'estimate', 'label'] as const;
 
 // `label:` runs on past a middle dot, to the next field the grammar names or to
 // the end of the line, whichever comes first.
@@ -196,6 +197,18 @@ function proseBody(body: string): string {
  */
 export interface IssueNode extends DiagramNode {
   body: string;
+  estimate?: number;
+}
+
+/** The header's optional `estimate: <hours>`, held to the files backend's rule. */
+function issueEstimate(named: string, header: Map<string, string>): number | undefined {
+  const raw = header.get('estimate');
+  if (raw === undefined || raw === '') return undefined;
+  try {
+    return validateEstimate(Number(raw));
+  } catch {
+    throw new Error(`${named}: estimate "${raw}" is not a positive number of hours`);
+  }
 }
 
 /** One issue as a node, or the reason it is not one. */
@@ -231,6 +244,7 @@ function nodeFromIssue(entry: unknown, at: number): IssueNode {
     mode: labels.has('afk') ? 'afk' : 'hitl',
     kind: issueKind(named, labels),
     label: issueLabel(named, header),
+    estimate: issueEstimate(named, header),
     answers: answers ? bareId(answers) : undefined,
     blockedBy: (header.get('blocked-by') ?? '').split(',').map(bareId).filter(Boolean),
     pinned: labels.has('pinned'),

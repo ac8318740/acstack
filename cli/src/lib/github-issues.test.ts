@@ -327,6 +327,15 @@ describe('label', () => {
     expect(attempt).toThrow(/issue 142/);
   });
 
+  it('reads an estimate from the header and refuses a bad one, naming the issue', () => {
+    const at = (estimate: string) =>
+      issue({ number: 142, header: `map: demo · estimate: ${estimate} · label: Ship it` });
+    const [node] = nodesFromIssues(issuesJson(at('2.5')));
+    expect(node.estimate).toBe(2.5);
+    expect(node.label).toBe('Ship it');
+    expect(() => nodesFromIssues(issuesJson(at('soon')))).toThrow(/issue 142.*estimate "soon"/);
+  });
+
   it('keeps a middle dot inside the label, which runs to the end of the line', () => {
     const nodes = nodesFromIssues(
       issuesJson(

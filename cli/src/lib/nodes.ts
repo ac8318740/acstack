@@ -17,8 +17,8 @@ export const NODE_STATUSES = ['fog', 'open', 'claimed', 'resolved', 'out-of-scop
 export const NODE_MODES = ['hitl', 'afk'] as const;
 // kind is a closed set: a diagram renderer will switch on it to pick a shape,
 // so an unknown value would have no drawing and the legend could not enumerate
-// itself. See ADR 0012, amended by the design-element ADR that added `element`.
-export const NODE_KINDS = ['destination', 'notes', 'decision', 'research', 'work', 'element'] as const;
+// itself. See ADR 0012, amended by ADR 0022 (`element`) and ADR 0027 (`goal`).
+export const NODE_KINDS = ['destination', 'goal', 'notes', 'decision', 'research', 'work', 'element'] as const;
 
 export type NodeStatus = (typeof NODE_STATUSES)[number];
 export type NodeMode = (typeof NODE_MODES)[number];
@@ -80,6 +80,7 @@ export interface GraphNode {
   kind: NodeKind;
   label: string;
   summary?: string;
+  estimate?: number;
   answers?: string;
   blockedBy: string[];
   pinned: boolean;
@@ -96,6 +97,7 @@ export interface MapNode {
   kind: NodeKind;
   label: string; // short name for drawing – see LABEL_MAX_WORDS and LABEL_MAX_CHARS
   summary?: string; // one plain sentence for a business reader; the body stays technical
+  estimate?: number; // effort in hours; the critical path weighs a node without one as 1
   answers?: string; // provenance parent id; absent only on the root
   blockedBy: string[];
   pinned: boolean;
@@ -110,6 +112,7 @@ export interface CreateNodeInput {
   kind: NodeKind;
   label: string;
   summary?: string;
+  estimate?: number;
   answers?: string;
   blockedBy?: string[];
   pinned?: boolean;
@@ -123,6 +126,7 @@ export interface UpdateNodeInput {
   kind?: NodeKind; // no clear path – every node has a kind
   label?: string;
   summary?: string; // an empty string clears it
+  estimate?: number | null; // null clears it
   answers?: string;
   blockedBy?: string[];
   pinned?: boolean;
@@ -160,6 +164,7 @@ const frontmatterSchema = z.object({
       if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
     })
     .optional(),
+  estimate: z.number().positive().finite().optional(),
   answers: idValue.optional(),
   'blocked-by': z.array(idValue).default([]),
   pinned: z.boolean().default(false),
@@ -282,6 +287,15 @@ function validateSummary(summary: string): string {
   return trimmed;
 }
 
+/** An estimate is effort in hours: a positive, finite number. */
+export function validateEstimate(estimate: unknown): number {
+  if (typeof estimate !== 'number' || !Number.isFinite(estimate) || estimate <= 0) {
+    const shown = typeof estimate === 'number' ? String(estimate) : JSON.stringify(estimate);
+    throw new Error(`estimate ${shown} is not allowed – give a positive number of hours`);
+  }
+  return estimate;
+}
+
 /**
  * Ids compared as a reader writes them.
  *
@@ -361,6 +375,7 @@ function parseNodeFile(dir: string, file: string): MapNode {
     kind: parsed.data.kind,
     label: parsed.data.label,
     summary: parsed.data.summary,
+    estimate: parsed.data.estimate,
     answers: parsed.data.answers,
     blockedBy: parsed.data['blocked-by'],
     pinned: parsed.data.pinned,
@@ -408,6 +423,7 @@ function serializeNode(node: MapNode): string {
     `label: ${JSON.stringify(node.label)}`,
   ];
   if (node.summary) lines.push(`summary: ${JSON.stringify(node.summary)}`);
+  if (node.estimate !== undefined) lines.push(`estimate: ${node.estimate}`);
   if (node.answers) lines.push(`answers: "${node.answers}"`);
   lines.push(
     node.blockedBy.length > 0
@@ -484,11 +500,26 @@ function assertNoBlockerCycle(byId: Map<string, MapNode>, node: MapNode): void {
   walk(node.id, new Set());
 }
 
+/**
+ * Refuse a blocker that is the root or a goal `node` serves. That goal waits on
+ * `node` (ADR 0027), so neither could ever settle.
+ */
+function assertNotBlockedByOwnGoal(byId: Map<string, MapNode>, node: MapNode): void {
+  let up = node.answers ? byId.get(node.answers) : undefined;
+  while (up) {
+    if ((!up.answers || up.kind === 'goal') && node.blockedBy.includes(up.id)) {
+      throw new Error(`blocked-by: ${up.id} waits on node ${node.id}, since ${node.id} serves it – neither could settle`);
+    }
+    up = up.answers ? byId.get(up.answers) : undefined;
+  }
+}
+
 export function createNode(root: string, map: string, input: CreateNodeInput): MapNode {
   const title = validateTitle(input.title);
   const kind = validateKind(input.kind);
   const label = validateLabel(input.label);
   const summary = input.summary === undefined ? undefined : validateSummary(input.summary);
+  const estimate = input.estimate === undefined ? undefined : validateEstimate(input.estimate);
   const nodes = loadNodes(root, map);
   const answers = input.answers ? normalizeId(input.answers) : undefined;
   const blockedBy = (input.blockedBy ?? []).map(normalizeId);
@@ -512,12 +543,14 @@ export function createNode(root: string, map: string, input: CreateNodeInput): M
     kind,
     label,
     summary,
+    estimate,
     answers,
     blockedBy,
     pinned: input.pinned ?? false,
     body: input.body ?? '',
     file: `${id}-${slugify(title)}.md`,
   };
+  assertNotBlockedByOwnGoal(indexById(nodes), node);
   writeNode(root, map, node);
   return node;
 }
@@ -562,6 +595,7 @@ export function updateNode(
     node.blockedBy = blockedBy;
     assertNoBlockerCycle(byId, node);
   }
+  if (input.answers !== undefined || input.blockedBy !== undefined) assertNotBlockedByOwnGoal(byId, node);
 
   if (input.title !== undefined) node.title = validateTitle(input.title);
   if (input.status !== undefined) node.status = input.status;
@@ -570,6 +604,9 @@ export function updateNode(
   if (input.label !== undefined) node.label = validateLabel(input.label);
   if (input.summary !== undefined) {
     node.summary = input.summary.trim() ? validateSummary(input.summary) : undefined;
+  }
+  if (input.estimate !== undefined) {
+    node.estimate = input.estimate === null ? undefined : validateEstimate(input.estimate);
   }
   if (input.pinned !== undefined) node.pinned = input.pinned;
   if (input.body !== undefined) node.body = input.body;
@@ -614,26 +651,104 @@ export function deriveDepths(nodes: readonly GraphNode[]): Map<string, number> {
   return depths;
 }
 
-// The frontier: open nodes with no unresolved blockers, shallowest
-// provenance depth first, node number only as a stable final tiebreak.
+// The root has no status of its own (ADR 0016), so it stays live until archive.
+const isLive = (node: GraphNode): boolean => !node.answers || !isSettled(node.status);
+
+/**
+ * What each live node waits on before it can settle: its live blockers, and,
+ * for a goal or the root, every live node whose nearest live goal-or-root
+ * ancestor it is. A goal holds once what serves it holds (ADR 0027).
+ * Settled nodes wait on nothing and appear in no list.
+ */
+function waitsOn<T extends GraphNode>(nodes: readonly T[]): Map<string, T[]> {
+  deriveDepths(nodes); // validates parents exist and the chain is acyclic, so the climb below ends
+  const byId = indexById(nodes);
+  const waits = new Map<string, T[]>(nodes.map(n => [n.id, []]));
+  const isOutcome = (node: T): boolean => (!node.answers || node.kind === 'goal') && isLive(node);
+  for (const node of nodes) {
+    if (!isLive(node)) continue;
+    for (const id of node.blockedBy) {
+      const blocker = byId.get(id);
+      if (!blocker) throw new Error(`blocking node ${id} is referenced but does not exist`);
+      if (isLive(blocker)) waits.get(node.id)?.push(blocker);
+    }
+    let owner = node.answers ? byId.get(node.answers) : undefined;
+    while (owner && !isOutcome(owner)) owner = owner.answers ? byId.get(owner.answers) : undefined;
+    if (owner) waits.get(owner.id)?.push(node);
+  }
+  return waits;
+}
+
+/**
+ * The critical path: the chain of live nodes, linked by what each waits on,
+ * whose summed estimates are greatest on the way to the root. A node without
+ * an estimate weighs 1, so an unestimated map counts nodes. Ties go to the
+ * shallower node, then the lower id. Ids run from the node to unblock first to
+ * the one nearest the root, which is left out.
+ *
+ * Throws on a map without exactly one root, and on a wait cycle, such as a
+ * node blocked by the goal it serves: neither could ever settle.
+ */
+export function criticalPath(nodes: readonly GraphNode[]): string[] {
+  const depths = deriveDepths(nodes);
+  const roots = nodes.filter(n => !n.answers);
+  if (roots.length !== 1) throw new Error(rootCountError(roots.length));
+  const waits = waitsOn(nodes);
+  const length = new Map<string, number>();
+  const next = new Map<string, GraphNode | undefined>();
+  const before = (a: GraphNode, b: GraphNode): boolean =>
+    (depths.get(a.id) ?? 0) - (depths.get(b.id) ?? 0) < 0 ||
+    ((depths.get(a.id) ?? 0) === (depths.get(b.id) ?? 0) && compareIds(a.id, b.id) < 0);
+  const visit = (node: GraphNode, trail: Set<string>): number => {
+    const known = length.get(node.id);
+    if (known !== undefined) return known;
+    if (trail.has(node.id)) {
+      const loop = [...trail].slice([...trail].indexOf(node.id));
+      throw new Error(
+        `wait cycle ${[...loop, node.id].join(' waits on ')} – through blockers and the goals they serve, none of them can settle`
+      );
+    }
+    trail.add(node.id);
+    let best: GraphNode | undefined;
+    let bestLength = 0;
+    for (const waited of waits.get(node.id) ?? []) {
+      const candidate = visit(waited, trail);
+      if (!best || candidate > bestLength || (candidate === bestLength && before(waited, best))) {
+        best = waited;
+        bestLength = candidate;
+      }
+    }
+    trail.delete(node.id);
+    const total = (node.answers ? (node.estimate ?? 1) : 0) + bestLength;
+    length.set(node.id, total);
+    next.set(node.id, best);
+    return total;
+  };
+  visit(roots[0], new Set());
+  const path: string[] = [];
+  for (let node = next.get(roots[0].id); node; node = next.get(node.id)) path.push(node.id);
+  return path.reverse();
+}
+
+// The frontier: open nodes with no unresolved blockers. The critical path's
+// node comes first, then shallowest provenance depth, then node number.
 // A blocker blocks unless it is resolved or out-of-scope – fog and
 // claimed both still block, since neither is settled.
 // The root is never on it. The root carries no status of its own – its state
 // is derived from its subtree – so nobody works it, whatever its file stores.
 // Nor is an element: a design element is locked by the user, never worked.
+// A goal joins only once nothing serving it is live: then it is either
+// decomposed further or checked against its done-when signal and resolved.
 export function frontier<T extends GraphNode>(nodes: T[]): T[] {
   const depths = deriveDepths(nodes);
-  const byId = indexById(nodes);
-  const blockerSettled = (id: string): boolean => {
-    const blocker = byId.get(id);
-    if (!blocker) {
-      throw new Error(`blocking node ${id} is referenced but does not exist`);
-    }
-    return isSettled(blocker.status);
-  };
+  const waits = waitsOn(nodes);
+  const onPath = new Set(nodes.filter(n => !n.answers).length === 1 ? criticalPath(nodes) : []);
   return nodes
-    .filter(n => Boolean(n.answers) && n.kind !== 'element' && n.status === 'open' && n.blockedBy.every(blockerSettled))
+    // Only a goal waits on more than its blockers, so one test covers both rules.
+    .filter(n => Boolean(n.answers) && n.kind !== 'element' && n.status === 'open' && waits.get(n.id)?.length === 0)
     .sort((a, b) => {
+      const byPath = Number(onPath.has(b.id)) - Number(onPath.has(a.id));
+      if (byPath !== 0) return byPath;
       const byDepth = (depths.get(a.id) ?? 0) - (depths.get(b.id) ?? 0);
       return byDepth !== 0 ? byDepth : compareIds(a.id, b.id);
     });
