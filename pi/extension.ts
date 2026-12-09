@@ -625,6 +625,23 @@ export default function acstack(pi: ExtensionAPI): void {
 		const repo = ["edit", "write", "bash"].includes(event.toolName) && repoRoot(ctx.cwd);
 		if (repo) warm(repo);
 	});
+	// Collapsed: one summary line; expanded: undefined, so pi draws the full message.
+	pi.registerMessageRenderer?.("acstack-ui-check", (message, { expanded, outputPad, keyHint }, theme) => {
+		if (expanded) return undefined;
+		const text = String(message.content);
+		let counts = "";
+		try {
+			const r = JSON.parse(text.slice(text.indexOf("\n{") + 1));
+			counts = `: ${r.findings.length} to fix, ${r.review.length} to judge`;
+		} catch {
+			// no findings JSON: show the label alone
+		}
+		const pad = " ".repeat(outputPad);
+		return {
+			render: (width: number) => [pad + theme.fg("customMessageLabel", `UI check${counts}`.slice(0, Math.max(0, width - outputPad - 24))) + ` ${theme.fg("dim", `(${keyHint("app.tools.expand", "to expand")})`)}`],
+			invalidate: () => {},
+		};
+	});
 	pi.on("agent_before_settle", async (event, ctx) => {
 		if (event.outcome !== "completed") return;
 		const { fp, reason } = await stopCheck(repoRoot(ctx.cwd), uiBefore, uiBlocked);
