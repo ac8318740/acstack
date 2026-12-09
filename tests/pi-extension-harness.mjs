@@ -27,7 +27,9 @@ function load({ tools = ['subagent'], extensions = [ext], events } = {}) {
   const sent = [];
   const userSent = [];
   const registeredTools = {};
+  const renderers = {};
   const pi = {
+    registerMessageRenderer: (type, fn) => { renderers[type] = fn; },
     on: (event, fn) => { (handlers[event] ??= []).push(fn); return () => {}; },
     registerCommand: (name, opts) => { commands[name] = opts; },
     registerTool: (tool) => { registeredTools[tool.name] = tool; },
@@ -41,7 +43,7 @@ function load({ tools = ['subagent'], extensions = [ext], events } = {}) {
       emit: (name, payload) => events.emit(name, payload),
     } } : {}) });
   }
-  return { handlers, commands, sent, userSent, tools: registeredTools };
+  return { handlers, commands, sent, userSent, tools: registeredTools, renderers };
 }
 
 function makeCtx(cwd, { tokens = null, contextWindow = 1000000, sessionId = 'sess-1', sessionFile } = {}) {
@@ -714,6 +716,10 @@ for (const delegated of [false, true]) {
   check('ui check: a turn that changed a component continues once with its findings',
     blocked?.continue === true && blocked.entries[0].customType === 'acstack-ui-check' && /type-size/.test(blocked.entries[0].content));
   check('ui check: the agent\'s answer to it settles', (await settle()) === undefined);
+  const render = (expanded) => reg.renderers['acstack-ui-check']({ content: blocked.entries[0].content }, { expanded, outputPad: 1, keyHint: (_k, d) => `ctrl+o ${d}` }, { fg: (_c, t) => t });
+  const line = render(false).render(120);
+  check('ui check: the message collapses to one summary line', line.length === 1 && /UI check: 1 to fix, 0 to judge \(ctrl\+o to expand\)/.test(line[0]), line);
+  check('ui check: expanded, pi draws the full message', render(true) === undefined);
   execFileSync(process.execPath, [path.join(root, 'skills/browser-verify/ui-check.mjs'), '--repo', dir, '--stop']);
 }
 
