@@ -62,6 +62,8 @@ Use the fewest clear words that preserve all necessary information.
     - Make the link explicit when a human-readable name differs from an identifier
 - Orient the reader before introducing detail
     - Define unfamiliar terms before relying on them
+        - A term is unfamiliar unless the reader used it first or it is common outside this work; labels you coined or picked up while working always need a plain explanation
+        - When you report items sorted into categories, say what puts an item in each category and give one concrete example, unless both are self-evident (e.g., passed and failed)
     - Name the subject when a pronoun would be ambiguous
     - Show dependencies and crosscutting relationships as links, not invented parent-child relationships
 - In code, a reader understands each unit from its interface without reading its implementation; let structure follow the real responsibilities

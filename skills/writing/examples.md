@@ -79,6 +79,8 @@ The second makes the reader guess whether the names identify the same thing.
 - Avoid: Work the frontier returned by the tracker
 - Write: The map holds nodes; each node has a status
 - Avoid: The map holds nodes; each item has a status
+- Write: 40 shops matched one listing with the same name and address (e.g., "Main St Bakery" at 12 Main St); 12 found no listing at all
+- Avoid: 40 shops have a strong proposed match; 12 returned no candidate
 
 ## Separate the current decision from its history
 
