@@ -102,7 +102,8 @@ function Tabs({ route, needsInput }: { route: Route; needsInput: number }) {
   return <div ref={list} className="doc-tabs" role="tablist" aria-label="Design document views" onKeyDown={event => {
     const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
     const index = event.key === 'Home' ? 0 : event.key === 'End' ? TABS.length - 1 : step ? (TABS.indexOf(route.tab) + step + TABS.length) % TABS.length : -1;
-    if (index === -1) return;
+    // Shift, Alt, and Meta chords belong to other shortcuts, such as Ctrl+Shift+arrows resizing the split.
+    if (index === -1 || event.shiftKey || event.altKey || event.metaKey) return;
     event.preventDefault();
     navigate({ tab: TABS[index] });
     list.current?.querySelectorAll<HTMLElement>('[role="tab"]')[index]?.focus();

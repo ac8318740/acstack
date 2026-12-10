@@ -14,4 +14,4 @@ A map node can carry `kind: element`, which marks it as an element of the map's 
 - Kind now routes in one case: the frontier drops `element` nodes on both trackers, including the hand-run GitHub query.
 - `element` draws as a parallelogram, and the legend's widest form now fills all 18 slots.
 - `acstack node kinds` lists `element`, so GitHub materialisation creates the `kind:element` label.
-- An agent never resolves an element node. The user locks one from its drawer, or approves the design, which locks every loose element.
+- An agent never resolves an element node. The user locks one by asking the agent to run `design-review approve-element`, or approves the design, which locks every loose element. (The viewer's element drawer is gone.)
