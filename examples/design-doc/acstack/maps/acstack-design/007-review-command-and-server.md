@@ -15,6 +15,10 @@ blocked-by: []
 
 ```yaml
 kind: component
+tech:
+- Node.js http server
+- zod
+- yaml
 parent: '006'
 channels:
 - cli

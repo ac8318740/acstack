@@ -15,6 +15,8 @@ blocked-by: []
 
 ```yaml
 kind: component
+tech:
+- Markdown skill files
 parent: '003'
 channels:
 - agent

@@ -1074,8 +1074,16 @@ setInterval(() => {
       const root = fixture('files', [base()[0], base()[1], { id: '103', kind: 'element', status: 'open', answers: '101', body: element('kind: store\nchannels: [web]') }]);
       const failed = cli(root, ['design-doc', 'demo', '--check']);
       rejected(failed, 'clarity problems');
-      expect(failed.stderr).toContain('warning: Store 103 has no mock of its schema or structure');
+      expect(failed.stderr).toContain('warning: Store 103 has neither tables nor a mock of its schema or structure');
+      expect(failed.stderr).toContain('warning: The design has no flows');
       expect(failed.stderr).toContain('- Store 103 has no location; name its technology and where it lives\n- Element 103 has a user-facing channel (web) but no mock');
+    });
+
+    it('fails --check on a dead prose link, naming the node and the link', () => {
+      const root = fixture('files', [base()[0], base()[1], { id: '103', kind: 'element', status: 'open', answers: '101', body: `See [the cache](#999)\n\n${element('kind: store')}` }]);
+      const failed = cli(root, ['design-doc', 'demo', '--check']);
+      expect(failed.status).not.toBe(0);
+      expect(failed.stderr).toContain('Node 103: dead link #999');
     });
 
     it('lets work nodes never block or reopen approval, while questions and design edits do', async () => {

@@ -15,6 +15,10 @@ blocked-by: []
 
 ```yaml
 kind: component
+tech:
+- Claude Code plugin hooks
+- Codex
+- pi extensions
 parent: '003'
 channels:
 - agent

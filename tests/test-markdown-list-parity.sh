@@ -69,9 +69,10 @@ if [ "${#MD_FILES[@]}" -gt 0 ]; then
       t = line
       sub(/^[ \t]+/, "", t)
       if (t ~ /^(```|~~~)/) {
-        m = substr(t, 1, 3)
+        # The whole backtick or tilde run, so a four-backtick fence can hold a three-backtick one.
+        match(t, /^(`+|~+)/); m = substr(t, 1, RLENGTH)
         if (fence == 0) { fence = 1; fmarker = m }
-        else if (m == fmarker) { fence = 0 }
+        else if (substr(m, 1, 1) == substr(fmarker, 1, 1) && length(m) >= length(fmarker)) { fence = 0 }
         block_open = 0
         next
       }
