@@ -70,11 +70,22 @@ export function sourceFindings(file, lines) {
 }
 
 // Added lines of a file: git diff against HEAD, or the whole file when untracked.
-function addedLines(repo, file) {
+// @font-face lines register a font (its family name, src, style); they are not styling to check.
+export function addedLines(repo, file) {
   const rel = relative(repo, file);
+  const text = readFileSync(file, 'utf8');
+  const face = new Set();
+  for (const m of text.matchAll(/@font-face\s*\{[^}]*\}/g)) {
+    const first = text.slice(0, m.index).split('\n').length;
+    for (let i = 0; i <= m[0].split('\n').length - 1; i++) face.add(first + i);
+  }
+  return rawAddedLines(repo, rel, text).filter((l) => !face.has(l.n));
+}
+
+function rawAddedLines(repo, rel, text) {
   let diff = '';
   try { diff = execFileSync('git', ['diff', '-U0', 'HEAD', '--', rel], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { /* not a git repo */ }
-  if (!diff && !tracked(repo, rel)) return readFileSync(file, 'utf8').split('\n').map((text, i) => ({ n: i + 1, text }));
+  if (!diff && !tracked(repo, rel)) return text.split('\n').map((t, i) => ({ n: i + 1, text: t }));
   const out = [];
   let n = 0;
   for (const line of diff.split('\n')) {
