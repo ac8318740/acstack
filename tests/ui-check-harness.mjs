@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { rank, importedNames, compareInstances, sourceFindings, linkedCss, launchChrome, serve, newFindings } from '../skills/browser-verify/ui-check.mjs';
+import { rank, importedNames, compareInstances, sourceFindings, addedLines, linkedCss, launchChrome, serve, newFindings } from '../skills/browser-verify/ui-check.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 let pass = 0; let fail = 0; let skip = 0;
@@ -55,6 +55,14 @@ const src = sourceFindings('a.tsx', [{ n: 3, text: `<p className="text-[13px] mt
 check('sourceFindings flags an arbitrary font size in code, not comments', src.some((x) => x.rule === 'type-size' && x.selector === 'a.tsx:3') && !src.some((x) => x.selector === 'a.tsx:4'), src);
 const fam = sourceFindings('a.css', [{ n: 1, text: '  font-family: var(--font-body);' }, { n: 2, text: '  --font-family: system-ui;' }, { n: 3, text: '  font-family: Georgia;' }]);
 check('sourceFindings flags a literal font-family, not a token or its definition', fam.length === 1 && fam[0].selector === 'a.css:3', fam);
+{
+  // #472: an @font-face family descriptor registers a font; only style rules use one.
+  const dir = mkdtempSync(join(tmpdir(), 'ui-check-face-'));
+  writeFileSync(join(dir, 'a.css'), '@font-face {\n  font-family: "Example UI";\n  src: local("Arial");\n}\n:root { --font-ui: "Example UI", sans-serif; }\nbody { font-family: var(--font-ui); }\nh1 { font-family: "Example UI", sans-serif; }\n');
+  const face = sourceFindings('a.css', addedLines(dir, join(dir, 'a.css')));
+  check('sourceFindings skips @font-face but flags a literal family in a style rule', face.length === 1 && face[0].selector === 'a.css:7', face);
+  rmSync(dir, { recursive: true, force: true });
+}
 
 // linkedCss: local stylesheets index.html links, not remote ones.
 {
@@ -156,7 +164,7 @@ check('sourceFindings flags a literal font-family, not a token or its definition
 
 // measure.js in headless Chrome.
 if (spawnSync(process.env.CHROME || 'google-chrome', ['--version']).status !== 0) {
-  skip += 7; console.log('  SKIP browser checks: no google-chrome (set CHROME to its path)');
+  skip += 10; console.log('  SKIP browser checks: no google-chrome (set CHROME to its path)');
 } else {
   const chrome = launchChrome();
   const tab = await chrome.tab();
@@ -169,6 +177,12 @@ if (spawnSync(process.env.CHROME || 'google-chrome', ['--version']).status !== 0
     check('no font-size tokens and Tailwind v4 --spacing: clean region stays clean', got === '', got);
     got = await rules('#misaligned');
     check('a button 4px off its siblings\' top line is misaligned', got === 'misaligned', got);
+    got = await rules('#icon-inset');
+    check('a header control whose icon sits 4px left of the nav rows\' icons is misaligned', got === 'misaligned', got);
+    got = await rules('#icon-nested');
+    check('a nested nav row indented 16px is not misaligned', got === '', got);
+    got = await rules('#icon-centred');
+    check('centred nav rows whose labels differ in width are not misaligned', got === '', got);
     got = await rules('#grid-gap');
     check('a grid item 8px further from its row neighbour is an uneven gap', got === 'uneven-gap', got);
     const act = async (section, control) => {
