@@ -613,6 +613,10 @@ export function updateNode(
   if (input.appendBody !== undefined) {
     node.body = node.body.trim() ? node.body.trim() + '\n\n' + input.appendBody : input.appendBody;
   }
+  // A new kind, parent, blocker, or reopened status can close a wait cycle
+  // through a goal; criticalPath throws on one, so nothing reaches disk.
+  const reshaped = [input.answers, input.blockedBy, input.kind, input.status].some(v => v !== undefined);
+  if (reshaped && nodes.filter(n => !n.answers).length === 1) criticalPath(nodes);
 
   writeNode(root, map, node);
   return node;

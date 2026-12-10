@@ -817,4 +817,13 @@ describe('criticalPath', () => {
     expect(() => criticalPath(loadNodes(root, 'demo'))).toThrow(loop);
     expect(() => frontier(loadNodes(root, 'demo'))).toThrow(loop);
   });
+
+  it('refuses turning a node into a goal when that closes a wait cycle, and leaves the file unchanged', () => {
+    createNode(root, 'demo', { title: 'Root', kind: 'destination', label: 'Root' });
+    createNode(root, 'demo', { title: 'A', kind: 'work', label: 'A', answers: '001' });
+    createNode(root, 'demo', { title: 'B', kind: 'work', label: 'B', answers: '002', blockedBy: ['002'] });
+    expect(() => updateNode(root, 'demo', '002', { kind: 'goal' })).toThrow(/wait cycle/);
+    expect(loadNodes(root, 'demo').find(n => n.id === '002')?.kind).toBe('work');
+    expect(frontier(loadNodes(root, 'demo')).map(n => n.id)).toEqual(['002']);
+  });
 });
