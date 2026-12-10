@@ -159,7 +159,7 @@ it('keeps the tab, split, selection, open steps, and scroll when a rebuilt pack 
   const app = await mount('#workflow/flow.1');
   const pane = app.find(node => node.attributes.id === 'doc-pane')!;
   act(() => handlers(app.button('Hide steps inside Outer')!).onClick!());
-  act(() => { for (const listener of keyListeners) listener({ key: ']', target: null }); });
+  act(() => { for (const listener of keyListeners) listener({ key: 'ArrowLeft', ctrlKey: true, shiftKey: true, preventDefault: () => {}, target: null }); });
   act(() => { canvas.props.onSelect('item:other' as never); });
   pane.scrollTop = 120;
   const scrolls = all(rootHost).reduce((sum, node) => sum + node.scrollIntoView.mock.calls.length, 0);
@@ -176,6 +176,15 @@ it('keeps the tab, split, selection, open steps, and scroll when a rebuilt pack 
   expect(app.find(node => node.attributes.id === 'doc-pane')).toBe(pane);
   expect(pane.scrollTop).toBe(120);
   expect(all(rootHost).reduce((sum, node) => sum + node.scrollIntoView.mock.calls.length, 0)).toBe(scrolls);
+});
+
+it('moves between tabs with Ctrl+Left and Ctrl+Right, wrapping at the ends', async () => {
+  await mount('#review');
+  const press = (key: string) => act(() => { for (const listener of keyListeners) listener({ key, ctrlKey: true, preventDefault: () => {}, target: null }); });
+  press('ArrowRight');
+  expect(location.hash).toBe('#overview');
+  press('ArrowLeft');
+  expect(location.hash).toBe('#review');
 });
 
 it('keeps the canvas beside the Review tab', async () => {

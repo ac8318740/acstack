@@ -274,7 +274,8 @@ highlights: ["Refreshes the preview after a conflict"]  # passages quoted from t
 ## Review the design and saved feedback
 
 - Review through the running server rather than an exported HTML file
-- The reading pane and the diagram share the screen; drag the divider, or press `[` for more pane and `]` for more diagram. The steps are full pane, three quarters pane, half, three quarters diagram, and full diagram
+- The reading pane and the diagram share the screen; drag the divider, or press Ctrl+Shift+→ to widen the pane and Ctrl+Shift+← to widen the diagram. The steps are full pane, three quarters pane, half, three quarters diagram, and full diagram
+- Ctrl+← and Ctrl+→ move to the previous and next tab from anywhere outside a text field
 - Select a card to see that element's relations in the current tab; Architecture holds its responsibilities, tables, technology, mocks, and questions
 - Read every relationship aloud as source → verb → target
 - Answer questions inline in Architecture or in the Review tab
