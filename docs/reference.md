@@ -15,6 +15,8 @@ Skills you run start with `/acstack:`. The agent invokes the others itself when 
 | `/acstack:map` | Settle open questions first, charting a map on the first run and working through it after |
 | `/acstack:cleanup` | Audit an existing directory against the implementation rules, propose a shape with fewer units, and implement it once you approve |
 | `/acstack:explore` | Thinking-partner mode that reads and discusses but writes no code |
+| `/acstack:huh` | Re-explain what lost you, in plain words, with the skipped context added |
+| `/acstack:zoom-out` | Map an area: a diagram, then where each piece lives, what it does, and what its data looks like |
 | `/acstack:design-doc` | Write a design doc on a map and review it through a live local or SSH connection |
 | `grilling` | The interview itself: each round asks every question that can be answered next, each with a recommended answer |
 | `record-context` | Write a decision down when one lands: a decision record, a glossary term, both, or neither |
@@ -44,6 +46,7 @@ A map's nodes are temporary. What an effort leaves behind is its tests, decision
 | `/acstack:new-worktree` | Create a git worktree off the remote base branch and continue the task inside it |
 | `/acstack:teardown-worktree` | Retire finished worktrees, delete their merged branches, and clean build outputs in worktrees that stay |
 | `/acstack:terminal-workspace` | Install the optional keyboard-only terminal workspace (see [terminal-workspace.md](terminal-workspace.md)) |
+| `/acstack:pi-setup` | Install pi, the terminal coding agent, with ACStack in it (see [pi-setup.md](pi-setup.md)) |
 
 ## Agents
 

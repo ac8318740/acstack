@@ -35,13 +35,13 @@ Always fetch first, then branch off the remote ref.
 
 ### Which orchestrator hosts this session
 
-A worktree orchestrator is the tool that owns worktrees and the panes working in them – herdr, Orca, or nothing at all. Which one is in play is not something to guess at from environment variables. A sibling script works it out. `<plugin root>` is the `ACStack plugin root` line in your instructions; outside a Git repository, where that line is absent, use `$(dirname "$(dirname "$(dirname "$(readlink -f ~/.claude/acstack/bin/acstack)")")")`.
+A worktree orchestrator is the tool that owns worktrees and the panes working in them – herdr or nothing at all. Which one is in play is not something to guess at from environment variables. A sibling script works it out. `<plugin root>` is the `ACStack plugin root` line in your instructions; outside a Git repository, where that line is absent, use `$(dirname "$(dirname "$(dirname "$(readlink -f ~/.claude/acstack/bin/acstack)")")")`.
 
 ```bash
 "<plugin root>/skills/new-worktree/detect-orchestrator.sh"
 ```
 
-The script's header comment documents the six lines it prints. This skill branches on `active`, the orchestrator hosting this session; `owner` matters only to teardown.
+The script's header comment documents the five lines it prints. This skill branches on `active`, the orchestrator hosting this session; `owner` matters only to teardown.
 
 - If `warning` is non-empty, repeat it to the user verbatim before going any further
 - Branch on `active`. That is the section to run, and the only thing that decides it
@@ -50,10 +50,6 @@ The script's header comment documents the six lines it prints. This skill branch
 ### Orchestrator: herdr
 
 When `active` is `herdr`, read `herdr.md` and run all of it. It creates the worktree through herdr and moves this pane into it.
-
-### Orchestrator: orca
-
-When `active` is `orca`, read `orca.md` and run all of it. It creates the worktree through Orca and moves this session into it.
 
 ### Orchestrator: none
 
@@ -67,8 +63,6 @@ cd <main-root> \
   && git worktree add .claude/worktrees/<slug> -b <branch> <base> \
   && git -C .claude/worktrees/<slug> log -1 --oneline
 ```
-
-The rest of this section is the same whichever branch ran. One exception: when Orca fails and you stop, Orca created nothing. There is nothing to move into, so stop here.
 
 ### Then move into it
 
@@ -108,14 +102,11 @@ Confirm the branch has merged or gone stale before the teardown starts.
 - Branch off local `dev`/`main` without fetching first.
 - Hard-code an orchestrator, or branch on an environment variable directly. Run the detector and use `active`.
 - Swallow the detector's `warning`. Say it to the user before doing anything.
-- Run herdr or Orca commands when `active` is `none`.
-- Quietly fall back to plain git when an Orca command fails. Show the command and the error, then stop.
-- Pass a nested worktree path as `--cwd` to `herdr worktree create`, or as `--repo` to `orca worktree create`.
+- Run herdr commands when `active` is `none`.
+- Pass a nested worktree path as `--cwd` to `herdr worktree create`.
 - Assume where a herdr worktree landed instead of reading the path from its output.
-- Assume what Orca named the branch. Orca derives it, so read it from the create output.
 - Leave the session in the old workspace after creating a herdr worktree. Move this pane in.
 - Close the spare shell before the pane move lands. That closes the workspace with it.
-- Leave the shell Orca spawned running after you move in. Teardown then refuses to remove that checkout.
 - Start a long-running dev server unless the user asked. Hand back the command instead.
 - Delete a worktree or branch before you confirm it has merged and move your cwd out of it.
 - Leave a herdr workspace pointing at a checkout you removed with plain git.

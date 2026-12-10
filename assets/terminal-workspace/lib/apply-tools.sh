@@ -205,6 +205,8 @@ apply_delta() {
   git config --global delta.navigate true
   git config --global delta.line-numbers true
   git config --global merge.conflictstyle zdiff3
+  # Marks the pager as ours, so turning delta off never unsets one the user set.
+  git config --global acstack.delta-pager true
   say "delta set as git pager"
 }
 
@@ -213,7 +215,7 @@ apply_remote() {
   # anything that shells out to xclip fails. Put an xclip on PATH that speaks
   # OSC 52 to the terminal at the far end instead.
   [ "$(cfg_get remote.clipboard_shim true)" = "true" ] || {
-    say "clipboard: xclip stand-in not installed"; return 0; }
+    turn_off remote; say "clipboard: xclip stand-in not installed"; return 0; }
   local real
   # Only when the machine has neither a real xclip nor a display for one to
   # talk to. Shadowing a working clipboard would be a downgrade. A stand-in
@@ -230,6 +232,41 @@ apply_remote() {
   cp "$SCRIPT_DIR/helpers/xclip" "$BIN/xclip"
   chmod +x "$BIN/xclip"
   say "clipboard: xclip stand-in written, copying over OSC 52"
+}
+
+# Rex is a terminal app with a server of its own. One Lua module of ours sits
+# beside its init.lua, and the managed block requires it. Rex runs a key's
+# action from the init.lua of the machine the app runs on, so a Windows app
+# needs its own copy of both, which apply prints how to make.
+apply_rex() {
+  have rex || { say "rex not installed, skipping its worktree keys"; return 0; }
+  mkdir -p "$(dirname "$REX_INIT")"
+  cp "$SCRIPT_DIR/rex/acstack-worktree.lua" "$(dirname "$REX_INIT")/acstack-worktree.lua"
+  local line
+  line=$(AC_WT="$(cfg_get herdr.worktrees_directory "~/.herdr/worktrees")" \
+    AC_NEW="$(cfg_get rex.new_key alt+r)" AC_RM="$(cfg_get rex.remove_key alt+shift+r)" \
+    py "$REX_INIT" "$REX_BEGIN" "$REX_END" <<'PY'
+import json, os, re, sys
+p, b, e = sys.argv[1:4]
+wt, new, rm = (os.environ[k] for k in ("AC_WT", "AC_NEW", "AC_RM"))
+# A JSON string is a valid Lua string for anything a path or key holds.
+q = lambda s: json.dumps(s, ensure_ascii=False)
+line = 'require("acstack-worktree").setup{ worktrees = %s, new_key = %s, remove_key = %s }' % (q(wt), q(new), q(rm))
+t = open(p).read() if os.path.isfile(p) else ""
+t = re.sub(re.escape(b) + r".*?" + re.escape(e) + r"\n?", "", t, flags=re.S)
+if t and not t.endswith("\n"):
+    t += "\n"
+open(p, "w").write(t + b + "\n" + line + "\n" + e + "\n")
+print(line)
+PY
+)
+  local mod; mod="$(dirname "$REX_INIT")/acstack-worktree.lua"
+  say "rex: worktree keys written to $REX_INIT; run: rex config reload"
+  # cd first: a C: in the destination would read as a host label.
+  say "rex for Windows: in PowerShell, <host> being this machine's label in rex hosts there:"
+  say "  cd \"\$env:APPDATA\\rex\"; rex cp <host>:${mod#"$HOME/"} ."
+  say "  then add this line to %AppData%\\rex\\init.lua and run rex config reload there:"
+  say "  $line"
 }
 
 apply_harlequin() {
@@ -266,28 +303,4 @@ apply_harlequin() {
   uv tool install harlequin "${with[@]}" >/dev/null 2>&1 \
     && say "harlequin installed with: $(echo $adapters)" \
     || say "harlequin install failed, run: uv tool install harlequin"
-}
-
-apply_lens_extra_tools() {
-  # A small machine-wide pi-lens toolbelt for common project ecosystems.
-  # Pi-lens can fall back to npx or prompt for some tools, but putting these
-  # on PATH makes them available in any repo without per-project setup.
-  if [ "$(cfg_get pi.lens_extra_tools.python false)" = "true" ]; then
-    install_uv_tool black black
-    install_uv_tool mypy mypy
-    install_npm_tool pyright pyright
-  fi
-  if [ "$(cfg_get pi.lens_extra_tools.docker false)" = "true" ]; then
-    install_plain_github_binary hadolint hadolint/hadolint Linux-x86_64
-    install_npm_tool docker-langserver dockerfile-language-server-nodejs
-  fi
-  if [ "$(cfg_get pi.lens_extra_tools.github_actions false)" = "true" ]; then
-    install_binary actionlint rhysd/actionlint linux_amd64
-    install_uv_tool zizmor zizmor
-  fi
-  if [ "$(cfg_get pi.lens_extra_tools.terraform false)" = "true" ]; then
-    install_binary terraform-ls hashicorp/terraform-ls linux_amd64
-    install_binary tflint terraform-linters/tflint linux_amd64
-    install_plain_github_binary terragrunt gruntwork-io/terragrunt linux_amd64
-  fi
 }

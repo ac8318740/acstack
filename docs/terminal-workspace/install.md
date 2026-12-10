@@ -10,7 +10,7 @@ The `/acstack:terminal-workspace` skill runs `assets/terminal-workspace/setup.sh
 | `setup.sh status` | reports what this machine ended up with |
 | `setup.sh outdated` | reports which tools are behind and which components are new, and changes nothing |
 | `setup.sh upgrade [tool...]` | reinstalls what `outdated` reported, and adds any new component's config block to your file |
-| `setup.sh disable <component>` | removes one component's keys and config |
+| `setup.sh disable <component>` | writes `<component>.enabled: false` to your config, then runs `apply` |
 | `setup.sh uninstall` | removes everything `apply` wrote, in every config it touched |
 
 What `outdated` answers in its exit code:
@@ -21,50 +21,18 @@ What `outdated` answers in its exit code:
 - Name a tool on `upgrade` to skip the version comparison, which is the only way to refresh `mermaid-ascii`
     - `mermaid-ascii` has no version flag, so nothing can read the installed version
 
-What `uninstall` removes:
+Turning a component off means `enabled: false` and `apply`; `apply` removes what a disabled component wrote. `uninstall` turns every component off and deletes the helper scripts:
 
-- It strips the managed blocks from the herdr, tuicr, and yazi configs
-- It unsets the delta git settings
-- It deletes the helper scripts
-- It removes the keybindings it wrote into gh-dash
-- It deletes `~/.config/nvim/lua/plugins/acstack.lua`, a file it wrote whole
-- It takes back what the `pi` component added to pi (see [pi](#pi-acstack-in-a-second-coding-agent))
-- Your own settings in those files survive, and so does every tool binary
+- Your own settings in the files it edits survive, and so does every tool binary
     - harlequin is the exception, because uv owns its whole environment rather than one file in `~/.local/bin`
-    - pi stays, because it holds your logins and sessions
 
 What the config holds:
 
-- The script reads `~/.acstack/terminal-workspace.yaml`, which the skill copies from `assets/terminal-workspace/config.example.yaml`
-- The config holds twelve components, each with its own `enabled` key
-    - You turn a part off there and run `apply` again
-- Eight components name a tool this setup installs: `herdr`, `gh_dash`, `diffnav`, `delta`, `tuicr`, `lazygit`, `yazi`, and `harlequin`
-- `neovim` names an editor you installed yourself, and writes one file into its config
-    - It starts off, and [LazyVim](#lazyvim-a-dot-for-unsaved-changes-and-copy-over-ssh) says why
-- `pi` names a coding agent, which npm installs, and ACStack then installs into
-    - It starts off too, and [pi](#pi-acstack-in-a-second-coding-agent) says why
-- The other two name a feature
-    - `markdown` covers `acstack-md` with mermaid-ascii and glow
-    - `remote` covers the clipboard and browser helpers
-- Config keys use underscores
-    - gh-dash's key is `gh_dash`
-
-Every setting has a default, so `apply` works with no config file and says so when it finds none.
-
-- The two gh-dash review keys used to be the exception
-    - That writer read `review` and `agent_review` straight from the yaml, with no default of its own
-    - A machine with no config had both pruned and neither written back
-    - `o` already defaulted
-    - It kept working, and the config looked healthy
-- Both keys now default like everything else, and an empty string still turns one off
-- A `gh_dash:` heading with nothing under it is what commenting the block out leaves behind
-- That now falls back to the defaults too, where it used to abort the gh-dash step with a traceback
-- The script edits between its own marker comments
-    - Hand-written config around it survives
-- gh-dash is the exception
-    - Python rewrites that config whole
-    - No comment survives the round trip
-    - The script therefore tracks its own keybindings there by name
+- The script reads `~/.acstack/terminal-workspace.yaml`, which the skill copies from `assets/terminal-workspace/config.example.yaml`. The comments there explain every key
+- Each component has its own `enabled` key. Turn a part off there and run `apply` again
+- Every setting has a default, so `apply` works with no config file and says so when it finds none. An empty string turns a key off; a heading with nothing under it falls back to the defaults
+- The script edits between its own marker comments, so hand-written config around it survives
+    - gh-dash is the exception. Python rewrites that config whole, so no comment survives the round trip, and the script tracks its own keybindings there by name
 
 ## What `apply` installs, and how to do it by hand
 
@@ -129,6 +97,9 @@ herdr integration install claude    # also: codex, opencode, copilot, and others
 - Check what is available with `herdr integration status`
 - The hook applies to a session that starts after you install it
 - The `herdr.integration` key in the config picks which one `apply` installs
+- With `pi`, `apply` patches herdr's pi reporter so the parent stays working while background subagents run, and questions still show blocked
+    - `apply`, `upgrade herdr`, and turning herdr off reapply or remove the patch; a direct `herdr integration install pi` overwrites it, so run `apply` afterward and restart pi
+    - An unknown reporter layout is left unchanged, and `apply` says so
 
 ## The tuicr fork build is temporary
 
@@ -222,84 +193,6 @@ Copy over SSH:
 - `neovim.osc52_clipboard: false` turns it off
 - `setup.sh status` prints a `neovim clipboard:` line naming which provider neovim uses
 
-## pi: ACStack in a second coding agent
-
-*Set `pi.enabled: true` to install pi, the coding agent, with ACStack and your pi settings. It starts off, because it writes into pi's own config.*
-
-What `apply` does:
-
-- It installs pi with `npm install -g @earendil-works/pi-coding-agent` when pi is missing
-- It installs ACStack into pi, pinned to the version of this plugin
-    - Re-running `apply` after a plugin update moves the pin forward, and never back
-- It installs `ac-teams` for agent delegation, shared tasks, and messaging
-    - Reapplying removes replaced delegation and todo packages only if this setup installed them; user-installed packages stay
-- It installs `billion-context` by default for context compression in pi
-    - When the `bili` command is available, setup runs native plugin setup for pi
-    - Setup leaves Claude Code and Codex alone, and removes bili from them if an older setup added it
-    - Set `pi.billion_context: false` to leave it out, or to remove it later if this setup installed it
-- It installs `pi-plugin-manager` by default
-    - Set `pi.plugin_manager: false` to leave it out
-- It installs `@juicesharp/rpiv-ask-user-question` as pi's question tool by default
-    - ACStack uses it because decisions can include markdown, code and artifact previews
-    - It accepts freeform answers and notes, and needs no full-event telemetry environment variable
-    - This setup still keeps pi's install telemetry disabled through `pi.settings.install_telemetry: false`
-    - ACStack's Pi package loads the question bridge automatically, including installations made without terminal-workspace setup
-    - Setup also installs a fallback copy under pi's agent directory, honoring `PI_CODING_AGENT_DIR`
-    - The packaged bridge and fallback copy count each wait once when both load
-    - The bridge translates `rpiv:ask-user:blocked` into `herdr:blocked`, so herdr shows the question's input wait
-    - Answer, cancellation, and error completion release the question's blocker while other herdr blockers stay active
-    - Anonymous native Herdr events remain independent from question events, including simultaneous waits
-    - A producer emitting both event types contributes two balanced blockers, which clear when both sources finish
-    - Older fallback copies work unless another extension recursively emits public question events; remove the older copy in that case
-    - Reapply refreshes the owned bridge, but preserves a pre-existing file at the same path
-    - `pi.question_tool: false`, `disable pi`, and `uninstall` remove only the owned bridge and leave user workarounds alone
-    - Set `pi.question_tool: false` to leave the package out, or remove it later if this setup installed it
-- It installs `pi-web-access` by default for Pi web search and web access
-    - The package is `pi-web-access` from `nicobailon/pi-web-access`
-    - It adds web search, URL fetching, GitHub repo cloning, PDF extraction and media understanding tools to pi
-    - This is separate from pi's anonymous install and update reporting; `pi.settings.install_telemetry: false` still controls that telemetry setting
-    - Set `pi.web_access: false` to leave it out, or to remove it later if this setup installed it
-- It can install `pi-lens` for diagnostics and code-intelligence tools
-    - It is off by default because it is a heavier dev-tool layer
-    - Set `pi.lens: true` to install it, or `pi.lens: false` to remove it later if this setup installed it
-- It installs `pi-slash-anywhere` by default, so slash commands work from any prompt
-    - Set `pi.slash_anywhere: false` to leave it out, or to remove it later if this setup installed it
-- It installs `pi-compact-tools` and runs `agentic-retro install-pi`, each behind its own toggle
-    - The agentic-retro step needs the agentic-retro plugin installed first, and `apply` says so when it is not
-- It writes the delegation line into pi's context file in `~/.pi/agent`, between HTML comment markers
-    - That is `AGENTS.md` by default, or the first of `AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md` and `CLAUDE.MD` that exists, which is the one pi reads
-    - Delegate only when your request or your instructions allow it
-- It binds `"app.message.dequeue"` to `"ctrl+enter"` in `~/.pi/agent/keybindings.json`
-- It writes the four keys under `pi.settings` into `~/.pi/agent/settings.json`
-- It patches pi's bundled TUI so Windows Terminal Win32 input records paste as text
-    - `pi update` can replace the bundle, so `setup.sh upgrade pi` reapplies the patch
-- It patches an existing herdr Pi reporter to keep the parent working while background subagents run
-    - Questions still show blocked, even when children are active
-    - The patch retains legacy delegation-event support; it does not track ac-teams sessions
-    - Children already running during an extension reload lack lifecycle replay and remain outside this tracking
-    - `apply`, herdr integration installation, and `setup.sh upgrade herdr` reapply the patch
-    - Direct `herdr integration install pi` overwrites the patch; run `apply` afterward, then restart Pi or use `/reload`
-    - Setup leaves unknown reporter layouts unchanged and reports the skipped patch
-    - `disable pi`, `disable herdr`, and `uninstall` remove unchanged managed patch blocks
-
-How it treats pi's files:
-
-- pi's config is JSON, which has no comments to mark a managed region with
-- `apply` claims only the keys it writes, and every other key stays
-- `apply` installs and removes packages through `pi install` and `pi remove`, and never edits `packages` itself
-- `apply` touches nothing in a file that does not parse, and names it
-    - A broken `settings.json` stops the whole component, because `pi install` rewrites that file
-- `~/.acstack/terminal-workspace.pi.json` records what `apply` added
-    - `disable pi` and `uninstall` undo only what that file names
-    - A package or a key you had before `apply` stays yours
-    - A value of yours that `apply` replaced goes back, and so does an ACStack pin it moved forward
-    - A value you changed after `apply` stays as you set it
-- `apply` never touches `auth.json`
-    - Run `pi`, then `/login`, yourself
-- `setup.sh status` reports pi's version, its packages, the delegation line, and whether `auth.json` exists
-    - The question bridge line reports a managed asset, a user-owned path, or an absent asset
-    - Start a new pi session or run `/reload` after setup changes extensions
-- `setup.sh outdated` and `setup.sh upgrade` include `ac-teams`, `billion-context`, `pi-plugin-manager`, `@juicesharp/rpiv-ask-user-question`, `pi-web-access`, `pi-lens`, and `pi-slash-anywhere` like pi's other npm packages
 ## The herdr config file
 
 *Every herdr key in [Keys](keys.md) lives in `~/.config/herdr/config.toml`, validated without a restart. Three choices in that file are worth explaining.*
@@ -308,134 +201,12 @@ How it treats pi's files:
 - Apply without restarting with `herdr server reload-config`
 - Undo with `herdr config reset-keys`
 
-```toml
-[keys]
-# Jump straight to an agent by its sidebar row.
-focus_agent = "alt+1..9"
-
-# Panes, on the same vim letters as the prefix bindings.
-focus_pane_left  = ["prefix+h", "alt+h"]
-focus_pane_down  = ["prefix+j", "alt+j"]
-focus_pane_up    = ["prefix+k", "alt+k"]
-focus_pane_right = ["prefix+l", "alt+l"]
-
-# Agents, tabs, workspaces.
-next_agent = "alt+n"
-previous_agent = "alt+u"
-next_tab = ["prefix+n", "alt+right"]
-previous_tab = ["prefix+p", "alt+left"]
-next_workspace = ["alt+down"]
-previous_workspace = ["alt+up"]
-
-# By number. herdr leaves switch_workspace unbound and puts switch_tab on
-# prefix+1..9, so without these there is no way to reach a workspace by number.
-switch_workspace = "prefix+1..9"
-switch_tab = "prefix+alt+1..9"
-
-# Overlays and movement.
-toggle_sidebar = ["prefix+b", "alt+s"]
-# g belongs to git: alt+g is lazygit and alt+shift+g is its tab.
-goto = "prefix+t"
-zoom = ["prefix+z", "alt+z"]
-last_pane = "alt+a"
-
-# Creating things. Closing stays on the prefix so a mistyped chord cannot
-# kill a pane with an agent running in it.
-new_tab = ["prefix+c", "alt+c"]
-new_workspace = ["prefix+shift+n", "alt+w"]
-new_worktree = "alt+r"
-# Removal asks for confirmation, so it can sit on a chord.
-remove_worktree = "alt+shift+r"
-split_vertical = ["prefix+v", "alt+e"]
-split_horizontal = ["prefix+minus", "alt+minus"]
-
-# A popup floats over the layout and returns you where you were. Each one has
-# a tab variant on the shift chord, which goes through acstack-herdr-tab.
-# herdr runs a popup with its server's PATH. That PATH may lack ~/.local/bin.
-# Each popup goes through acstack-popup, which puts that folder back.
-[[keys.command]]
-key = "alt+f"
-type = "popup"
-command = "/home/you/.local/bin/acstack-popup acstack-diff"
-description = "diff: branch vs dev"
-width = "90%"
-height = "90%"
-
-[[keys.command]]
-key = "alt+shift+f"
-type = "shell"
-command = "acstack-herdr-tab diff acstack-diff"
-description = "diff: branch vs dev (tab)"
-
-[[keys.command]]
-key = "alt+g"
-type = "popup"
-command = "/home/you/.local/bin/acstack-popup lazygit"
-description = "git: stage, commit, push"
-width = "90%"
-height = "90%"
-
-[[keys.command]]
-key = "alt+shift+g"
-type = "shell"
-command = "acstack-herdr-tab lazygit lazygit"
-description = "git: stage, commit, push (tab)"
-
-[[keys.command]]
-key = "alt+x"
-type = "popup"
-command = "/home/you/.local/bin/acstack-popup acstack-diff pick"
-description = "diff: pick what to compare"
-width = "90%"
-height = "90%"
-
-[[keys.command]]
-key = "alt+shift+x"
-type = "shell"
-command = "acstack-herdr-tab diffpick acstack-diff pick"
-description = "diff: pick what to compare (tab)"
-
-[[keys.command]]
-key = "alt+i"
-type = "popup"
-command = "/home/you/.local/bin/acstack-popup acstack-dash"
-description = "PR dashboard"
-width = "95%"
-height = "95%"
-
-[[keys.command]]
-key = "alt+shift+i"
-type = "shell"
-command = "acstack-herdr-tab dash acstack-dash"
-description = "PR dashboard (tab)"
-
-[[keys.command]]
-key = "alt+y"
-type = "popup"
-command = "/home/you/.local/bin/acstack-popup yazi"
-description = "file tree"
-width = "95%"
-height = "95%"
-
-[[keys.command]]
-key = "alt+shift+y"
-type = "shell"
-command = "acstack-herdr-tab yazi yazi"
-description = "file tree (tab)"
-
-[worktrees]
-directory = "~/.herdr/worktrees"
-
-[ui]
-# A pane's scrollbar costs the pane a column that herdr does not subtract.
-pane_scrollbars = false
-show_agent_labels_on_pane_borders = true
-```
+`apply` writes the keymap between its marker comments; [Keys](keys.md) lists every chord it binds. Read the managed block itself in `~/.config/herdr/config.toml`, and check it with `herdr config check`.
 
 - A `shell` command carries no `width` or `height`
     - herdr rejects both on anything that is not a popup
 
-Four settings that are not keys sit alongside the block above. Each one is
+Four settings that are not keys sit alongside the keymap. Each one is
 written only when the config names it, so a machine that says nothing about a
 setting keeps whatever herdr already does.
 

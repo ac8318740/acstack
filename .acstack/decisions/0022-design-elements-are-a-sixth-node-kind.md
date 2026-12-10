@@ -1,6 +1,6 @@
 # Design elements are a sixth node kind, and the frontier skips them
 
-Amended by [0027](0027-maps-chart-backwards-through-goal-nodes.md): `goal` is a seventh kind, and the frontier holds a goal back until nothing beneath it is live.
+Amended by [0028](0028-maps-chart-backwards-through-goal-nodes.md): `goal` is a seventh kind, and the frontier holds a goal back until nothing beneath it is live.
 
 A map node can carry `kind: element`, which marks it as an element of the map's design doc. Its status is the element's state: open is loose, and resolved is locked. Only the user locks an element, so `element` nodes never reach the frontier in either mode. This amends [0012](0012-node-kind-is-a-closed-set-of-five.md), where kind picked a shape and never a route.
 

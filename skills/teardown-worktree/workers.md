@@ -2,7 +2,7 @@
 
 A stopped worker can remain dirty after its contributions were copied into another checkout and shipped. Treat it as a removal candidate only after accounting for every change, preserving a recovery copy, and obtaining explicit approval. A merged branch tip proves nothing about uncommitted work.
 
-This exception applies only to known workers of the completed effort. Unknown provenance, unrelated changes, or uncertain integration means keep the worktree and report the uncertainty. All owner, merge, ignored-data, live-session, and cwd checks in `SKILL.md` still apply. Orca still refuses dirty trees; leave those checkouts in place without forcing or resetting them.
+This exception applies only to known workers of the completed effort. Unknown provenance, unrelated changes, or uncertain integration means keep the worktree and report the uncertainty. All owner, merge, ignored-data, live-session, and cwd checks in `SKILL.md` still apply.
 
 ## Account for every change
 

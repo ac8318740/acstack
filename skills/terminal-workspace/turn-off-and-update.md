@@ -1,57 +1,30 @@
 # Turn off and update
 
-`SKILL.md` decides when to read this file: when the user asks to turn a component off or uninstall, or `outdated` reports something.
-
-## Turning one component off, or all of them
-
-*`disable` undoes one component. `uninstall` undoes the managed config. harlequin is the one binary either of them removes.*
+Every component turns off the same way: set `<component>.enabled: false` in the
+config and run `apply`. `apply` removes what a disabled component wrote, and
+`enabled: false` at the top turns every component off.
 
 ```bash
-bash "$SETUP" disable herdr     # or delta, diffnav, gh_dash, harlequin, lazygit, neovim, pi, tuicr
+bash "$SETUP" disable yazi      # writes yazi.enabled: false, then runs apply
 ```
 
-`disable` takes those nine components and no others. For `diffnav`, `gh_dash`,
-`harlequin`, `lazygit` and `tuicr` it writes `<component>.enabled: false` into
-the config itself, then rebuilds the herdr keymap so the rest of it survives.
+What turning a component off removes:
 
-For `herdr`, `delta`, `neovim` and `pi` it does not. Set `<component>.enabled: false`
-yourself after those four, or the next `apply` restores them.
-
-`neovim` is the one whose undo is a deletion. The component writes a whole file
-of ACStack's own, so `disable` removes `~/.config/nvim/lua/plugins/acstack.lua`
-and leaves the rest of the user's neovim config alone. Neither `disable` nor
-`uninstall` touches a `acstack.lua` the user wrote by hand.
-
-`pi` undoes only what `apply` added, because pi's config is the user's:
-
-- It removes the pi packages `apply` installed, and keeps any the user installed first
-- It releases the settings and keybinding it wrote, unless the user has changed one since
-    - A value `apply` replaced goes back to what the user had, and a key `apply` added goes
-- It puts back an ACStack pin `apply` moved forward, unless the user has moved it since
-- It removes the delegation block from pi's context file, and the user's text stays byte for byte
-- It removes agentic-retro's extension only when `apply` was the one to write it
-- It keeps the pi binary, its logins and its sessions
-- It touches nothing in a `settings.json` that does not parse, and says so
-- It records what it added in `~/.acstack/terminal-workspace.pi.json`
-
-`yazi`, `markdown` and `remote` have no `disable` path. `disable` refuses for
-those three and names the edit that turns one off. Set the component's
-`enabled` key to `false` in the config, then run `apply` again.
+- herdr, tuicr and yazi lose their managed blocks; the user's own settings around them stay
+- delta stops being the git pager, when apply set it; a pager the user set stays
+- gh-dash loses the keybindings this setup wrote
+- markdown loses the vendored mermaid.js, and remote loses the `xclip` stand-in
+- neovim loses `~/.config/nvim/lua/plugins/acstack.lua`, unless the user wrote that file
+- rex loses its worktree module and the line that loads it
+- diffnav, lazygit and harlequin lose only their keys; the binaries stay
 
 ```bash
 bash "$SETUP" uninstall
 ```
 
-`uninstall` removes everything `apply` wrote. It strips the managed blocks from
-the herdr, tuicr and yazi configs. It unsets delta as the git pager.
-
-It deletes the helper scripts, the `xclip` stand-in, the neovim plugin file, and
-the keybindings it wrote into gh-dash. It runs `disable pi`. The user's own
-settings around them survive, and every binary stays except harlequin, which uv
-owns whole rather than as one file in `$BIN`.
-
-pi stays too. It holds the user's logins and sessions, and the user may run it
-without ACStack. `uninstall` prints the npm command that removes it.
+`uninstall` turns every component off and deletes the helper scripts. Every
+binary stays except harlequin, which uv owns whole rather than as one file in
+`$BIN`. It leaves the config file alone, so `apply` brings everything back.
 
 ## Keeping it current
 
@@ -81,15 +54,6 @@ Four kinds of finding:
 bash "$SETUP" upgrade              # everything reported stale
 bash "$SETUP" upgrade yazi delta   # only these
 ```
-
-pi adds four rows of its own:
-
-- `pi`, `ac-teams` and `pi-compact-tools` compare against npm, and `upgrade` runs `pi update` for each
-    - A package the user pinned, such as `npm:ac-teams@1.0.0`, reports `unknown`, because `pi update` never moves it
-- `pi-acstack` compares ACStack's pin in pi against this plugin's version, with no network at all
-    - `upgrade pi-acstack` moves the pin forward, and so does `apply`
-    - Neither moves a pin newer than this plugin, because the user chose it
-    - Neither installs ACStack where it is absent or unpinned
 
 `upgrade` reinstalls each stale binary and appends any new component's config
 block to the user's file, comments intact. The three tools that update

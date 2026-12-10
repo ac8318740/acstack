@@ -12,13 +12,13 @@ The bridge lets an agent drive a real browser over the Chrome DevTools Protocol 
 
 **checkout** – One git worktree directory.
 
-**checkout owner** – The orchestrator whose path root holds a checkout, which the owner removes. Orca owns `~/orca/workspaces/<repo>/`. Herdr owns its worktree root, `~/.herdr/worktrees/<repo>/` by default, and anything else is plain git.
+**checkout owner** – Who removes a checkout, named by its path root. Herdr owns its worktree root, `~/.herdr/worktrees/<repo>/` by default, and anything else is plain git.
 
 **child session** – A subagent or a teammate, launched by another agent rather than by a person. It runs inside the **lead session**'s own process and shares that session's id, so no environment variable separates the two. A child reports its state to the lead, and never writes what the lead owns.
 
 **design gate** – The optional checks impeccable adds when `workflow.design_review` is true with impeccable installed. The verification owner may delegate file discovery, static checks, and the detector. The parent session types audit and polish, then ensures rechecking before the hand-back or configured browser verification, even without a reviewer.
 
-**critical path** – The chain of unsettled map nodes with the most estimated effort between now and the root, where a node waits on its blockers and a goal waits on the nodes beneath it. A node without an `estimate` counts as 1. `acstack node critical-path` prints it, and when its first node is ready to work, the frontier puts that node first – see ADR 0027.
+**critical path** – The chain of unsettled map nodes with the most estimated effort between now and the root, where a node waits on its blockers and a goal waits on the nodes beneath it. A node without an `estimate` counts as 1. `acstack node critical-path` prints it, and when its first node is ready to work, the frontier puts that node first – see ADR 0028.
 
 **dev setup** – The machine-level tools an ACStack session runs inside. It names the orchestrator that hosts terminal panes and git worktrees. It also names the browser-verification modes that work on the machine, plus optional extras such as publishing the dev server to a private network.
 
@@ -30,7 +30,7 @@ A host declares its dev setup, and a project does not.
 
 **generated block** – The diagram block older maps hold between the `<!-- acstack:diagram -->` markers. The CLI no longer writes one. `node read` and `node walk` strip it from their human-readable output, and `--visuals` puts it back – see ADR 0014. A marker inside a fenced code block is prose about the markers, never a block.
 
-**goal** – A map node of kind `goal`: something that must be true for its parent goal, or the destination, to hold. It states a hypothesis (why reaching what sits beneath it makes the parent true) and a "done when" signal. A goal reaches the frontier only once nothing beneath it is unsettled, and a decision node can keep, narrow, or drop it – see ADR 0027.
+**goal** – A map node of kind `goal`: something that must be true for its parent goal, or the destination, to hold. It states a hypothesis (why reaching what sits beneath it makes the parent true) and a "done when" signal. A goal reaches the frontier only once nothing beneath it is unsettled, and a decision node can keep, narrow, or drop it – see ADR 0028.
 
 **host** – One developer machine, as distinct from the project it works in. The ACStack global config declares its dev setup, including which orchestrators the developer installed.
 
@@ -40,7 +40,7 @@ A host declares its dev setup, and a project does not.
 
 **opener token** – A shared secret that guards the **opener**. `register-tasks.ps1` generates it on the laptop and copies it to `~/.config/acstack/opener.token` on each development virtual machine. Every request the machine sends carries the token, and the opener answers HTTP 401 without it.
 
-**orchestrator** – A tool that hosts agent terminal panes and git worktrees. Herdr and Orca are the two, and one host can run both at once.
+**orchestrator** – A tool that hosts agent terminal panes and git worktrees. Herdr is the only one ACStack supports.
 
 **progressive understanding** – The code-design goal ACStack pushes agents toward. A reviewer can understand an entry point and its collaborators from their contracts (outputs, failure behavior, side effects, and rules that always hold) without reading their implementations.
 
