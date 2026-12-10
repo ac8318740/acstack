@@ -25,6 +25,7 @@ GitHub remote.
 | `pinned`     | issue label `pinned` |
 | the root     | issue label `root-node` |
 | node `label` | the `label:` field of the body header |
+| `estimate`   | the optional `estimate:` field of the body header, in hours |
 
 Create every label at materialisation, in one pass:
 
@@ -46,6 +47,9 @@ succeeds. An installed CLI too old to know the subcommand prints its own error
 and creates no label at all. Reading the kinds inline instead would substitute
 an empty list and create the six fixed labels alone, silently.
 
+On a map created before the `goal` kind existed, rerun the loop before the
+first goal node; `gh issue create` fails on a label that does not exist.
+
 The `root-node` label is how a reader and a query find the entry point.
 Without it, finding the root means walking `parent` links until one is
 missing, at one GraphQL call per hop.
@@ -64,11 +68,12 @@ gh issue create --title "<title>" --body "<markdown>" --label "map:<name>[,fog][
 markdown and carries the node's whole place in the map:
 
 ```
-map: <name> · root: #12 · answers: #19 · blocked-by: #14, #17 · label: Nodes in git?
+map: <name> · root: #12 · answers: #19 · blocked-by: #14, #17 · estimate: 3 · label: Nodes in git?
 ```
 
 - The root writes `root: this` and omits `answers`
 - A node with no blockers omits `blocked-by`
+- `estimate` is optional: effort in hours, a positive number. Omit it rather than guess
 - `label` is the node's short name, at most four words and thirty characters,
   never the full title
 
@@ -144,8 +149,15 @@ REST call for the blockers, per issue, on every round.
 - **Frontier**: from `list`, keep open issues without `fog` or `claimed`
   labels. Drop any whose header `blocked-by` names an open issue, and drop
   the issue labelled `root-node` and every issue labelled `kind:element`.
-  Order by provenance depth (follow header `answers` up to the root), issue
-  number as the final tiebreak.
+  Drop a `kind:goal` issue while any open issue sits beneath it. Put the
+  first node of the critical path first, then order by provenance depth
+  (follow header `answers` up to the root), issue number as the final
+  tiebreak. Use the CLI pipe below rather than composing this by hand.
+
+- **Critical path**: the chain of open issues with the most estimated hours
+  between now and the root. An issue waits on its open blockers, and a goal
+  or the root waits on the open issues beneath it. An issue without an
+  `estimate:` counts as 1.
 
     The root is never work. `archive` closes it when the map clears.
 
@@ -156,12 +168,13 @@ REST call for the blockers, per issue, on every round.
 
 - The tracker derives depth from the header chain and never stores it.
 
-The CLI runs both queries from one `list` pipe:
+The CLI runs all three queries from one `list` pipe:
 
 ```bash
 issues=$(gh issue list --label "map:<name>" --state all --limit 500 \
   --json number,title,body,state,stateReason,labels,url)
 echo "$issues" | ~/.claude/acstack/bin/acstack node frontier --stdin [--mode hitl|afk] [--json]
+echo "$issues" | ~/.claude/acstack/bin/acstack node critical-path --stdin [--json]
 echo "$issues" | ~/.claude/acstack/bin/acstack node walk --stdin [--full] [--json] [--visuals]
 ```
 

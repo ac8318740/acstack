@@ -1,7 +1,7 @@
 import { lstatSync, mkdirSync, opendirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve, dirname, basename } from 'node:path';
 import { z } from 'zod';
-import { type AlignmentPack, type MapQuestion, ReviewAnnotationSchema } from './alignment-packs.js';
+import { flowSteps, type AlignmentPack, type MapQuestion, type ReviewAnnotation, ReviewAnnotationSchema } from './alignment-packs.js';
 import { ReviewHttpError } from './review-server.js';
 import { nap } from './utils.js';
 import { replaceFileAtomically } from './atomic-file.js';
@@ -137,9 +137,15 @@ export function openDesignReview(root: string, pack: AlignmentPack): {
   const canonical = join(directory, 'review.json');
   const validate = (snapshot: DesignReviewSnapshot) => {
     if (snapshot.packVersion !== pack.packVersion) throw new Error('Design review pack version mismatch');
-    const lists = { node: pack.graph.nodes, group: pack.graph.groups, edge: pack.graph.edges, aggregateEdge: pack.graph.aggregateEdges };
+    const design = pack.designDocument;
+    const lists: Record<ReviewAnnotation['target']['type'], readonly { id?: string }[]> = {
+      node: pack.graph.nodes, group: pack.graph.groups, edge: pack.graph.edges, aggregateEdge: pack.graph.aggregateEdges,
+      step: flowSteps((design?.flows ?? []).flatMap(flow => flow.steps)), task: [],
+    };
     for (const annotation of snapshot.annotations) {
       if (annotation.packVersion !== pack.packVersion) throw new Error('Comment pack version mismatch');
+      // Work comes and goes without a new pack version, so a task comment needs only a node id; the viewer marks one no longer in the plan.
+      if (annotation.target.type === 'task') { if (!/^\d{3,}$/.test(annotation.target.id)) throw new Error(`Invalid task target: ${annotation.target.id}`); continue; }
       if (!lists[annotation.target.type].some(target => target.id === annotation.target.id)) throw new Error(`Unknown annotation target: ${annotation.target.id}`);
     }
   };

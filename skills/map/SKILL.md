@@ -52,25 +52,33 @@ still one map.
 ## Charting
 
 1. **Fix the destination first.** Grill for what done looks like (invoke the
-   `grilling` skill). The destination is the root of everything that follows –
-   settle it before any other question.
+   `grilling` skill), stated as an outcome someone can observe. The destination
+   is the root of everything that follows – settle it before any other question.
 
-2. **Load the frontend branch on a frontend destination.** `frontend.md`
+2. **Work backwards into goals.** Ask "what must be true for this to hold?"
+   of the destination. Each answer is a goal: an outcome, with a hypothesis
+   (why reaching it makes its parent true) and a "done when" signal. Ask the
+   same question of a goal only when you cannot settle or test it directly.
+   Decisions, research, work, and elements hang below the goal they serve.
+   Plan to test the riskiest hypothesis first, with research or a throwaway
+   prototype, before anything is built on it.
+
+3. **Load the frontend branch on a frontend destination.** `frontend.md`
    beside this skill holds five more rules. Read it when the destination
    touches `frontend.directory`, the path in `<project folder>/project.yaml` where the
    frontend lives. Every other map skips it.
 
-3. **Open with a breadth-first grill.** Work the conversation frontier in
+4. **Open with a breadth-first grill.** Work the conversation frontier in
    rounds per the grilling skill. Explore the codebase for facts as you go –
    facts are your job, never the user's. Try a throwaway prototype before you
    ask the user anything (grilling's "Run it before you ask it").
 
-4. **Apply the fog test to what surfaced.** A question you can state precisely
+5. **Apply the fog test to what surfaced.** A question you can state precisely
    now is `open`. One you cannot state is `fog` – record it without forcing it
    sharp. The test is whether you can *state* the question precisely, not
    whether you can answer it.
 
-5. **Classify fog.** Blocking fog changes the design; clear it before
+6. **Classify fog.** Blocking fog changes the design; clear it before
    implementation. Deferred fog needs later evidence or sits below the
    design's scope; record the evidence or event that reopens it. Never defer
    fog because asking feels inconvenient.
@@ -98,65 +106,7 @@ The test is mechanical. Will the fog outlive this session?
 
 ### Materialising
 
-Create map nodes only once charting requires persistence. Pick the tracker (see [Tracker](#tracker)), then create the nodes with its `create`
-operation. First the root:
-
-```bash
-# files backend – github.md has the equivalent
-~/.claude/acstack/bin/acstack node create --map <name> --title "<destination>" \
-  --kind destination --label "<at most four words>" --summary "<one sentence>" \
-  --body "<the destination, as settled>"
-```
-
-- The root is the destination. Pass no `--status` flag, so it opens.
-
-    The root's state follows its subtree. It stays open while any node below
-    it is open, fog or claimed. `archive` resolves it when the map clears.
-    Nothing else writes the root's status, and the frontier never returns it.
-
-- The root counts as pinned without the flag, and on GitHub it carries the
-  `root-node` label. The walk returns pinned nodes in full at the start of
-  every session, so every session orients to the root.
-
-- On GitHub, every node body opens with a header line that encodes its edges.
-  [`trackers/github.md`](trackers/github.md) holds the format. The files backend writes none.
-
-- Every node carries a required `kind` and `label`, its short name.
-  Work nodes and the destination add a one-sentence business `--summary`.
-  [`trackers/files.md`](trackers/files.md) holds the kinds, the caps, and the CLI's contract.
-
-- Node bodies are plain prose, with no diagram. The design doc is the one visual.
-
-- Standing preferences for the effort become one resolved node. Style rules
-  and constraints the grill surfaced go there. Create it with
-  `--answers <root id> --kind notes --label "<at most four words>" --pinned`.
-
-- Every other surfaced question becomes a node. Give it `open` or `fog` per
-  the fog test.
-
-    Pass `--answers <id>` to name the node whose resolution surfaced it. That
-    link is the node's provenance, the trail back to the root. Pass
-    `--blocked-by` only where you genuinely cannot settle one node before
-    another.
-
-- `mode` defaults to `hitl` – human in the loop, meaning a person answers it.
-
-    A node earns `afk` – away from keyboard, meaning an agent settles it alone
-    – only by containing no decision. Research earns it, and so does work
-    whose questions are all settled. Get this wrong and an agent quietly
-    decides something that was the human's.
-
-- Write every title and body per the `writing` skill.
-- Nodes describe behaviour, not file paths. A node can sit on the frontier for
-  weeks while the codebase moves – you resolve the paths at claim time.
-
-- When a design is required:
-    - Write each design element as an `element` node, per `/acstack:design-doc`
-    - Hang questions about an element off that element with `answers:`
-    - Leave elements open; only the user locks them
-    - Reconcile saved feedback explicitly; surface conflicts as decision nodes
-- On the files backend, nodes live in `<project folder>/maps/`, outside the repository; on the GitHub backend they are issues. Maps never live in Git
-  ([`trackers/files.md`](trackers/files.md) gives the details).
+Create map nodes only once charting requires persistence. Follow [materialising.md](materialising.md): the root first, then one `goal` node per goal with its hypothesis and "done when" signal, then a node for every other surfaced question.
 
 ## Working the frontier
 
@@ -178,10 +128,20 @@ the list, marked `skip: <reason>`.
     user and release it (`--status open`).
 
 2. **Query the frontier.** `acstack node frontier --map <name>` – open nodes
-   with no unresolved blockers, shallowest provenance depth first, number
-   only as a tiebreak. Provenance depth is how many `answers` links separate
-   a node from the root, so the broadest questions come first. The query never
-   returns the root.
+   with no unresolved blockers. A goal joins only once nothing beneath it is
+   unsettled. The node heading the critical path comes first, then the
+   shallowest provenance depth, with number only as a tiebreak. Provenance
+   depth is how many `answers` links separate a node from the root, so the
+   broadest questions come next. The query never returns the root.
+
+    The critical path is the chain of unsettled nodes with the most estimated
+    hours between now and the root. `acstack node critical-path --map <name>`
+    prints it, first to unblock first. Report it when the user asks what
+    stands between them and done.
+
+    A goal on the frontier needs one of two moves. Check its "done when"
+    signal and resolve it, or, if it cannot be checked yet, decompose it into
+    more goals or the nodes that settle it.
 
 3. **Route by `mode` – the only field the machine routes on** (`kind` describes
    the node, never its route; the one exception is `element`,
@@ -220,8 +180,14 @@ the list, marked `skip: <reason>`.
 
     A surfaced node hangs off the node you just resolved.
 
-    A shallow node arriving late jumps the queue – that is correct, something
-    big just opened up.
+    A shallow node arriving late jumps the queue unless the critical path runs
+    elsewhere – that is correct, something big just opened up.
+
+    Goals stay revisable. When a resolution shows that work under a goal will
+    cost much more than expected, create a hitl `decision` node answering that
+    goal: keep it, narrow it, or drop it. Dropping a goal marks it
+    `out-of-scope`, along with every unsettled node beneath it; otherwise that
+    work stays on the frontier and holds up the goal above.
 
 6. **Graduate fog as it sharpens.** When you can state a fog node precisely,
    run `update <id> --status open` – one field, one write. Rewrite the title

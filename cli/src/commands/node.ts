@@ -23,6 +23,7 @@ import {
   type NodeMode,
   type NodeKind,
   createNode,
+  criticalPath,
   deriveDepths,
   frontier,
   getNode,
@@ -51,6 +52,17 @@ function parseEnum<T extends string>(flag: string, values: readonly T[]) {
 const parseStatus = parseEnum('--status', NODE_STATUSES);
 const parseMode = parseEnum('--mode', NODE_MODES);
 const parseKind = parseEnum('--kind', NODE_KINDS);
+
+// An estimate is hours; on update an empty string clears it. nodes.ts rejects
+// a number that is not positive. Not a commander parser: commander keeps the
+// raw string when a parser returns null.
+function toEstimate(value: string | undefined): number | null | undefined {
+  if (value === undefined) return undefined;
+  if (value.trim() === '') return null;
+  const hours = Number(value);
+  if (Number.isNaN(hours)) fail(`--estimate takes a number of hours, got '${value}'`);
+  return hours;
+}
 
 function parseIdList(value: string): string[] {
   return value
@@ -185,6 +197,7 @@ function toJson(node: GraphNode): Record<string, unknown> {
     kind: node.kind,
     label: node.label,
     summary: node.summary ?? null,
+    estimate: node.estimate ?? null,
     answers: node.answers ?? null,
     'blocked-by': node.blockedBy,
     pinned: node.pinned,
@@ -204,7 +217,12 @@ function labelFragment(node: GraphNode): string {
 }
 
 function printNode(node: GraphNode): void {
-  const flags = [node.kind, labelFragment(node), node.pinned ? 'pinned' : undefined]
+  const flags = [
+    node.kind,
+    labelFragment(node),
+    node.estimate !== undefined ? `estimate ${node.estimate}h` : undefined,
+    node.pinned ? 'pinned' : undefined,
+  ]
     .filter(Boolean)
     .join(', ');
   const links = [
@@ -220,6 +238,7 @@ function printNode(node: GraphNode): void {
 }
 
 const SUMMARY_HELP = 'one plain-language sentence a business reader understands';
+const ESTIMATE_HELP = 'effort in hours, which weights the critical path (unset counts as 1)';
 
 /** The flags `node create` takes, as commander hands them to the action. */
 interface CreateOptions {
@@ -230,6 +249,7 @@ interface CreateOptions {
   kind: NodeKind;
   label: string;
   summary?: string;
+  estimate?: string;
   answers?: string;
   blockedBy?: string[];
   pinned?: boolean;
@@ -247,6 +267,7 @@ interface UpdateOptions {
   kind?: NodeKind;
   label?: string;
   summary?: string;
+  estimate?: string;
   answers?: string;
   blockedBy?: string[];
   pinned?: string;
@@ -274,6 +295,7 @@ function registerCreate(nodeCmd: Command): void {
     .requiredOption('--kind <kind>', ALLOWED_KINDS_SENTENCE, parseKind)
     .requiredOption('--label <label>', `short name for map views: ${LABEL_CAP_SENTENCE}`)
     .option('--summary <text>', SUMMARY_HELP)
+    .option('--estimate <hours>', ESTIMATE_HELP)
     .option('--answers <id>', 'the node whose resolution raised this one (its provenance parent) – required except on the root')
     .option('--blocked-by <ids>', 'comma-separated ids of nodes that must settle before this one can be worked', parseIdList)
     .option('--pinned', 'load in full every session')
@@ -290,6 +312,7 @@ function registerCreate(nodeCmd: Command): void {
           kind: opts.kind,
           label: opts.label,
           summary: opts.summary,
+          estimate: toEstimate(opts.estimate) ?? undefined,
           answers: opts.answers,
           blockedBy: opts.blockedBy,
           pinned: opts.pinned,
@@ -338,6 +361,7 @@ function registerUpdate(nodeCmd: Command): void {
     .option('--kind <kind>', ALLOWED_KINDS_SENTENCE, parseKind)
     .option('--label <label>', `new short name for map views: ${LABEL_CAP_SENTENCE}`)
     .option('--summary <text>', `${SUMMARY_HELP}; empty string clears`)
+    .option('--estimate <hours>', `${ESTIMATE_HELP}; empty string clears`)
     .option('--answers <id>', 'new provenance parent')
     .option('--blocked-by <ids>', 'comma-separated blocking ids; empty string clears', parseIdList)
     .option('--pinned <bool>', 'true or false')
@@ -360,6 +384,7 @@ function registerUpdate(nodeCmd: Command): void {
           kind: opts.kind,
           label: opts.label,
           summary: opts.summary,
+          estimate: toEstimate(opts.estimate),
           answers: opts.answers,
           blockedBy: opts.blockedBy,
           pinned: opts.pinned === undefined ? undefined : opts.pinned === 'true',
@@ -380,7 +405,8 @@ function registerFrontier(nodeCmd: Command): void {
   nodeCmd
     .command('frontier')
     .description(
-      'Open nodes with no unresolved blockers, shallowest first (fewest answers links from the root).\n' +
+      'Open nodes with no unresolved blockers – and goals with nothing live beneath them – ' +
+        'the critical path first, then shallowest (fewest answers links from the root).\n' +
         `Reads the files backend with --map, or a \`${GH_ISSUE_LIST}\` pipe with --stdin.`
     )
     .option('--map <name>', MAP_HELP)
@@ -408,6 +434,40 @@ function registerFrontier(nodeCmd: Command): void {
           return;
         }
         for (const node of ready) printNode(node);
+      })
+    );
+}
+
+function registerCriticalPath(nodeCmd: Command): void {
+  nodeCmd
+    .command('critical-path')
+    .description(
+      'The chain of unsettled nodes with the most estimated hours between now and the root, ' +
+        'first to unblock first. A node without an estimate counts as 1.\n' +
+        `Reads the files backend with --map, or a \`${GH_ISSUE_LIST}\` pipe with --stdin.`
+    )
+    .option('--map <name>', MAP_HELP)
+    .option('--stdin', STDIN_HELP)
+    .option('--json', 'output as JSON')
+    .action(
+      inProject((root, opts: BackendOptions & { json?: boolean }) => {
+        const nodes = backendNodes(root, 'critical-path', opts);
+        if (nodes.length === 0) {
+          if (opts.json) console.log('[]');
+          else console.log(chalk.dim(`There are no nodes in ${aboutMap(opts)}.`));
+          return;
+        }
+        const byId = new Map(nodes.map(n => [n.id, n]));
+        const path = criticalPath(nodes).map(id => byId.get(id) as GraphNode);
+        if (opts.json) {
+          console.log(JSON.stringify(path.map(toJson), null, 2));
+          return;
+        }
+        if (path.length === 0) {
+          console.log(chalk.dim(`Nothing in ${aboutMap(opts)} is left unsettled.`));
+          return;
+        }
+        for (const node of path) printNode(node);
       })
     );
 }
@@ -456,6 +516,7 @@ function registerWalk(nodeCmd: Command): void {
             node.mode,
             node.kind,
             labelFragment(node),
+            node.estimate !== undefined ? `estimate ${node.estimate}h` : undefined,
             node.pinned ? 'pinned' : undefined,
             node.blockedBy.length > 0 ? `blocked by ${node.blockedBy.join(', ')}` : undefined,
           ]
@@ -528,6 +589,7 @@ export function register(program: Command): void {
   registerRead(nodeCmd);
   registerUpdate(nodeCmd);
   registerFrontier(nodeCmd);
+  registerCriticalPath(nodeCmd);
   registerWalk(nodeCmd);
   registerList(nodeCmd);
   registerKinds(nodeCmd);

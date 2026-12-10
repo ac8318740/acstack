@@ -18,6 +18,8 @@ The bridge lets an agent drive a real browser over the Chrome DevTools Protocol 
 
 **design gate** – The optional checks impeccable adds when `workflow.design_review` is true with impeccable installed. The verification owner may delegate file discovery, static checks, and the detector. The parent session types audit and polish, then ensures rechecking before the hand-back or configured browser verification, even without a reviewer.
 
+**critical path** – The chain of unsettled map nodes with the most estimated effort between now and the root, where a node waits on its blockers and a goal waits on the nodes beneath it. A node without an `estimate` counts as 1. `acstack node critical-path` prints it, and when its first node is ready to work, the frontier puts that node first – see ADR 0028.
+
 **dev setup** – The machine-level tools an ACStack session runs inside. It names the orchestrator that hosts terminal panes and git worktrees. It also names the browser-verification modes that work on the machine, plus optional extras such as publishing the dev server to a private network.
 
 A host declares its dev setup, and a project does not.
@@ -27,6 +29,8 @@ A host declares its dev setup, and a project does not.
 **engaged** – A handoff watcher outcome: the receiving agent has not acknowledged, but has read the handoff file or started using work tools. The work is underway. Never relaunch it elsewhere.
 
 **generated block** – The diagram block older maps hold between the `<!-- acstack:diagram -->` markers. The CLI no longer writes one. `node read` and `node walk` strip it from their human-readable output, and `--visuals` puts it back – see ADR 0014. A marker inside a fenced code block is prose about the markers, never a block.
+
+**goal** – A map node of kind `goal`: something that must be true for its parent goal, or the destination, to hold. It states a hypothesis (why reaching what sits beneath it makes the parent true) and a "done when" signal. A goal reaches the frontier only once nothing beneath it is unsettled, and a decision node can keep, narrow, or drop it – see ADR 0028.
 
 **host** – One developer machine, as distinct from the project it works in. The ACStack global config declares its dev setup, including which orchestrators the developer installed.
 
