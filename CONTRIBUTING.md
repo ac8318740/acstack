@@ -30,7 +30,7 @@ flowchart TD
 | `orchestrator/` | `AGENTS.md`, what ACStack tells an agent **using** the plugin, and `shape-units.yaml`; shipped to users, not guidance for you |
 | `skills/` | Skills the plugin ships |
 | `agents/` | Subagent definitions; `agents/codex/` is generated from them |
-| `hooks/` | Claude Code and Codex hooks: SessionStart (CLI symlinks, orchestrator injection, handoff re-injection), Stop, UserPromptSubmit, PreToolUse (read guard, shape gate), and SubagentStart |
+| `hooks/` | Claude Code and Codex hooks: SessionStart (CLI symlinks, orchestrator injection, handoff re-injection), Stop and SubagentStop (context pressure, UI checks), UserPromptSubmit, PreToolUse (read guard, shape gate), PostToolUse (UI check warm-up), and SubagentStart |
 | `pi/` | The pi port: `extension.ts` and the generated `agents/` |
 | `cli/` | The `acstack` CLI. `npm pack` builds `dist/`; Git ignores it |
 | `output-styles/` | The `ac-writing-style` output style |
@@ -51,7 +51,7 @@ By default, Codex 0.163.0 caps each hook's injected output at 2,500 tokens. The 
 
 *`assets/` holds what a skill installs rather than reads. One duplicate key there costs the user their whole config file.*
 
-Today that is `assets/terminal-workspace/setup.sh`, which installs the optional terminal workspace.
+Today that is `assets/terminal-workspace/setup.sh`, which installs the optional terminal workspace, and `assets/pi-setup/setup.sh`, which installs pi and reuses the workspace's `lib/core.sh` and `lib/versions.sh`.
 
 Two rules govern it.
 
@@ -267,7 +267,7 @@ Keep the markdown harness-neutral.
     - If a test needs isolation, use `--pool=vmThreads`
 - Run `bash tests/run-all.sh` for the hook suites
     - Run `bash tests/test-terminal-workspace.sh` for terminal workspace and docs checks; allow at least five minutes
-    - Run `bash tests/test-terminal-workspace-pi.sh` for the pi component alone
+    - Run `bash tests/test-pi-setup.sh` for `assets/pi-setup/setup.sh`
 
 ## Releasing
 

@@ -27,7 +27,9 @@ function load({ tools = ['subagent'], extensions = [ext], events } = {}) {
   const sent = [];
   const userSent = [];
   const registeredTools = {};
+  const renderers = {};
   const pi = {
+    registerMessageRenderer: (type, fn) => { renderers[type] = fn; },
     on: (event, fn) => { (handlers[event] ??= []).push(fn); return () => {}; },
     registerCommand: (name, opts) => { commands[name] = opts; },
     registerTool: (tool) => { registeredTools[tool.name] = tool; },
@@ -41,7 +43,7 @@ function load({ tools = ['subagent'], extensions = [ext], events } = {}) {
       emit: (name, payload) => events.emit(name, payload),
     } } : {}) });
   }
-  return { handlers, commands, sent, userSent, tools: registeredTools };
+  return { handlers, commands, sent, userSent, tools: registeredTools, renderers };
 }
 
 function makeCtx(cwd, { tokens = null, contextWindow = 1000000, sessionId = 'sess-1', sessionFile } = {}) {
@@ -697,6 +699,30 @@ for (const delegated of [false, true]) {
     reg.userSent.length === 2 && ctx.notes.some((n) => n.msg.includes('no skill named "nope"')));
 }
 
+// --- UI checks at settle ---------------------------------------------------------
+
+{
+  process.env.AC_TEAMS_MEMBER = 'ui-1'; // delegated sessions are checked too
+  const reg = load({ tools: [] });
+  delete process.env.AC_TEAMS_MEMBER;
+  const dir = newProject('ui-check', { acstack: false });
+  const ctx = makeCtx(dir);
+  const settle = () => fire(reg, 'agent_before_settle', { type: 'agent_before_settle', outcome: 'completed' }, ctx);
+  await fire(reg, 'before_agent_start', promptEvent(), ctx);
+  check('ui check: a turn that changed nothing settles', (await settle()) === undefined);
+  await fire(reg, 'before_agent_start', promptEvent(), ctx);
+  fs.writeFileSync(path.join(dir, 'Card.tsx'), 'export const Card = () => <p className="text-[13px]">Hi</p>;\n');
+  const blocked = await settle();
+  check('ui check: a turn that changed a component continues once with its findings',
+    blocked?.continue === true && blocked.entries[0].customType === 'acstack-ui-check' && /type-size/.test(blocked.entries[0].content));
+  check('ui check: the agent\'s answer to it settles', (await settle()) === undefined);
+  const render = (expanded) => reg.renderers['acstack-ui-check']({ content: blocked.entries[0].content }, { expanded, outputPad: 1, keyHint: (_k, d) => `ctrl+o ${d}` }, { fg: (_c, t) => t });
+  const line = render(false).render(120);
+  check('ui check: the message collapses to one summary line', line.length === 1 && /UI check: 1 to fix, 0 to judge \(ctrl\+o to expand\)/.test(line[0]), line);
+  check('ui check: expanded, pi draws the full message', render(true) === undefined);
+  execFileSync(process.execPath, [path.join(root, 'skills/browser-verify/ui-check.mjs'), '--repo', dir, '--stop']);
+}
+
 // --- delegated sessions ---------------------------------------------------------
 
 for (const [variable, value] of [['PI_SUBAGENT_CHILD', '1'], ['PI_SUBAGENTS_HERDR_BRIDGE', '1'], ['AC_TEAMS_MEMBER', 'scout-1']]) {
@@ -715,8 +741,8 @@ for (const [variable, value] of [['PI_SUBAGENT_CHILD', '1'], ['PI_SUBAGENTS_HERD
       && Boolean(sections['acstack-skills']) && Boolean(sections['acstack-writing-style']));
   check(`${variable}: a delegated session gets the delegated role, not the lead role`,
     orchestrator.includes('You are a delegated session') && !orchestrator.includes('/acstack:compact-and-continue') && !orchestrator.includes('<!-- acstack:'));
-  check(`${variable}: a delegated session gets no context nudges or handoff reload`,
-    !reg.handlers.agent_before_settle && !reg.handlers.session_compact && !reg.tools.acstack_restart_session && !reg.handlers.agent_settled);
+  check(`${variable}: a delegated session gets no context nudges or handoff reload, only the UI check at settle`,
+    reg.handlers.agent_before_settle?.length === 1 && !reg.handlers.session_compact && !reg.tools.acstack_restart_session && !reg.handlers.agent_settled);
   check(`${variable}: a delegated session leaves CLI symlinks and launcher warnings to the lead`,
     !fs.existsSync(agentLink) && !ctx.notes.some((n) => n.msg.includes('no supported subagent tool')));
 }

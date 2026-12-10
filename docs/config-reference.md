@@ -107,6 +107,7 @@ Every part keeps its name inside its home.
 | Global config (`host.*` keys and personal preferences) | `~/.acstack/config.json` |
 | Opener token | `~/.acstack/opener.token` |
 | Terminal-workspace files | `~/.acstack/terminal-workspace.yaml` and its siblings |
+| pi setup files | `~/.acstack/pi-setup.yaml` and `~/.acstack/pi-setup.json` |
 | Cached assets | `~/.acstack/cache/` |
 | ac-teams state | `~/.acstack/ac-teams/` |
 
@@ -596,7 +597,7 @@ Only the literal `none` gives `frontend.browser.fallback` any effect.
     - The same repository opens on several machines with different setups
     - They live in the global config at `~/.acstack/config.json`
     - `acstack config set` is what writes them
-    - [dev-setups.md](dev-setups.md) documents all nine axes
+    - [dev-setups.md](dev-setups.md) documents all seven axes
 - `workflow.spec_sync`, `workflow.tdd.*`, `workflow.alignment_packs.*`, `directories.*`, and `test_markers.exclude` are no longer keys
     - Nothing reads them
     - A file that still states one passes `acstack config check`; `acstack config list` marks it `(unknown key)`, and you can delete the line

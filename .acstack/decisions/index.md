@@ -2,7 +2,7 @@
 - [0002](0002-version-gate-not-auto-bump.md) – A PR gate enforces the version bump; CI never bumps it
 - [0003](0003-handoff-ack-command.md) – Handoff acknowledgement is a CLI command, not a reply
 - [0004](0004-dev-setup-per-host.md) – Dev setup is declared per host, not per project
-- [0005](0005-two-orchestrators-per-host.md) – Two orchestrators coexist on one host, and a checkout's path names its owner
+- [0005](0005-two-orchestrators-per-host.md) – Two orchestrators coexist on one host, and a checkout's path names its owner (superseded by 0027)
 - [0006](0006-document-opener-service.md) – A document opener service on the laptop, separate from the Playwriter bridge
 - [0007](0007-lead-check-reads-the-transcript.md) – A session's own transcript decides lead or child, not the environment
 - [0008](0008-cli-audits-skill-interviews.md) – The CLI audits, the skill interviews
@@ -19,9 +19,10 @@
 - [0019](0019-keep-project-data-local.md) – Keep project data local under .acstack (superseded by 0026)
 - [0020](0020-bind-design-approval-to-exact-inputs.md) – Bind design approval to exact inputs (superseded in part by 0023)
 - [0021](0021-retire-legacy-review-through-explicit-migration.md) – Retire legacy review through explicit migration (superseded in part by 0023)
-- [0022](0022-design-elements-are-a-sixth-node-kind.md) – Design elements are a sixth node kind, and the frontier skips them (amended by 0027)
+- [0022](0022-design-elements-are-a-sixth-node-kind.md) – Design elements are a sixth node kind, and the frontier skips them (amended by 0028)
 - [0023](0023-the-map-is-the-only-design-doc-source.md) – The map is the only design-doc source
 - [0024](0024-name-agents-by-delegation-purpose.md) – Name agents by why you delegate, not by persona
 - [0025](0025-retire-living-specs.md) – Retire living specs and spec sync
 - [0026](0026-durable-records-in-the-repo-live-state-global.md) – Durable records live in the repository; live state lives globally
-- [0027](0027-maps-chart-backwards-through-goal-nodes.md) – Maps chart backwards through goal nodes, and the frontier serves the critical path first
+- [0027](0027-herdr-is-the-only-orchestrator.md) – Herdr is the only orchestrator ACStack supports
+- [0028](0028-maps-chart-backwards-through-goal-nodes.md) – Maps chart backwards through goal nodes, and the frontier serves the critical path first

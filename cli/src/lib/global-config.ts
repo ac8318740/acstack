@@ -10,13 +10,6 @@ interface HostAxisBase {
   key: string;
   /** Whether the axis must be set for the host to be fully described. */
   required: boolean;
-  /**
-   * Another axis this one only means something alongside. The axis is still
-   * stored and validated whatever that other axis says – recording a setting
-   * before switching to the tool it describes is reasonable – so callers warn
-   * rather than refuse.
-   */
-  meaningfulWhen?: { key: string; value: boolean | string };
 }
 
 /**
@@ -32,12 +25,8 @@ export type HostAxis =
   | (HostAxisBase & { kind: 'boolean' });
 
 export const HOST_AXES: readonly HostAxis[] = [
-  // One boolean per orchestrator rather than one enum naming the orchestrator.
-  // A machine can have both installed, or neither, so each is its own yes/no
-  // and answering one says nothing about the other. Both are required: a host
-  // is only fully described once every orchestrator has been answered for.
+  // Whether herdr hosts panes and worktrees here; false means plain git worktrees.
   { key: 'host.orchestrators.herdr', kind: 'boolean', required: true },
-  { key: 'host.orchestrators.orca', kind: 'boolean', required: true },
   { key: 'host.browser.remote', kind: 'boolean', required: true },
   { key: 'host.browser.headless', kind: 'boolean', required: true },
   { key: 'host.browser.local', kind: 'boolean', required: true },
@@ -51,17 +40,7 @@ export const HOST_AXES: readonly HostAxis[] = [
     key: 'host.element_picker',
     kind: 'enum',
     required: false,
-    values: ['stagewise', 'orca-design-mode', 'none'],
-  },
-  {
-    // How Orca runs: `local` is a desktop app on the developer's own machine,
-    // `remote` a headless `orca serve` elsewhere, viewed through a paired
-    // client. Says nothing about anything unless Orca runs on this host.
-    key: 'host.orca.topology',
-    kind: 'enum',
-    required: false,
-    values: ['local', 'remote'],
-    meaningfulWhen: { key: 'host.orchestrators.orca', value: true },
+    values: ['stagewise', 'none'],
   },
 ];
 
@@ -278,19 +257,3 @@ export function getKey(config: GlobalConfig, key: string): GetResult {
   return { status: 'unset', required };
 }
 
-/**
- * The dependency `key` declares but `config` does not currently meet, or
- * undefined when the axis means something as things stand. Callers say so and
- * carry on: a setting that does nothing yet is worth mentioning, not refusing.
- */
-export function inertDependency(
-  config: GlobalConfig,
-  key: string
-): { key: string; value: boolean | string } | undefined {
-  const dependency = hostAxis(key)?.meaningfulWhen;
-  if (!dependency) return undefined;
-
-  const current = getKey(config, dependency.key);
-  const met = current.status === 'set' && current.value === dependency.value;
-  return met ? undefined : dependency;
-}

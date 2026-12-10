@@ -39,19 +39,66 @@ print(d if d is not None else sys.argv[2])
 PY
 }
 
-# neovim and pi write into a config the user built, so they start off. Every
-# other component owns its files outright and starts on.
+# neovim and rex write into a config the user built, so they start off.
+# Every other component owns its files outright and starts on.
 enabled_default() {  # enabled_default <component>
-  case "$1" in neovim|pi) echo false ;; *) echo true ;; esac
+  case "$1" in neovim|rex) echo false ;; *) echo true ;; esac
+}
+
+# Every component with an enabled key, in the order status lists them.
+COMPONENTS="herdr gh_dash diffnav delta tuicr lazygit harlequin neovim rex yazi markdown remote"
+
+on() {  # on <component> - true when the master switch and the component are both on
+  [ "$(cfg_get enabled true)" = "true" ] \
+    && [ "$(cfg_get "$1.enabled" "$(enabled_default "$1")")" = "true" ]
+}
+
+strip_block() {  # strip_block <begin> <end> <file>... - true when a block was removed
+  py "$@" <<'PY'
+import os, re, sys
+b, e, *paths = sys.argv[1:]
+hit = False
+for p in paths:
+    if os.path.isfile(p):
+        t = open(p).read()
+        n = re.sub(re.escape(b) + r".*?" + re.escape(e) + r"\n?", "", t, flags=re.S)
+        if n != t:
+            open(p, "w").write(n)
+            hit = True
+sys.exit(0 if hit else 1)
+PY
+}
+
+# Sets <component>.enabled to false by editing that one line, because a round
+# trip through yaml would drop every comment in the user's file.
+cfg_set_disabled() {  # cfg_set_disabled <component>
+  mkdir -p "$(dirname "$CFG")"
+  py "$CFG" "$1" <<'PY'
+import os, re, sys
+p, comp = sys.argv[1:]
+t = open(p).read() if os.path.isfile(p) else ""
+m = re.search(r"(?m)^%s:[ \t]*(#.*)?\n" % re.escape(comp), t)
+if not m:
+    if re.search(r"(?m)^%s:" % re.escape(comp), t):
+        sys.exit("%s in %s is not a plain block; set %s.enabled: false by hand" % (comp, p, comp))
+    t += ("" if t.endswith("\n") or not t else "\n") + "%s:\n  enabled: false\n" % comp
+else:
+    # The block runs to the next line that starts in column zero.
+    end = re.search(r"(?m)^\S", t[m.end():])
+    end = m.end() + end.start() if end else len(t)
+    block, n = re.subn(r"(?m)^([ \t]+enabled:[ \t]*)[^#\n]*?([ \t]*(#.*)?)$",
+                       r"\g<1>false\g<2>", t[m.end():end], count=1)
+    if not n:
+        block = "  enabled: false\n" + block
+    t = t[:m.end()] + block + t[end:]
+open(p, "w").write(t)
+PY
 }
 
 # The example config that shipped beside this script. Both `outdated` and the
 # stamp read it, so resolve it once.
 EXAMPLE="$SCRIPT_DIR/config.example.yaml"
 STAMP="$(dirname "$CFG")/terminal-workspace.applied"
-# What the pi component changed, so disable undoes that and nothing else. A
-# package or a setting the user already had is theirs, and stays.
-PI_OWNED="$(dirname "$CFG")/terminal-workspace.pi.json"
 
 # Reads a yaml list into one item per line. cfg_get prints a python list repr
 # for a list value, which no caller can use.
@@ -187,7 +234,7 @@ write_helpers() {
   mkdir -p "$BIN"
   # Helpers this script used to write and no longer does. Upgrading otherwise
   # leaves them on PATH, shadowing nothing but confusing everything.
-  rm -f "$BIN"/acstack-files "$BIN"/acstack-files-tab \
+  rm -f "$BIN"/acstack-files "$BIN"/acstack-files-tab "$BIN"/acstack-bridge \
         "$BIN"/acstack-yazi-tab "$BIN"/acstack-tab "$BIN"/acstack-renumber
 
   local src name written=()

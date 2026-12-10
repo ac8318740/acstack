@@ -25,7 +25,7 @@ const HEADER_SEPARATOR = '·';
 const KIND_LABEL_PREFIX = 'kind:';
 
 // The fields the header grammar names – see
-// docs/adr/0011-node-header-is-the-edge-encoding.md and ADR 0027 (`estimate`).
+// docs/adr/0011-node-header-is-the-edge-encoding.md and ADR 0028 (`estimate`).
 const HEADER_FIELDS = ['map', 'root', 'answers', 'blocked-by', 'estimate', 'label'] as const;
 
 // `label:` runs on past a middle dot, to the next field the grammar names or to

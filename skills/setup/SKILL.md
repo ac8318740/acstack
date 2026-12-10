@@ -25,7 +25,7 @@ flowchart TD
     CHECK --> MENU["Step 8<br/>offer the rows that need a fix"]
     MENU --> FIX["Step 9<br/>fix one row at a time"]
     FIX --> BROWSER["Steps 10 and 11<br/>browser mode, Playwriter bridge"]
-    FIX --> OFFERS["Steps 12 and 13<br/>offer the workspace and the design review"]
+    FIX --> OFFERS["Steps 12 and 13<br/>offer the workspace, pi, and the design review"]
     OFFERS --> REPORT["Step 14<br/>report"]
     BROWSER --> OFFERS
 ```
@@ -174,7 +174,7 @@ Read [`browser.md`](browser.md) when a `preferred-browser-mode` row reports `inf
 
 Read [`browser.md`](browser.md) when the user picks the remote mode in Step 10, or a `browser-mode:remote` row fails.
 
-## Step 12: Offer the terminal workspace
+## Step 12: Offer the terminal workspace and pi
 
 Read [`terminal-workspace.md`](terminal-workspace.md) on every run, after you fix the rows.
 
@@ -214,4 +214,4 @@ Read [`report.md`](report.md) on every run, as the last step.
   `/impeccable init` writes that file. Step 13 names the command and copies
   nothing out of the plugin.
 
-- `docs/dev-setups.md` documents the nine `host.*` axes.
+- `docs/dev-setups.md` documents the seven `host.*` axes.

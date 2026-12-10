@@ -1,3 +1,16 @@
+# Every edit the pi component makes to pi's own files goes through here, and
+# so does the record of what it changed. pi's config is JSON, which has no
+# comment to mark a managed region with, so ownership lives in $PI_OWNED.
+#   pkg <identity>             the configured source pi holds for a package
+#   own|disown pkg|file <name> record or forget one thing this setup added
+#   owns pkg|file <name>       exit 0 when this setup added it
+#   parses <file>              exit 0 when the file is absent or valid JSON
+#   merge <file> <slot> <json> claim each dotted key with a value, and release
+#                              each one set to null, putting back what it held
+#   pin <identity> <prior> <ours>  record a pin apply moved, keeping the first prior
+#   pin-get <identity>         the prior and our pin, tab-separated
+#   pin-forget <identity>      drop that record
+#   md write|strip             the delegation block in pi's context file
 pi_state() {
   ACSTACK_PI_OWNED="$PI_OWNED" ACSTACK_PI_SETTINGS="$PI_SETTINGS" \
   ACSTACK_PI_DIR="$PI_DIR" ACSTACK_PI_MD="$PI_MD_BEGIN|$PI_MD_END|$PI_DELEGATION" \
@@ -403,13 +416,6 @@ find_pi() {
   have pi || ! have npm || PATH="$PATH:$(npm prefix -g 2>/dev/null)/bin"
 }
 
-
-# Keep herdr's own writer as the sole pane authority; reapply after it is replaced.
-patch_herdr_pi_status() {
-  python3 "$SCRIPT_DIR/lib/patch-herdr-pi.py" "$PI_DIR/extensions/herdr-agent-state.ts" "$@" \
-    || say "pi: herdr background status patch was not applied; reporter left unchanged"
-}
-
 # Pi's bundled TUI does not always receive Windows Terminal paste as plain
 # text. Through Herdr and ConPTY it can arrive as Win32 input records such as
 # ESC[13;28;13;1;0;1_. Patch the installed bundle after install or update.
@@ -481,5 +487,3 @@ else:
     print("  pi: Win32 paste patch already applied")
 PI_PATCH_PY
 }
-
-# The ACStack version running this script, which is the one pi should pin.

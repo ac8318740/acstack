@@ -17,7 +17,7 @@ export const NODE_STATUSES = ['fog', 'open', 'claimed', 'resolved', 'out-of-scop
 export const NODE_MODES = ['hitl', 'afk'] as const;
 // kind is a closed set: a diagram renderer will switch on it to pick a shape,
 // so an unknown value would have no drawing and the legend could not enumerate
-// itself. See ADR 0012, amended by ADR 0022 (`element`) and ADR 0027 (`goal`).
+// itself. See ADR 0012, amended by ADR 0022 (`element`) and ADR 0028 (`goal`).
 export const NODE_KINDS = ['destination', 'goal', 'notes', 'decision', 'research', 'work', 'element'] as const;
 
 export type NodeStatus = (typeof NODE_STATUSES)[number];
@@ -502,7 +502,7 @@ function assertNoBlockerCycle(byId: Map<string, MapNode>, node: MapNode): void {
 
 /**
  * Refuse a blocker that is the root or a goal `node` serves. That goal waits on
- * `node` (ADR 0027), so neither could ever settle.
+ * `node` (ADR 0028), so neither could ever settle.
  */
 function assertNotBlockedByOwnGoal(byId: Map<string, MapNode>, node: MapNode): void {
   let up = node.answers ? byId.get(node.answers) : undefined;
@@ -657,7 +657,7 @@ const isLive = (node: GraphNode): boolean => !node.answers || !isSettled(node.st
 /**
  * What each live node waits on before it can settle: its live blockers, and,
  * for a goal or the root, every live node whose nearest live goal-or-root
- * ancestor it is. A goal holds once what serves it holds (ADR 0027).
+ * ancestor it is. A goal holds once what serves it holds (ADR 0028).
  * Settled nodes wait on nothing and appear in no list.
  */
 function waitsOn<T extends GraphNode>(nodes: readonly T[]): Map<string, T[]> {

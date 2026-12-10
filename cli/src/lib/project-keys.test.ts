@@ -217,7 +217,7 @@ describe('one composer writes the rejection both enum schemas give', () => {
     const message = rejectionMessage(() => parseValue('host.element_picker', 'stagewize'));
 
     expect(message).toBe(
-      'Invalid value "stagewize" for host.element_picker. Allowed values: stagewise, orca-design-mode, none'
+      'Invalid value "stagewize" for host.element_picker. Allowed values: stagewise, none'
     );
   });
 

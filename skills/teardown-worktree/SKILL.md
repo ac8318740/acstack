@@ -38,7 +38,7 @@ Skip the main checkout. First settle who hosts this session and who owns each ch
 
 ### Which orchestrator hosts this session, and which one owns each checkout
 
-Settle both before the five checks. A worktree orchestrator is a tool that opens panes and holds worktrees for you – herdr and Orca are the two this skill knows.
+Settle both before the five checks. A worktree orchestrator is a tool that opens panes and holds worktrees for you – herdr is the one this skill knows.
 
 Two different facts drive this skill:
 
@@ -47,11 +47,9 @@ Two different facts drive this skill:
 
 The rule in one line: the session's host creates a worktree, and the checkout's owner removes it.
 
-Host and owner are often the same, and they do not have to be. A herdr pane can open a checkout Orca created. A checkout herdr created can outlive the pane that made it.
+Host and owner are often the same, and they do not have to be. A herdr pane can open a plain git checkout. A checkout herdr created can outlive the pane that made it.
 
 So read the owner per worktree, and never assume the host owns anything.
-
-Neither tool sees the other's sessions. `herdr worktree list` never reports an Orca agent, and Orca's listing never reports a herdr pane. That is why the live-agent check below asks both tools about every candidate, whoever owns it.
 
 A script shipped with the sibling `new-worktree` skill answers both questions. Run it rather than working it out by hand. `<plugin root>` is the `ACStack plugin root` line in your instructions; outside a Git repository, where that line is absent, use `$(dirname "$(dirname "$(dirname "$(readlink -f ~/.claude/acstack/bin/acstack)")")")`.
 
@@ -60,7 +58,7 @@ A script shipped with the sibling `new-worktree` skill answers both questions. R
 "<plugin root>/skills/new-worktree/detect-orchestrator.sh" <path>   # one checkout's owner
 ```
 
-The script's header comment documents its six output lines. Both skills run the same detector, so they agree on the same host.
+The script's header comment documents its five output lines. Both skills run the same detector, so they agree on the same host.
 
 Run the script once with no argument to read `active`. Then run it once per worktree in the plan, passing that worktree's path, and read `owner` from each run.
 
@@ -73,12 +71,7 @@ If the script does not run (no output and a non-zero exit, usually a plugin olde
 Read `owner` for each worktree, passing that worktree's path to the detector. The owner decides how step 3 removes the checkout:
 
 - `herdr` – herdr holds this checkout. Step 3 removes it through herdr.
-- `orca` – Orca holds this checkout. Step 3 removes it through Orca.
 - `none` – plain git holds this checkout. Step 3 removes it with git.
-
-Plain git is not a fallback for an Orca-owned checkout. It deletes the directory while Orca still holds a row for it in its sidebar, leaving that row pointing at nothing. That is the same failure the `Never` rule at the end of this file names for herdr.
-
-Orca's own listing does not settle ownership either. `orca worktree list` also reports herdr and plain git checkouts when the user turns external visibility on. Trust the detector's `owner`.
 
 ### Uncommitted work
 
@@ -120,15 +113,15 @@ Merged by either test counts as merged. Merged by neither means skip. Report it.
 
 Include this session's worktree in the plan if it passes the other checks. Mark its removal as conditional on step 2's host checks. For herdr, a verified pane move is enough; disclose any stale-cwd risk before approval. This session's presence alone does not disqualify it; every other session or terminal still blocks removal.
 
-Beyond that, ask both orchestrators about every candidate, whoever owns it. Neither tool sees the other's sessions, and either one can hold a live agent in a checkout the other owns. One tool's silence is not an answer, so a check you skip is a session you may destroy.
+Beyond that, ask herdr about every candidate, whoever owns it. A herdr pane can hold a live agent in a plain git checkout, so a check you skip is a session you may destroy.
 
-Skip a tool only when this host does not have it. Read that from the detector's `declared_herdr` and `declared_orca`. A tool the host lacks holds no sessions.
+Skip herdr only when this host does not have it. Read that from the detector's `declared_herdr`. A tool the host lacks holds no sessions.
 
 Say in the plan which checks ran and which did not, once per worktree, so nobody reads a missing check as a passed check.
 
-Ask herdr the way `herdr.md` step 1 says, and Orca the way `orca.md` step 1 says, whoever owns the checkout.
+Ask herdr the way `herdr.md` step 1 says, whoever owns the checkout.
 
-#### When the host has neither tool
+#### When the host has no herdr
 
 Nothing holds agent state, so nothing can confirm liveness. Classification then rests on the uncommitted-work and merged checks alone.
 
@@ -145,7 +138,6 @@ The blocking panes column names each pane that blocks the removal, pane id first
 After approval, follow the host's move procedure before removing anything:
 
 - `active: herdr`: follow `herdr.md` step 2. Verify the same running session or terminal in the main repo workspace. Persistent cwd relocation is optional and does not block removal after a verified pane move.
-- `active: orca`: follow `orca.md` step 2. Keep this session's checkout because Orca cannot move its terminal.
 - `active: none`: there is no pane to move. Keep this session's checkout unless a supported persistent cwd change succeeds. Verify it with plain `pwd` and a relative file read in separate fresh tool calls.
 
 If this session entered through `EnterWorktree`, use `ExitWorktree` with `action: "keep"` when available; step 3 owns removal. `EnterWorktree` cannot return to the main checkout. A shell `cd` affects only that shell unless the harness documents persistence. `git -C` changes one command's target.
@@ -158,7 +150,7 @@ When removing this session's checkout, finish all other approved removals and bu
 
 ## 3. Remove the worktrees
 
-Every removal through herdr or plain git passes `--force`. Orca is the exception, and `orca.md` step 3 says why. `--force` is necessary here, not a shortcut.
+Every removal passes `--force`. It is necessary here, not a shortcut.
 
 Plain `git worktree remove` refuses on any worktree containing submodules with "working trees containing submodules cannot be moved or removed". That refusal hits every worktree in a repo that has them.
 
@@ -168,11 +160,9 @@ The hard rule: never run `worktree remove --force` on a workspace that still hol
 
 Take the branch each checkout's `owner` names, not the branch `active` names. Decide per worktree: one checkout in the plan can belong to herdr while the next is plain git.
 
-Before each removal, confirm the live-agent checks from step 1 still hold. Both tools, every time, because neither sees the other's sessions. A pane can open between the plan and the removal, so re-read the panes rather than trusting the plan.
+Before each removal, confirm the live-agent checks from step 1 still hold. A pane can open between the plan and the removal, so re-read the panes rather than trusting the plan.
 
 For a checkout whose `owner` is `herdr`, follow `herdr.md` step 3.
-
-For a checkout whose `owner` is `orca`, follow `orca.md` step 3. It never passes `--force`, and never removes an unmerged branch.
 
 ### Owner: none
 
@@ -192,8 +182,6 @@ git -C <main-root> branch -d <branch>
 git -C <main-root> push origin --delete <branch>
 ```
 
-Skip the local delete for an Orca-owned checkout. `orca worktree rm` already deleted that branch in step 3, so run the remote delete alone.
-
 Use `branch -d`, never `-D`. If `-d` refuses, the merge test was wrong. Stop and report rather than forcing.
 
 Skip the remote delete when nobody ever pushed the branch, or when merging the pull request already deleted it. The `git fetch origin --prune` from step 1 keeps a branch GitHub already removed from looking like work to do.
@@ -208,7 +196,7 @@ State what went and what stayed:
 
 - Worktrees removed, with their branches
 - Build outputs cleaned, with the space each freed, and the ones left because something was running
-- Worktrees skipped, each with its reason: uncommitted work, preserve data it holds, an unmerged branch, a live agent or terminal, or the checkout this Orca terminal stands in
+- Worktrees skipped, each with its reason: uncommitted work, preserve data it holds, an unmerged branch, or a live agent or terminal
 - Which live-agent checks ran against each worktree, and which did not, so nobody reads a missing check as a passed check
 - Anything left for the user to decide
 
@@ -231,11 +219,5 @@ State what went and what stayed:
 - Scan a submodule's worktrees without saying so.
 - Hard-code an orchestrator, or branch on an environment variable directly. Run the detector, then use `active` and `owner`.
 - Remove a checkout with the branch `active` names. The owner removes, whoever hosts this session.
-- Read one orchestrator's listing as the whole answer. Ask both before every removal.
 - Swallow the detector's `warning`. Say it to the user before doing anything else.
 - Run a tool the host does not have installed. A missing tool holds no sessions.
-- Remove an Orca-owned checkout with plain git. Use `orca worktree rm` and leave Orca's sidebar in step.
-- Pass `--force` to `orca worktree rm`. It waives the only safety checks left at that point.
-- Call `orca worktree rm` on an unmerged branch. It deletes the branch with the checkout, and nothing asks first.
-- Remove the checkout an Orca terminal is standing in. Orca cannot move that terminal out.
-- Stop an Orca terminal during a teardown. Name it and let the user decide.

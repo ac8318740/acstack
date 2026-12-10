@@ -61,16 +61,16 @@ The `ctrl` and `shift` modifiers are not options for a fourth list, and which on
 
 ## Open a tool
 
-A popup floats over your layout and puts you back where you were when you close it. Add `shift` to any of these to open the tool in a full tab instead.
+A popup floats over your layout and puts you back where you were when you close it. The `shift` chord opens the tool in a full tab instead.
 
 | Key | Opens | For |
 |---|---|---|
-| `alt+f` | diffnav | what your branch adds to dev |
-| `alt+x` | diffnav picker | choose what to compare |
-| `alt+g` | lazygit | stage, commit, push |
-| `alt+i` | gh-dash | your pull requests on GitHub |
-| `alt+y` | yazi | find and read a file |
-| `alt+q` | harlequin | run a SQL query |
+| `alt+f` / `alt+shift+f` | diffnav | what your branch adds to dev |
+| `alt+x` / `alt+shift+x` | diffnav picker | choose what to compare |
+| `alt+g` / `alt+shift+g` | lazygit | stage, commit, push |
+| `alt+i` / `alt+shift+i` | gh-dash | your pull requests on GitHub |
+| `alt+y` / `alt+shift+y` | yazi | find and read a file |
+| `alt+q` / `alt+shift+q` | harlequin | run a SQL query |
 
 `g` belongs to git and `e` means edit in every tool that has an editor key, except diffnav, which spends `e` on its file tree.
 
@@ -195,26 +195,31 @@ A popup floats over your layout and puts you back where you were when you close 
 | `H` / `L` | previous / next file |
 | `:Tutor` | learn vim in 25 minutes |
 
+## Rex worktree keys
+
+These keys belong to the Rex terminal app, not herdr. They exist once `rex.enabled` is true and `apply` has run.
+
+| Key | Does |
+|---|---|
+| `alt+r` | ask for a branch, make a git worktree for it in `<herdr.worktrees_directory>/<repo>/<branch>`, and switch to a new Rex session there |
+| `alt+shift+r` | ask first, then remove the focused terminal's worktree and close its session; a worktree with changes is refused (ignored files such as `.env` are deleted with it), and the branch is deleted only when merged |
+
+The repository is the one the focused terminal is in. Both run as actions, so `rex do acstack_worktree_new branch=NAME` and `rex do acstack_worktree_remove yes=true` work without prompts.
+
+Rex for Windows runs a key from its own `%AppData%\rex\init.lua`, even when the session is on another machine. `apply` prints the two steps that copy the keys there. In PowerShell, with `<host>` as the machine's label in `rex hosts`:
+
+```powershell
+cd "$env:APPDATA\rex"; rex cp <host>:.config/rex/acstack-worktree.lua .
+```
+
+Then add the `require("acstack-worktree").setup{ ... }` line that `apply` printed to that `init.lua`, and run `rex config reload` on Windows.
+
 ## When a key does nothing
 
-*You bind the keymap on the dev machine, but the emulator on the machine you type at intercepts the chords first. Fix that where the emulator runs.*
+The emulator on the machine you type at sees every chord first, on both attach paths. Run `cat -v` in any pane and press the key: an escape sequence such as `^[Z` means the problem is the remote config; nothing means the chord never left your machine.
 
-- Windows Terminal binds `alt+shift+d` to "duplicate pane" by default
-    - It never forwards the key
-        - A binding on it does nothing at all on the dev machine and the local tab splits instead
-    - That is why both diff keys sit on `f`: `alt+f` and `alt+shift+f`, and not `alt+d`
-- Other emulators claim other chords
-- This is true on both attach paths
-    - The emulator sees the key first either way
-
-To confirm an emulator is eating a chord rather than herdr ignoring it, run `cat -v` in any pane and press the key.
-
-- A chord that arrives prints an escape sequence such as `^[Z`, so the problem is the remote config
-- One that prints nothing never left your machine
-- [assets/terminal-workspace/client-keybindings.md](../../assets/terminal-workspace/client-keybindings.md) lists every chord this setup uses and how to unbind them in the common emulators
-- Follow it yourself, or hand it to an agent running on that machine
-- Never try to edit a client-side emulator config from the dev machine
-- Never paste your local config onto the dev machine so that something there can rewrite it
+- [client-keybindings.md](../../assets/terminal-workspace/client-keybindings.md) lists every chord this setup uses and how to unbind it in the common emulators. Follow it yourself or hand it to an agent on that machine
+- Never edit a client-side emulator config from the dev machine, or paste your local config onto it
 
 ## When a full-screen app draws its rows one column further left each time
 
