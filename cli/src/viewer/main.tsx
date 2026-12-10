@@ -64,7 +64,8 @@ function useSplit(): [number, (value: number) => void] {
   useEffect(() => { try { localStorage.setItem(SPLIT_KEY, String(split)); } catch { /* Storage can be off; the split then lasts for the session. */ } }, [split]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
+      if (event.defaultPrevented || !event.ctrlKey || !event.shiftKey || event.metaKey || event.altKey || typing(event.target) || splitForKey(event.key, 0.5) === undefined) return;
+      event.preventDefault();
       setSplit(current => splitForKey(event.key, current) ?? current);
     };
     document.addEventListener('keydown', onKey);
@@ -87,6 +88,17 @@ function useHoveredLink(): string | null {
 
 function Tabs({ route, needsInput }: { route: Route; needsInput: number }) {
   const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Ctrl+←/→ moves between tabs from anywhere; Ctrl+Shift+←/→ is the split.
+    const onKey = (event: KeyboardEvent) => {
+      const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+      if (!step || event.defaultPrevented || !event.ctrlKey || event.shiftKey || event.metaKey || event.altKey || typing(event.target)) return;
+      event.preventDefault();
+      navigate({ tab: TABS[(TABS.indexOf(route.tab) + step + TABS.length) % TABS.length] });
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [route.tab]);
   return <div ref={list} className="doc-tabs" role="tablist" aria-label="Design document views" onKeyDown={event => {
     const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
     const index = event.key === 'Home' ? 0 : event.key === 'End' ? TABS.length - 1 : step ? (TABS.indexOf(route.tab) + step + TABS.length) % TABS.length : -1;
@@ -307,8 +319,8 @@ function App() {
         <Tabs route={route} needsInput={openQuestions} />
         <div className="row review-controls">
           <div className="row split-control" role="group" aria-label="Layout">
-            <button type="button" className="icon-btn" aria-label="More document" data-tooltip="More document ([)" disabled={split >= 1} onClick={() => setSplit(splitForKey('[', split) ?? split)}><ChevronsRight size={16} aria-hidden="true" /></button>
-            <button type="button" className="icon-btn" aria-label="More diagram" data-tooltip="More diagram (])" disabled={split <= 0} onClick={() => setSplit(splitForKey(']', split) ?? split)}><ChevronsLeft size={16} aria-hidden="true" /></button>
+            <button type="button" className="icon-btn" aria-label="More document" data-tooltip="More document (Ctrl+Shift+→)" disabled={split >= 1} onClick={() => setSplit(splitForKey('ArrowRight', split) ?? split)}><ChevronsRight size={16} aria-hidden="true" /></button>
+            <button type="button" className="icon-btn" aria-label="More diagram" data-tooltip="More diagram (Ctrl+Shift+←)" disabled={split <= 0} onClick={() => setSplit(splitForKey('ArrowLeft', split) ?? split)}><ChevronsLeft size={16} aria-hidden="true" /></button>
           </div>
           {liveComments ? (
             <div className="actions">
@@ -332,7 +344,7 @@ function App() {
           className="divider" role="separator" aria-orientation="vertical" aria-label="Document and diagram split" aria-controls="doc-pane"
           aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)} aria-valuetext={`Document ${Math.round(share * 100)} percent`} tabIndex={0}
           onKeyDown={event => {
-            const next = splitForKey(event.key === 'ArrowLeft' ? ']' : event.key === 'ArrowRight' ? '[' : '', split);
+            const next = splitForKey(event.key, split);
             if (next === undefined) return;
             event.preventDefault();
             setSplit(next);

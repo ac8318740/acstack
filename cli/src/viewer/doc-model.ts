@@ -167,10 +167,10 @@ export function atAGlance(doc: Doc | undefined, pack: AlignmentPack, answered: (
 // Pane share of the body width, from all reading pane to all canvas.
 export const SPLIT_PRESETS = [1, 0.75, 0.5, 0.25, 0] as const;
 
-/** `[` moves to the next preset with more pane, `]` to the next with more canvas; other keys return undefined. */
+/** `ArrowRight` moves to the next preset with more pane, `ArrowLeft` to the next with more canvas; other keys return undefined. */
 export function splitForKey(key: string, pane: number): number | undefined {
-  if (key === '[') return [...SPLIT_PRESETS].reverse().find(preset => preset > pane + 0.01) ?? 1;
-  if (key === ']') return SPLIT_PRESETS.find(preset => preset < pane - 0.01) ?? 0;
+  if (key === 'ArrowRight') return [...SPLIT_PRESETS].reverse().find(preset => preset > pane + 0.01) ?? 1;
+  if (key === 'ArrowLeft') return SPLIT_PRESETS.find(preset => preset < pane - 0.01) ?? 0;
   return undefined;
 }
 

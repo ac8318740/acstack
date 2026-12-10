@@ -116,14 +116,14 @@ describe('plan readiness', () => {
 });
 
 describe('split', () => {
-  it('steps through presets with [ and ] and stops at the ends', () => {
-    expect(splitForKey('[', 0.5)).toBe(0.75);
-    expect(splitForKey('[', 0.75)).toBe(1);
-    expect(splitForKey('[', 1)).toBe(1);
-    expect(splitForKey(']', 0.5)).toBe(0.25);
-    expect(splitForKey(']', 0.25)).toBe(0);
-    expect(splitForKey(']', 0)).toBe(0);
-    expect(splitForKey(']', 0.6)).toBe(0.5);
+  it('steps through presets with the arrow keys and stops at the ends', () => {
+    expect(splitForKey('ArrowRight', 0.5)).toBe(0.75);
+    expect(splitForKey('ArrowRight', 0.75)).toBe(1);
+    expect(splitForKey('ArrowRight', 1)).toBe(1);
+    expect(splitForKey('ArrowLeft', 0.5)).toBe(0.25);
+    expect(splitForKey('ArrowLeft', 0.25)).toBe(0);
+    expect(splitForKey('ArrowLeft', 0)).toBe(0);
+    expect(splitForKey('ArrowLeft', 0.6)).toBe(0.5);
     expect(splitForKey('x', 0.5)).toBeUndefined();
   });
 
