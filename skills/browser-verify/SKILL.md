@@ -119,7 +119,7 @@ Loading the file defines `window.acstackMeasure` and returns a report for `<body
 | `sibling-padding`, `sibling-height` | Same-role siblings with unequal padding, or unequal height within one row |
 | `edge` | Sibling left or right edges within 4px of each other but not equal |
 | `uneven-gap` | Three or more same-role siblings in one row or column with unequal gaps |
-| `misaligned` | Side-by-side same-role siblings where one sits up to 8px off the top, centre, or bottom line the others share |
+| `misaligned` | Side-by-side same-role siblings where one sits up to 8px off the top, centre, or bottom line the others share, or stacked rows (such as a navigation group) where one row's leading icon sits up to 8px off the others' |
 | `overlap`, `clipped` | Text drawn over other text, or cut off by its own box (ellipsis and line clamps are exempt) |
 | `lone-word` | A wrapped text block whose last line holds one word; rewrite the copy, and change the font size only as a fallback |
 | `narrow-text` | Wrapped text that stops short of a wider element starting at its left edge, with empty space beside it; drop the width cap |
