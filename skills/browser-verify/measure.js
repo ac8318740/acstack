@@ -272,6 +272,29 @@
           });
         }
       }
+      // Icon inset: stacked rows (any tag, e.g. a header button above links) that each lead with an icon line
+      // the icons up. A few px off is a slip; a larger inset is deliberate nesting. Centred rows share no icon line.
+      const atContentStart = (icon) => {
+        const p = icon.parentElement; const s = getComputedStyle(p);
+        return near(icon.getBoundingClientRect().left, p.getBoundingClientRect().left + px(s.borderLeftWidth) + px(s.paddingLeft));
+      };
+      const leadIcon = (k) => {
+        const icon = k.querySelector('svg, img, [aria-hidden="true"]');
+        if (!icon || !icon.getBoundingClientRect().width || !atContentStart(icon)) return null;
+        const before = document.createRange(); before.setStart(k, 0); before.setEndBefore(icon);
+        return before.toString().trim() ? null : icon;
+      };
+      const rowsWithIcon = kids.map((k) => [k, leadIcon(k)]).filter(([, icon]) => icon);
+      const boxes = rowsWithIcon.map(([k]) => k.getBoundingClientRect());
+      const iconWidths = new Set(rowsWithIcon.map(([, icon]) => px(icon.getBoundingClientRect().width)));
+      if (rowsWithIcon.length >= 3 && iconWidths.size === 1 && boxes.every((r) => near(r.left, boxes[0].left)) && new Set(boxes.map((r) => px(r.top))).size === boxes.length) {
+        const xs = rowsWithIcon.map(([, icon]) => px(icon.getBoundingClientRect().left));
+        const m = mode(xs); const n = xs.filter((x) => near(x, m)).length;
+        if (n > xs.length / 2) rowsWithIcon.forEach(([k], i) => {
+          const d = Math.abs(xs[i] - m);
+          if (!near(xs[i], m) && d <= 8) add('misaligned', k, `icon left ${xs[i]}px`, `${m}px (${n} of ${xs.length} rows)`);
+        });
+      }
       for (let i = 0; i < kids.length; i++) for (let j = i + 1; j < kids.length; j++) {
         const a = kids[i].getBoundingClientRect(); const b = kids[j].getBoundingClientRect();
         for (const edge of ['left', 'right']) {
