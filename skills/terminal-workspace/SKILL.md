@@ -30,6 +30,7 @@ It is **machine-level, not per-project**: it installs binaries and writes keybin
 | First setup, a config change, or the user asks what a component or key does | [`config.md`](config.md) |
 | The user asks how to copy, open or download from this machine, or `o`, `y` or `Y` fails | [`headless-clipboard.md`](headless-clipboard.md) |
 | neovim's `:%y+` fails | [LazyVim](../../docs/terminal-workspace/install.md#lazyvim-a-dot-for-unsaved-changes-and-copy-over-ssh) in `docs/terminal-workspace/install.md` |
+| The user runs Herdr App (the desktop app), or asks about herdr-link | [`herdr-app.md`](herdr-app.md) |
 | Turn a component off, uninstall, or the machine already has the workspace (`outdated`, `upgrade`) | [`turn-off-and-update.md`](turn-off-and-update.md) |
 
 On a machine that already has the workspace, run `bash "$SETUP" outdated` first. It only reads.
