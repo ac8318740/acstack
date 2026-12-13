@@ -56,6 +56,12 @@ session.
    decided and what the user or product would see under each option, as When
    to stop for the user in `orchestrator/AGENTS.md` requires.
 
+   Start from what the user has shown they understand. If a choice depends
+   on something only you mentioned or discovered, put the missing fact in
+   the question. For example, replace "Is another transfer acceptable?"
+   with "Starting a new workspace uploads the whole file again. Is that
+   delay acceptable?" Skip the recap if the user already explained the trade-off.
+
 5. **Present the whole round at once** (see Presentation). One round, one
    message. Never trickle questions one at a time.
 
@@ -81,8 +87,9 @@ across two tool calls – a round is the whole frontier, and splitting it
 reintroduces the ordering the frontier exists to prevent. In tool mode, put
 the recommended option first with "(Recommended)".
 
-**Inline format**: numbered questions, options in a table, the recommended
-option **bolded** with its one-line reason. Prose follows the `writing` skill.
+**Inline format**: number the questions. Use a table when it helps compare
+options. Below each question and its options, write **My recommendation:**
+followed by the choice and a one-line reason. Prose follows the `writing` skill.
 
 Whichever mode runs, an open answer survives: if the user types something no
 option covers, that text is the answer.
