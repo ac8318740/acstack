@@ -1,0 +1,2 @@
+{ "place": "none", "overlay": { "width": 1, "height": 1 },
+  "palette": [{ "title": "New worktree", "command": "mod.open", "args": { "name": "wt-new" }, "words": "git branch checkout" }] }

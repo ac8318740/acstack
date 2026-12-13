@@ -18,6 +18,7 @@ The pages, by the question each answers:
 - [Keys](terminal-workspace/keys.md): every key worth memorising, and what to do when one does nothing
 - [Reading, diffs, and SQL](terminal-workspace/reading-diffs-sql.md): the file tree, the markdown reader, harlequin, and the diff and dashboard helpers
 - [Clipboard and browser](terminal-workspace/clipboard-and-browser.md): how a copy or an open on the dev machine reaches your own machine
+- [Herdr App](terminal-workspace/herdr-app.md): the same keys in herdr's desktop app, and herdr-link, which lets agents open pages and copy files on your desktop
 - [Design notes and traps](terminal-workspace/design-notes.md): why the parts work the way they do, and what cost real time to find
 
 ## What you get

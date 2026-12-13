@@ -1,0 +1,2 @@
+{ "place": "none", "overlay": { "width": 1, "height": 1 },
+  "palette": [{ "title": "Remove worktree", "command": "mod.open", "args": { "name": "wt-remove" }, "words": "git branch checkout delete" }] }

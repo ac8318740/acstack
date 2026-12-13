@@ -92,7 +92,8 @@ long_tw_files=""
 while IFS= read -r file; do
   lines=$(wc -l < "$file" | tr -d ' ')
   [ "$lines" -le 500 ] || long_tw_files="$long_tw_files ${file#$ROOT/}:$lines"
-done < <(find "$ROOT/assets/terminal-workspace" -type f | sort)
+# spaces-fold is a copy of a Herdr App mod; keeping it whole keeps re-copying it simple.
+done < <(find "$ROOT/assets/terminal-workspace" -type f ! -path "*/herdr-app/mods/spaces-fold/*" | sort)
 if [ -z "$long_tw_files" ]; then ok "terminal-workspace files are at most 500 lines"
 else no "terminal-workspace files over 500 lines:$long_tw_files"; fi
 
