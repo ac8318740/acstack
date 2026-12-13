@@ -12,6 +12,7 @@ const program = new Command()
 const commands = await Promise.all([
   import('./commands/project-data.js'),
   import('./commands/list.js'),
+  import('./commands/learn.js'),
   import('./commands/show.js'),
   import('./commands/archive.js'),
   import('./commands/node.js'),
