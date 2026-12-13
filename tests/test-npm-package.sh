@@ -30,7 +30,7 @@ assert.equal(json('.claude-plugin/plugin.json').version, pkg.version, '.claude-p
 for (const path of [
   'cli/dist/index.js', 'cli/bin/acstack.js', 'hooks/hooks.json',
   'hooks/session-start.sh', 'orchestrator/AGENTS.md', 'skills/implement/SKILL.md',
-  'agents/codex/reviewer.toml', 'pi/agents/reviewer.md',
+  'agents/codex/reviewer.toml', 'pi/agents/reviewer.md', 'skills/learn/SKILL.md',
   ...pkg.pi.extensions,
 ]) assert.ok(existsSync(join(root, path)), `missing package asset: ${path}`);
 assert.ok(!existsSync(join(root, 'plugin.json')), 'portable root manifest disables native Codex hooks');
@@ -49,5 +49,32 @@ git init -q "$WORK/project"
 cd "$WORK/project"
 "$CLI" project-data path > "$WORK/path"
 grep -q "$ACSTACK_HOME/projects/" "$WORK/path"
+# Exercise Learn from the installed package, without any source checkout or live model.
+node --input-type=module - "$CLI" "$PACKAGE" <<'NODE'
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+const [cli, root] = process.argv.slice(2);
+const { orchestratorContext } = await import(join(root, 'hooks/lib/orchestrator.mjs'));
+const folder = execFileSync(cli, ['project-data','path'], { encoding: 'utf8' }).trim();
+const call = (action, data) => JSON.parse(execFileSync(cli, ['learn',action], { input: JSON.stringify(data), stdio: ['pipe','pipe','pipe'] }));
+const prompt = (dir = folder) => orchestratorContext('Policy', 'lead', dir, root);
+const finding = { scope: 'project', summary: 'Private observation', outcome: 'improved', guidance: 'Explain current behavior.', decision: 'enable', confirmed: true };
+assert.throws(() => call('save', { ...finding, confirmed: false }));
+assert.throws(() => call('save', { ...finding, outcome: 'reject' }));
+call('save', { ...finding, decision: 'inactive' });
+assert(!prompt().includes(finding.guidance));
+const { id } = call('save', finding);
+assert(prompt().includes(finding.guidance));
+assert(!prompt().includes(finding.summary));
+assert(!prompt(folder + '-other').includes(finding.guidance));
+call('change', { scope: 'project', action: 'disable', id, confirmed: true });
+assert(!prompt().includes(finding.guidance));
+const device = call('save', { ...finding, scope: 'device' });
+assert(prompt(folder + '-other').includes(finding.guidance));
+call('change', { scope: 'device', action: 'delete', id: device.id, confirmed: true });
+assert.deepEqual(call('findings', { scope: 'device' }), []);
+assert(!prompt().includes(finding.guidance));
+NODE
 echo "PASS: npm artifact installs offline and runs without build scripts or CLI dependencies"
 bash "$ROOT/tests/test-codex-plugin.sh" "$TARBALL"

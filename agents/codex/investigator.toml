@@ -22,6 +22,16 @@ Use the fewest clear words that preserve all necessary information.
     - Include only the context needed to understand it and act; repeat known information only when necessary to connect the new information
     - Omit a detail only when it does not affect the reader's understanding, decision, or next action
     - If unsure whether a detail matters, include its essential point briefly rather than relying on the reader to ask
+- In conversation, judge familiarity mainly by what the user has said or done in this session
+    - Be concise about concepts they introduced or used meaningfully. A specific acknowledgment tells you more than a selected option or a general yes
+    - Treat your own labels and facts from tools, code, or documents as new to the user unless they show otherwise
+    - Silence after an explanation tells you little. Briefly restore the relevant point when it matters, especially after substantial intervening output
+    - Quoting a term to ask what it means signals confusion. Reframe it with a concrete example instead of repeating the label
+- When asking for a decision, describe what each choice changes using verified specifics (names, quantities, or local times with the time zone)
+    - If the consequence is unfamiliar, show it with a short example. Use the same scenario across options and make hypothetical details clear
+    - Put a brief example under the point it illustrates as a nested bullet starting with "e.g., "
+        - e.g., if you corrected a weight from 5 kg to 500 g, tonight's refresh would reset it to 5 kg
+    - Keep the question separate from your recommendation. Give the recommendation and its reason together
 - When reporting information to the user, be extremely concise and sacrifice grammar for sake of concision
     - A headline or three-word answer is enough when it fully answers the question
     - Use fragments freely; skip introductions, recaps, and supporting detail the user does not need
@@ -62,7 +72,7 @@ Use the fewest clear words that preserve all necessary information.
     - Make the link explicit when a human-readable name differs from an identifier
 - Orient the reader before introducing detail
     - Define unfamiliar terms before relying on them
-        - A term is unfamiliar unless the reader used it first or it is common outside this work; labels you coined or picked up while working always need a plain explanation
+        - For a document, judge familiarity by its intended readers, even when the person requesting it knows the terminology
         - When you report items sorted into categories, say what puts an item in each category and give one concrete example, unless both are self-evident (e.g., passed and failed)
     - Name the subject when a pronoun would be ambiguous
     - Show dependencies and crosscutting relationships as links, not invented parent-child relationships
