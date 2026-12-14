@@ -23,6 +23,7 @@ vi.mock('react', async original => ({
   useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
 }));
 vi.mock('react-dom/client', () => ({ createRoot: () => root }));
+vi.mock('../workspace.js', () => ({ useWorkspace: () => ({ active: { id: 'brief' } }), Workspace: () => null }));
 vi.mock('../diagram.js', () => ({ Diagram: () => null, MeasureDiagram: () => null }));
 vi.mock('../alignment-graph.js', () => ({ initialExpandedGroups: () => [], projectDiagram: () => ({}), reconcileSelection: (id: string) => id, buildDiagram: vi.fn() }));
 vi.mock('../posted-comments.js', async original => {
@@ -30,10 +31,10 @@ vi.mock('../posted-comments.js', async original => {
   return { ...actual, usePostedComments: vi.fn(actual.usePostedComments) };
 });
 
-type Props = { children?: ReactNode; 'aria-label'?: string; 'data-tooltip'?: string; onClick?: () => void; onSave?: (comment: string) => void; onCancel?: () => void; comment?: string; annotations?: Annotation[]; onEdit?: (id: string, comment: string) => void };
+type Props = { children?: ReactNode; drawer?: ReactNode; 'aria-label'?: string; 'data-tooltip'?: string; onClick?: () => void; onSave?: (comment: string) => void; onCancel?: () => void; comment?: string; annotations?: Annotation[]; onEdit?: (id: string, comment: string) => void };
 function elements(node: ReactNode): ReactElement<Props>[] {
   if (!isValidElement<Props>(node)) return [];
-  return [node, ...Children.toArray(node.props.children).flatMap(elements)];
+  return [node, ...elements(node.props.drawer), ...Children.toArray(node.props.children).flatMap(elements)];
 }
 function rerender<T>(render: () => T): T { hooks.cursor = 0; hooks.effects = []; return render(); }
 const first: Annotation = { id: 'saved', packVersion: 'v1', target: { type: 'node', id: 'author' }, selectedText: 'Original quote', quoteAnchor: { prefix: 'before ', suffix: ' after' }, time: '2026-01-01T00:00:00.000Z', comment: 'Original feedback' };
@@ -51,13 +52,13 @@ afterEach(() => { vi.unstubAllGlobals(); });
 it('shares one main callback between Review and saved-quote popups, changes only comment, and reloads existing storage', async () => {
   const storage = new Map([['alignment-pack:v1:annotations', JSON.stringify([first, other])]]);
   vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) });
-  const { Review } = await import('../doc-views.js');
+  const { Drawer } = await import('../drawer.js');
   const { usePostedComments } = await import('../posted-comments.js');
   await import('../main.js');
   const strict = root.render.mock.calls[0][0] as ReactElement<{ children: ReactElement }>;
   const provider = strict.props.children as ReactElement<{ children: ReactElement }>;
   const App = provider.props.children.type as () => ReactNode;
-  const review = () => elements(rerender(App)).find(node => node.type === Review)!;
+  const review = () => elements(rerender(App)).find(node => node.type === Drawer)!;
   const original = review();
   expect(vi.mocked(usePostedComments).mock.lastCall?.[3]).toBe(original.props.onEdit);
   original.props.onEdit!(first.id, 'Updated feedback');

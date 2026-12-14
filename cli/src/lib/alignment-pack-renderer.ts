@@ -26,6 +26,7 @@ export function renderAlignmentPackHtml(pack: AlignmentPack): string {
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <link rel="icon" href="data:,">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(pack.source.map.id)} · Design document</title>
   <style>${VIEWER_CSS}</style>

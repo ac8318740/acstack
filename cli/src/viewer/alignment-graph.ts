@@ -14,7 +14,7 @@ const LABEL_CHARS = 24;
 export type Point = { x: number; y: number };
 export type Box = Point & { width: number; height: number };
 
-export type DiagramNode = Box & {
+export type DiagramNode = Box & Pick<AlignmentNode, 'interfaces' | 'technology' | 'before'> & {
   id: string;
   kind: 'item' | 'folded-group' | 'group';
   refId: string;
@@ -39,6 +39,9 @@ export type DiagramEdge = {
   summary?: string;
   childEdgeIds: string[];
   bidirectional?: boolean;
+  change?: AlignmentNode['change'];
+  workflow?: boolean;
+  stepLabels?: string[];
   points: Point[];
   path: string;
   labelBox?: Box & { lines: string[] };
@@ -62,6 +65,22 @@ export function reconcileSelection(selected: string | null, diagram: Diagram, gr
   const group = graph.groups.find(group => `group:${group.id}` === selected);
   const descendant = graph.nodes.find(node => node.groupId === group?.id);
   return descendant ? diagram.nodeToVisible[descendant.id] ?? null : null;
+}
+
+// Each validated step traverses one connection, even when the connection itself goes both ways.
+export function workflowGraph(graph: AlignmentGraph, workflow: NonNullable<AlignmentPack['workflows']>[number]): AlignmentGraph {
+  const participants = new Set(workflow.steps.flatMap(step => [step.from, step.to]));
+  return {
+    groups: graph.groups.filter(group => group.id === DESIGN_ROOT_GROUP),
+    nodes: graph.nodes.filter(node => participants.has(node.id)).map(node => ({
+      ...node, ...(workflow.change === 'removed' && { ...node.before, before: undefined }), groupId: DESIGN_ROOT_GROUP,
+    })),
+    edges: workflow.steps.map((step, index) => ({
+      id: step.id, fromNodeId: step.from, toNodeId: step.to, direction: 'one-way', relationship: 'design:workflow',
+      label: `${index + 1}. ${step.title}${step.via ? ` · ${step.via}` : ''}`, summary: step.summary, sourceRefs: [step.from, step.to],
+    })),
+    aggregateEdges: [],
+  };
 }
 
 export function initialExpandedGroups(pack: AlignmentPack): string[] {
@@ -105,6 +124,11 @@ export function projectDiagram(graph: AlignmentGraph, expandedGroups: string[]):
 
   const nodes = new Map<string, DiagramNode>();
   const blank = { x: 0, y: 0, width: CARD_WIDTH, height: 120 };
+  const graphNodes = new Map(graph.nodes.map(node => [node.id, node]));
+  const metadata = (node?: AlignmentNode) => ({
+    elementKind: node?.elementKind, channels: node?.channels, progress: node?.progress, change: node?.change,
+    interfaces: node?.interfaces, technology: node?.technology ?? node?.tech, before: node?.before,
+  });
   const ownership = new Map(graph.groups.filter(group => group.ownerNodeId).map(group => [group.ownerNodeId!, group]));
   const nodeToVisible: Record<string, string> = {};
   for (const node of graph.nodes) {
@@ -124,10 +148,7 @@ export function projectDiagram(graph: AlignmentGraph, expandedGroups: string[]):
       ownerNodeId: group.ownerNodeId,
       label: group.label,
       summary: group.summary,
-      elementKind: graph.nodes.find(node => node.id === group.ownerNodeId)?.elementKind,
-      channels: graph.nodes.find(node => node.id === group.ownerNodeId)?.channels,
-      progress: graph.nodes.find(node => node.id === group.ownerNodeId)?.progress,
-      change: graph.nodes.find(node => node.id === group.ownerNodeId)?.change,
+      ...metadata(group.ownerNodeId ? graphNodes.get(group.ownerNodeId) : undefined),
       itemCount: graph.nodes.filter(node => node.id !== group.ownerNodeId && ancestors(node.groupId).includes(group.id)).length,
       parentId: containerOf(group.parentGroupId),
     });
@@ -141,17 +162,22 @@ export function projectDiagram(graph: AlignmentGraph, expandedGroups: string[]):
       refId: node.id,
       label: node.label,
       technicalLabel: node.technicalLabel,
-      elementKind: node.elementKind,
-      channels: node.channels,
-      progress: node.progress,
-      change: node.change,
+      ...metadata(node),
       summary: node.summary,
       parentId: containerOf(node.groupId),
     });
   }
 
   const merged = new Map<string, DiagramEdge>();
-  const graphNodes = new Map(graph.nodes.map(node => [node.id, node]));
+  // A collapsed group can contain links that exist in different versions. Keep those routes separate.
+  const lifetime = (node: AlignmentNode) => {
+    if (node.change === 'added' || node.change === 'removed') return node.change;
+    for (const id of ancestors(node.groupId)) {
+      const owner = groups.get(id)?.ownerNodeId;
+      const change = owner && graphNodes.get(owner)?.change;
+      if (change === 'added' || change === 'removed') return change;
+    }
+  };
   for (const edge of graph.edges) {
     const from = graphNodes.get(edge.fromNodeId);
     const to = graphNodes.get(edge.toNodeId);
@@ -160,12 +186,19 @@ export function projectDiagram(graph: AlignmentGraph, expandedGroups: string[]):
     const target = nodeToVisible[to.id];
     if (!source || !target || source === target) continue;
     const folded = nodes.get(source)?.kind === 'folded-group' || nodes.get(target)?.kind === 'folded-group';
-    const identity = edge.relationship === 'design' && !folded ? `:${edge.id}` : '';
+    const workflow = edge.relationship === 'design:workflow';
+    const change = edge.change ?? (folded ? lifetime(from) ?? lifetime(to) : undefined);
+    // Repeated steps share a physical arrow; parallel routes can cover each other's labels.
+    const identity = edge.relationship === 'design' && !folded ? `:${edge.id}` : change ? `:${change}` : '';
     const key = `${source}->${target}${edge.direction === 'bidirectional' ? ':both' : ''}${identity}`;
     const existing = merged.get(key);
     if (existing) {
       existing.childEdgeIds.push(edge.id);
-      existing.label = `${existing.childEdgeIds.length} links`;
+      if (workflow) {
+        existing.stepLabels ??= [existing.label];
+        existing.stepLabels.push(edge.label);
+        existing.label = existing.stepLabels.join('\n');
+      } else existing.label = `${existing.childEdgeIds.length} links`;
       existing.summary = undefined;
       continue;
     }
@@ -177,6 +210,7 @@ export function projectDiagram(graph: AlignmentGraph, expandedGroups: string[]):
       summary: edge.summary,
       childEdgeIds: [edge.id],
       bidirectional: edge.direction === 'bidirectional',
+      workflow, change,
       points: [],
       path: '',
     });

@@ -1,0 +1,77 @@
+/* Keep the outer half of the resize handle reachable. */
+#review-panel:not([hidden]) { overflow: visible; }
+#review-panel .drawer-head {
+  height: auto;
+  padding: 0 var(--m) var(--s);
+  border-bottom: var(--line);
+}
+#review-panel .drawer-tabs { justify-content: space-between; }
+#review-panel .drawer-body { padding: var(--pad); }
+#review-panel .reviewQueue {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+#review-panel .reviewFilters { padding-top: var(--m); }
+#review-panel .reviewFilters .review-scope { min-width: 110px; }
+#review-panel .reviewFilters .dropdown-trigger { border: 0; box-shadow: none; }
+#review-panel .reviewFilters .scope-count,
+#review-panel .reviewFilters .dropdown-trigger > span > svg { display: none; }
+#review-panel .reviewItems > section {
+  display: grid;
+  gap: var(--s);
+  min-width: 0;
+}
+#review-panel .reviewItems > * + section,
+#review-panel .question-card + .question-card,
+#review-panel .comments li + li {
+  border-top: var(--line);
+  margin-top: var(--s);
+  padding-top: var(--pad);
+}
+#review-panel .reviewItems h3 { justify-content: space-between; }
+#review-panel .reviewItems h3 span { font-weight: 400; color: var(--secondary); }
+#review-panel .target {
+  display: flex;
+  align-items: center;
+  gap: var(--s);
+  min-height: 28px;
+  width: fit-content;
+  border: 0;
+  padding: 0;
+  color: var(--focus);
+  font-weight: 500;
+  background: transparent;
+}
+#review-panel .target:hover { text-decoration: underline; }
+#review-panel .question-card,
+#review-panel .comments li {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+#review-panel .question-card {
+  margin-inline: calc(-1 * var(--m));
+  padding: var(--m);
+}
+#review-panel .question-summary {
+  min-height: 28px;
+  padding: 0;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--m);
+}
+#review-panel .question-summary[aria-expanded='true'] > svg { transform: rotate(90deg); }
+#review-panel .question-title { font-size: var(--size-md); text-wrap: balance; }
+#review-panel .question-meta { margin: 0; color: var(--secondary); }
+#review-panel .question-body { padding: var(--s) 0 0; gap: var(--m); }
+#review-panel .question-body label { min-height: 26px; }
+#review-panel .question-choices label { align-items: flex-start; }
+#review-panel .question-choices input { margin-top: var(--space-2); width: var(--pad); height: var(--pad); }
+#review-panel .discussion .comment-form { padding: 0; }
+#review-panel .comments p { white-space: pre-wrap; }
+#review-panel textarea { background: var(--wash); }
+@media (max-width: 999px) {
+  #review-panel .drawer-resize { display: none; }
+}

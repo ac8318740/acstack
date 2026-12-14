@@ -73,8 +73,10 @@ operation. First the root:
   weeks while the codebase moves – you resolve the paths at claim time.
 
 - When a design is required:
-    - Write each design element as an `element` node, per `/acstack:design-doc`
-    - Hang questions about an element off that element with `answers:`
+    - Follow `/acstack:design-doc` to write the brief on the root and each design element as an `element` node
+    - Link workflows and code structure to those elements in the root's `Design doc` block
+    - Trace each handoff and failure path. Attach open choices to the responsible element with `answers:`
+    - Give each implementation task a `work` node. Its `answers:` link names the element or goal it delivers. Its `blocked-by` list sets dependencies in the Plan
     - Leave elements open; only the user locks them
     - Reconcile saved feedback explicitly; surface conflicts as decision nodes
 - On the files backend, nodes live in `<project folder>/maps/`, outside the repository; on the GitHub backend they are issues. Maps never live in Git
