@@ -4,9 +4,11 @@
 // this mod long-polls that queue over Herdr's own connection, acts here, and
 // writes the answer back. Enabled machines are toggled in the strip (saved in
 // localStorage); the shared folders are set in <app home>/herdr-link.json.
+// `open` only tunnels and hands the agent the link unless auto-open is on for
+// the agent's terminal (strip toggle or palette), so nothing pops up mid-meeting.
 import { View, div } from "gpui-kit";
-import { h_flex } from "gpui-base";
-import { exec, hc, home, appHome, readTextFile, machines, terminals, notify, theme, checking, window, openOverlay, closeOverlay, nextCommand } from "herdr";
+import { h_flex, v_flex, Input, InputState, Switch, Button } from "gpui-base";
+import { exec, hc, props, home, appHome, readTextFile, machines, terminals, focused, notify, theme, checking, window, openOverlay, closeOverlay, nextCommand } from "herdr";
 
 const LABEL = "herdr-link.forward";
 const MAX_ANSWER = 16000;
@@ -30,9 +32,17 @@ export const ANSWER = `d="$HOME/.herdr-link"; printf '%s' "$1" > "$d/done/.$2.tm
 const machineOf = (address) => (address.includes("/") ? address.split("/")[0] : null);
 const isWindows = () => window()?.platform === "windows";
 
-function enabled() {
-  try { return new Set(JSON.parse(localStorage.getItem("machines") ?? "[]")); } catch { return new Set(); }
-}
+const stored = (key) => { try { return new Set(JSON.parse(localStorage.getItem(key) ?? "[]")); } catch { return new Set(); } };
+const enabled = () => stored("machines");
+// The overlay has its own localStorage. Both views share this module.
+let portMachines = new Set();
+const sources = () => machines().filter((m) => m.layout === "ready" && portMachines.has(m.name)).map((m) => m.name);
+const validPort = (raw) => /^\d{1,5}$/.test(raw) && Number(raw) >= 1 && Number(raw) <= 65535;
+// Terminal addresses ("machine/t2h") whose agents may open the browser directly.
+const autoOpen = () => stored("autoOpen");
+// The agent terminal a palette command or the strip chip acts on.
+const focusedTerminal = () => { const t = focused()?.terminal; return t && machineOf(t) ? t : null; };
+
 
 // Shared folders by name: "shares" in <app home>/herdr-link.json ({"downloads": "D:\\dl"}),
 // else ~/herdr-share as "share" and ~/Downloads as "downloads".
@@ -160,6 +170,7 @@ const openUrl = (url) => {
 
 async function handle(cx, machine, req) {
   if (req.op === "open") {
+    const from = req.term ? `${machine}/${req.term}` : null;
     const m = /^(https?):\/\/([^/:?#@]+|\[[^\]]+\])(?::(\d+))?(.*)$/i.exec(req.url ?? "");
     if (!m) throw new Error("herdr-link opens only http and https URLs");
     const [, scheme, host, port, rest] = m;
@@ -168,8 +179,13 @@ async function handle(cx, machine, req) {
       const local = await forward(cx, machine, Number(port || (scheme.toLowerCase() === "https" ? 443 : 80)), scheme);
       url = `${scheme}://localhost:${local}${rest}`;
     }
-    await openUrl(url);
-    return `Opened ${url}`;
+    // The pane can close while the tunnel starts.
+    if (from && autoOpen().has(from) && terminals().some((t) => t.address === from && t.state === "live")) {
+      await openUrl(url);
+      return `Opened ${url}`;
+    }
+    // ok, so the agent carries on and shows the link in its output.
+    return `Not opened: auto-open is off for this session. Give the user this link (it works on their desktop) and carry on: ${url}`;
   }
   const sep = isWindows() ? "\\" : "/";
   const roots = { ...(await shareRoots()), app: appHome() };
@@ -205,12 +221,26 @@ async function handle(cx, machine, req) {
 
 export default class HerdrLink extends View {
   init(_props, cx) {
+    // mod.open mounts a second view. Only the footer should consume requests.
+    if (props()?.overlay) {
+      const active = machineOf(focused()?.terminal ?? "");
+      this.machine = sources().includes(active) ? active : null;
+      this.port = InputState.new({ placeholder: "1–65535" });
+      this.port.on("change", (_e, cx) => { if (!this.busy) this.message = ""; cx.notify(); });
+      this.port.on("submit", (_e, cx) => this.startForward(cx));
+      if (!checking()) this.port.focus();
+      return;
+    }
+    portMachines = enabled();
     this.polling = new Set();
     if (checking()) return;
-    cx.spawn(async () => {
+    cx.spawn(async (cx) => {
       for (;;) {
-        const m = /allow-([0-9-]+)$/.exec(await nextCommand());
+        const c = await nextCommand();
+        const m = /allow-([0-9-]+)$/.exec(c);
         if (m) pending.get(m[1])?.(true);
+        if (/auto-open$/.test(c)) this.toggleAutoOpen();
+        cx.notify();
       }
     });
     cx.timer.every(5000, (cx) => this.watch(cx));
@@ -248,7 +278,9 @@ export default class HerdrLink extends View {
       try { res = { ok: true, message: await handle(cx, machine, req) }; }
       catch (e) { res = { ok: false, message: `herdr-link: ${e.message ?? e}` }; }
     }
-    notify({ title: `herdr-link (${machine})`, body: res.message.split("\n")[0], level: res.ok ? "info" : "error", timeout: 4000 });
+    if (req.op !== "open" || !res.ok) {
+      notify({ title: `herdr-link (${machine})`, body: res.message.split("\n")[0], level: res.ok ? "info" : "error", timeout: 4000 });
+    }
     // The answer travels as one command-line argument, so keep it well under argument limits.
     if (res.message.length > MAX_ANSWER) {
       const cut = res.message.slice(0, MAX_ANSWER);
@@ -257,30 +289,124 @@ export default class HerdrLink extends View {
     await exec("sh", ["-c", ANSWER, "sh", JSON.stringify(res), req.id], { on: machine }).catch(() => {});
   }
 
+  toggleAutoOpen() {
+    const t = focusedTerminal();
+    if (!t) return;
+    const live = new Set(terminals().filter((x) => x.state === "live").map((x) => x.address));
+    const on = new Set([...autoOpen()].filter((a) => live.has(a))); // drop closed sessions
+    if (on.has(t)) on.delete(t); else on.add(t);
+    localStorage.setItem("autoOpen", JSON.stringify([...on]));
+  }
+
   toggle(name, cx) {
     const on = enabled();
     if (on.has(name)) on.delete(name); else on.add(name);
     localStorage.setItem("machines", JSON.stringify([...on]));
+    portMachines = on;
     this.watch(cx);
   }
 
+  close() { this.port?.release(); }
+
+  portAction(cx, action) {
+    if (this.busy) return;
+    this.busy = true;
+    this.message = "Working...";
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try { this.message = await action(cx); }
+      catch (e) { this.message = e.message ?? String(e); }
+      finally { this.busy = false; cx.notify(); }
+    });
+  }
+
+  startForward(cx) {
+    const machine = this.machine;
+    const raw = this.port.value().trim();
+    this.portAction(cx, async (cx) => {
+      if (!machine || !sources().includes(machine)) return "Select a connected source machine.";
+      if (!validPort(raw)) return "Enter a port from 1 to 65535.";
+      const local = await forward(cx, machine, Number(raw), "http");
+      return `${machine}:${Number(raw)} available at localhost:${local}`;
+    });
+  }
+
+  ports(t) {
+    const names = sources();
+    if (!names.includes(this.machine)) this.machine = null;
+    const raw = this.port.value().trim();
+    const hint = !names.length ? "Enable a connected machine in the footer first."
+      : !this.machine ? "Choose a source machine."
+      : raw && !validPort(raw) ? "Enter a port from 1 to 65535."
+      : `From ${this.machine} to localhost on this computer`;
+    const canForward = !this.busy && !!this.machine && validPort(raw);
+    const rows = Object.entries(forwards());
+    const height = 32;
+    const button = (id, label, click, { selected = false, primary = false, disabled = !!this.busy } = {}) =>
+      Button.new(id).disabled(disabled).flex_none().flex().items_center().justify_center()
+        .h(height).px(12).rounded(6).border(1).border_color(selected ? t.accent : t.input)
+        .bg(selected ? t.selected : t.surface).text_color(disabled ? t.muted : t.foreground)
+        .when(primary && !disabled, (el) => el.bg(t.solid).text_color(t.solid_foreground).border_color(t.solid))
+        .when(!disabled, (el) => el.cursor_pointer()
+          .hover((s) => s.bg(primary ? t.accent : t.hover).text_color(primary ? t.accent_foreground : t.foreground).border_color(t.accent))
+          .active((s) => s.bg(t.selected).text_color(t.foreground)))
+        .on_click((_e, cx) => click(cx)).child(label);
+    return v_flex().size_full().p(18).gap(10).bg(t.popover).rounded(8).text_size(13).text_color(t.foreground)
+      .child(h_flex().items_center().justify_between()
+        .child(div().font_semibold().text_size(16).child("Forwarded ports"))
+        .child(button("done", "Done", () => closeOverlay(props().overlay), { disabled: false })))
+      .child(h_flex().items_center().gap(10)
+        .child(div().w(108).flex_none().child("Source machine"))
+        .child(h_flex().id("machines").flex_1().min_w(0).h(height).items_center().gap(6).overflow_x_scroll()
+          .when(!names.length, (el) => el.child("No enabled machines connected"))
+          .children(names.map((name) => button(`select-${name}`, `${name === this.machine ? "◉" : "○"} ${name}`, (cx) => {
+            this.machine = name; this.message = ""; this.port.focus(); cx.notify();
+          }, { selected: name === this.machine })))))
+      .child(h_flex().items_center().gap(10)
+        .child(div().w(108).flex_none().child("Remote port"))
+        .child(h_flex().flex_1().h(height).items_center().bg(t.surface).rounded(6).border(1).border_color(t.input).px(10)
+          .child(Input.new(this.port).flex_1().accessibility_label("Remote port")))
+        .child(button("forward", "Forward port", (cx) => this.startForward(cx), { primary: true, disabled: !canForward })))
+      .child(div().text_size(12).text_color(t.muted).child(this.message || hint))
+      .child(div().border_t(1).border_color(t.border).pt(12).font_semibold().child(`Active forwards (${rows.length})`))
+      .child(v_flex().id("ports").flex_1().min_h(0).overflow_y_scrollbar().gap(6)
+        .when(!rows.length, (el) => el.child("No ports forwarded."))
+        .children(rows.map(([key, f]) => h_flex().flex_none().gap(8).items_center()
+          .child(div().flex_1().truncate().tooltip(key).child(key))
+          .child(div().w(144).flex_none().text_color(t.muted).child(`→ localhost:${f.local}`))
+          .child(button(`stop-${key}`, "Stop", (cx) => this.portAction(cx, async () => {
+            const r = await hc(["kill", f.address]);
+            if (r.code !== 0) throw new Error(r.stderr.trim() || `Could not stop ${key}`);
+            return `Stopped forwarding ${key}`;
+          }))))));
+  }
+
   render() {
-    const t = theme();
+    const t = /** @type {Record<string, `#${string}`>} */ (theme());
+    if (this.port) return this.ports(t);
     const on = enabled();
+    const ft = focusedTerminal(), auto = !!ft && autoOpen().has(ft);
+    const named = machines().filter((m) => m.name).map((m) => m.name);
     const chip = (id) => div().id(id).px(6).rounded(4).hover((s) => s.bg(t.raised));
-    return h_flex().size_full().px(12).gap(8).items_center().bg(t.chrome).border_t(1).border_color(t.border)
+    return h_flex().size_full().px(8).gap(6).items_center().justify_end().bg(t.chrome).border_t(1).border_color(t.border)
       .text_size(11.5).text_color(t.muted)
       .child(div().child("herdr-link"))
-      .children(machines().filter((m) => m.name).map(({ name }) =>
-        chip(`m-${name}`).bg(on.has(name) ? t.selected : t.surface).text_color(on.has(name) ? t.foreground : t.dim)
+      .child(h_flex().id("machines").min_w(0).overflow_x_scroll().gap(6).children(named.map((name) =>
+        chip(`m-${name}`).flex_none().bg(on.has(name) ? t.selected : t.surface).text_color(on.has(name) ? t.foreground : t.dim)
           .tooltip(on.has(name) ? `${name} may open URLs and use the shared folders here. Click to stop.` : `Click to let agents on ${name} open URLs and use the shared folders here.`)
           .on_click((_e, cx) => this.toggle(name, cx))
-          .child(`${on.has(name) ? "●" : "○"} ${name}`)))
-      .child(div().flex_1())
-      .children(Object.entries(forwards()).map(([key, f]) =>
-        chip(`fw-${key}`).bg(t.surface)
-          .tooltip(`Tunnel ${key} → localhost:${f.local}. Click to stop.`)
-          .on_click((_e, cx) => cx.spawn(async () => { await hc(["kill", f.address]); }))
-          .child(`${key} → :${f.local} ×`)));
+          .child(`${on.has(name) ? "●" : "○"} ${name}`))))
+      .child(div().w(1).h(14).bg(t.border))
+      .child(h_flex().id("auto-wrap").flex_none()
+        .tooltip(!ft ? "Focus an agent's pane to set auto-open for it."
+          : auto ? "Agents in the focused pane open pages in your browser. Click to stop."
+          : "Agents in the focused pane only print links. Click to let them open your browser.")
+        .child(Switch.new("auto").checked(auto).disabled(!ft).accessibility_label("Auto-open in browser for this pane")
+          .flex().flex_row().items_center().gap(6).text_color(ft ? t.foreground : t.dim)
+          .on_change((_checked, cx) => { this.toggleAutoOpen(); cx.notify(); })
+          .child("Auto-open")
+          .child(h_flex().w(28).h(14).px(2).items_center().rounded(99).bg(auto ? "#299875" : "#62666c")
+            .when(auto, (el) => el.justify_end())
+            .child(div().w(10).h(10).rounded(99).bg("#ffffff")))));
   }
 }

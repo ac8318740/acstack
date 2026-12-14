@@ -8,7 +8,8 @@ mkdir -p "$d/queue" "$d/done"
 
 usage() {
   cat >&2 <<'EOF'
-usage: herdr-link open <url>           open in your desktop's browser (localhost ports are tunneled)
+usage: herdr-link open <url>           tunnel localhost ports, then open in your desktop's browser if auto-open is
+                                       on for this pane; otherwise prints the working link
        herdr-link put [--why <text>] <file> [<path>]
                                        copy a file from here to the desktop (<path> may be a folder; default share/).
                                        Writes under app/mods/ need --why: one or two plain sentences on what the
@@ -28,7 +29,7 @@ shift || true
 case "$op" in
   open)
     [ $# -eq 1 ] || usage
-    req=$(jq -nc --arg url "$1" '{op:"open",url:$url}') ;;
+    req=$(jq -nc --arg url "$1" --arg term "${HC_TERMINAL_ID:-}" '{op:"open",url:$url,term:$term}') ;;
   put)
     why=
     if [ "${1:-}" = --why ]; then why=${2:-}; shift 2 || usage; fi

@@ -1,1 +1,6 @@
-{ "place": "bottom", "size": 24, "title": "herdr-link" }
+{ "place": "bottom", "size": 24, "title": "herdr-link",
+  "overlay": { "width": 520, "height": 360 },
+  "palette": [
+    { "title": "herdr-link: Forwarded ports", "command": "mod.open", "args": { "name": "herdr-link" }, "words": "tunnel ssh localhost open stop close" },
+    { "title": "herdr-link: toggle auto-open for this pane", "command": "herdr-link.auto-open", "words": "browser open url meeting demo screen share" }
+  ] }
