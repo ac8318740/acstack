@@ -170,11 +170,34 @@
   const INTERACTIVE = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=tab],[role=menuitem],[tabindex]:not([tabindex="-1"])';
   const role = (el) => `${el.tagName}|${[...el.classList].sort().join('.')}|${el.getAttribute('role') || ''}`;
 
+  // A solid inset stripe can cross text or a control without moving its box.
+  function insetOverlaps(els) {
+    const violations = [];
+    for (const el of els) {
+      const s = getComputedStyle(el);
+      const stripe = s.boxShadow.match(/^([^()]+\([^()]+\)) (-?[\d.]+)px 0px 0px 0px inset$/);
+      if (!stripe || !+stripe[2] || !rgba(stripe[1])[3]) continue;
+      const box = el.getBoundingClientRect();
+      const offset = +stripe[2];
+      const edge = offset > 0 ? box.left + px(s.borderLeftWidth) : box.right - px(s.borderRightWidth);
+      const left = Math.min(edge, edge + offset), right = Math.max(edge, edge + offset);
+      for (const child of [el, ...el.querySelectorAll('*')]) {
+        if (!visible(child) || +getComputedStyle(child).opacity === 0) continue;
+        const rects = child.matches('input,select,textarea,svg') ? [child.getBoundingClientRect()] : textRects(child);
+        if (rects.some(r => Math.min(right, r.right) - Math.max(left, r.left) > TOL && r.bottom > box.top && r.top < box.bottom)) {
+          violations.push({ rule: 'inset-overlap', selector: cssPath(el), actual: `${Math.abs(offset)}px stripe crosses ${cssPath(child)}`, expected: 'content clear of the inset stripe' });
+          break;
+        }
+      }
+    }
+    return violations;
+  }
+
   function run(opts = {}) {
     const els = elements(opts.scope);
     const toks = tokens();
     const sc = scales(toks);
-    const v = [];
+    const v = insetOverlaps(els);
     const add = (rule, el, actual, expected) => v.push({ rule, selector: cssPath(el), actual, expected });
     const textEls = els.filter(ownText);
     const style = new Map(els.map((el) => [el, getComputedStyle(el)]));
@@ -455,6 +478,8 @@
   // Elements whose box changed since snapshot, minus descendants carried along by a moved parent.
   async function changes() {
     if (!before) throw new Error('measure: call acstackMeasure.snapshot() before the state change');
+    // Read temporary highlights before settle waits for them to disappear.
+    await frame();
     await settle();
     const after = boxes(before.scope);
     const moved = new Map();
@@ -474,10 +499,11 @@
     return { snap, after, moved, starts };
   }
   async function jiggle(opts = {}) {
+    const stripes = before ? insetOverlaps(elements(before.scope)) : [];
     const { starts } = await changes();
     const allow = (opts.allow || []).join(',');
-    return { violations: starts.filter(([el]) => !(allow && el.closest(allow))).map(([el, { a, b }]) =>
-      ({ rule: 'jiggle', selector: cssPath(el), actual: box(b), expected: box(a) })) };
+    return { violations: stripes.concat(starts.filter(([el]) => !(allow && el.closest(allow))).map(([el, { a, b }]) =>
+      ({ rule: 'jiggle', selector: cssPath(el), actual: box(b), expected: box(a) }))) };
   }
 
   // Interaction: after the user acts on snapshot's control, sort every change.

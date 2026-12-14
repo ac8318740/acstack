@@ -13,7 +13,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 MEASURE="${ROOT}/skills/browser-verify/measure.js"
 FIXTURE="${ROOT}/tests/fixtures/frontend-measure.html"
-CHECKS=14
+CHECKS=17
 
 pass=0
 fail=0
@@ -30,7 +30,10 @@ export AGENT_BROWSER_SESSION="acstack-measure-test-$$"
 trap 'agent-browser close >/dev/null 2>&1' EXIT
 ab() { agent-browser "$@"; }
 # --no-sandbox: VMs and containers often lack user namespaces for Chrome's sandbox.
-if ! ab --args "--no-sandbox" --allow-file-access open "file://${FIXTURE}" >/dev/null; then
+if ! ab --args "--no-sandbox" open about:blank >/dev/null || ! node -e '
+  const html = require("fs").readFileSync(process.argv[1], "utf8");
+  console.log(`document.open(); document.write(${JSON.stringify(html)}); document.close()`);
+' "$FIXTURE" | ab eval --stdin >/dev/null; then
   no "open fixture in headless Chrome"
   echo "Result: ${pass} passed, $((fail + CHECKS - 1)) failed"
   exit 1
@@ -59,6 +62,16 @@ expect '#overlap' 'overlap' 'overlapping text'
 expect '#clipped' 'clipped' 'clipped text'
 got="$(ab --json eval "acstackMeasure.run({scope: '#clean'}).contentCoverage")"
 [[ "$got" =~ \"[0-9]+%\" ]] && ok "content coverage reported" || no "content coverage reported (got '$got')"
+
+# A temporary inset highlight can cross text without moving anything.
+ab eval "document.body.insertAdjacentHTML('beforeend', '<article id=flash><span>Question</span></article>'); acstackMeasure.snapshot({scope: '#flash'})" >/dev/null
+ab eval "document.querySelector('#flash').animate([{boxShadow:'inset 3px 0 blue'}, {boxShadow:'inset 3px 0 transparent'}], 800); true" >/dev/null
+got="$(ab --json eval 'acstackMeasure.jiggle()')"
+[[ "$got" == *'inset-overlap'* ]] && ok 'checks highlight before it fades' || no "missed highlight ($got)"
+ab eval "document.querySelector('#flash').style.boxShadow='inset 3px 0 blue'" >/dev/null
+expect '#flash' 'inset-overlap' 'inset stripe crosses text'
+ab eval "document.querySelector('#flash').style.padding='var(--space-2)'" >/dev/null
+expect '#flash' '' 'padded highlight leaves text clear'
 
 # Jiggle: a 300ms transition must be awaited, not measured on the same tick.
 ab eval "acstackMeasure.snapshot({scope: '#moving'})" >/dev/null
