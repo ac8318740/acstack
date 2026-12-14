@@ -5,6 +5,7 @@ import {
 } from '@xyflow/react';
 import { ChevronDown, ListTodo, MessageSquarePlus, Minus, Plus } from 'lucide-react';
 import { useQuestionCounts } from './design-questions.js';
+import { Switcher } from './controls.js';
 import { ElementMetadata } from './element-metadata.js';
 import { CARD_WIDTH, commentsOn, diagramBounds, fitViewport, LABEL_WIDTH, revealViewport, type Diagram as DiagramModel, type DiagramEdge, type DiagramNode, type MeasuredGeometry } from './alignment-graph.js';
 import type { DiagramOrientation } from '../lib/alignment-packs.js';
@@ -15,7 +16,7 @@ import { DESIGN_ROOT_GROUP } from '../lib/alignment-review-protocol.js';
 export type Zoom = 'business' | 'technical';
 export type ViewportAnchor = { key: string; before: DiagramModel; node: Pick<DiagramNode, 'id' | 'x' | 'y'> };
 type Actions = { onToggle: (groupId: string) => void; onSelect: (id: string) => void; onAnnotate: (id: string) => void; onQuestions: (id: string) => void };
-type BoxData = DiagramNode & Actions & { zoom: Zoom; dimmed: boolean; highlighted?: boolean; comments: number; questions: number; orientation?: DiagramOrientation };
+type BoxData = DiagramNode & Actions & { alternate?: DiagramNode; zoom: Zoom; dimmed: boolean; highlighted?: boolean; comments: number; questions: number; orientation?: DiagramOrientation };
 type RouteData = DiagramEdge & Actions & { state: 'idle' | 'active' | 'dimmed'; selectId: string; comments: number; questions: number; selected: boolean };
 const ACCENT = 'oklch(42% 0.14 262)';
 const EDGE = 'oklch(55% 0.035 262)';
@@ -46,16 +47,18 @@ function BoxContent({ data }: { data: BoxData }) {
   const ref = data.ownerNodeId ?? data.refId;
   const technical = data.zoom === 'technical';
   const meta = technical ? sourceFile(ref) || undefined : undefined;
+  const target = data.ownerNodeId || !framed && !folded ? 'node' : 'group';
   return <div className={`${framed ? 'group-content' : 'card-content'}${data.questions ? ' has-questions' : ''}`}>
-    <div className="box-text nodrag nopan" data-annotate-type={data.ownerNodeId || !framed && !folded ? 'node' : 'group'} data-annotate-id={ref}>
+    {/* Reserve the taller version in the same grid cell so controls and routes stay put. */}
+    {[data, data.alternate].map((version, index) => version && <div key={index} className="box-text nodrag nopan" inert={Boolean(index)} aria-hidden={Boolean(index)} data-annotate-type={index ? undefined : target} data-annotate-id={index ? undefined : ref}>
       <div className="box-heading">
         {framed ? <button type="button" className="header-select" onClick={() => data.onSelect(data.id)}>{data.label}</button>
           : <div className="box-title">{technical ? data.technicalLabel ?? data.label : data.label}</div>}
-        {(data.elementKind || data.channels?.length) && <ElementMetadata kind={data.elementKind} channels={data.channels} progress={data.progress} change={data.change} />}
+        {Boolean(data.elementKind || data.channels?.length || version.interfaces?.length || data.change || data.progress?.length) && <ElementMetadata kind={data.elementKind} channels={data.channels} interfaces={version.interfaces} progress={data.progress} change={data.change} />}
       </div>
-      <div className="box-sub">{data.summary}</div>
+      <div className="box-sub">{version.summary}{version.technology?.length ? <div>{version.technology.join(' / ')}</div> : null}</div>
       {meta && <div className="box-meta">{meta}</div>}
-    </div>
+    </div>)}
     <QuestionBadge count={data.questions} onClick={() => data.onQuestions(data.id)} />
     <AnnotateButton label={`Comment on ${data.label}`} onClick={() => data.onAnnotate(data.id)} />
     {(folded || framed || data.comments > 0) && <div className="card-controls">
@@ -78,8 +81,14 @@ function GroupFrame({ data, selected }: NodeProps<Node<BoxData>>) {
 function LabelContent({ edge, actions = noActions, comments = 0, questions = 0 }: { edge: DiagramEdge; actions?: Actions; comments?: number; questions?: number }) {
   const selectId = `edge:${edge.childEdgeIds[0]}`;
   return <div className={`label-content${questions ? ' has-questions' : ''}`} tabIndex={0} role="group" aria-label={`Relationship: ${edge.label}`} style={{ width: LABEL_WIDTH }}>
-    <div className="edge-text nodrag nopan" onClick={() => !window.getSelection()?.toString() && actions.onSelect(selectId)} data-annotate-type="edge" data-annotate-id={edge.childEdgeIds[0]}>{edge.label}</div>
-    <AnnotateButton label={`Comment on ${edge.label}`} onClick={() => actions.onAnnotate(selectId)} />
+    <div className="edge-text nodrag nopan" onClick={() => !window.getSelection()?.toString() && actions.onSelect(selectId)} data-annotate-type={edge.workflow ? undefined : 'edge'} data-annotate-id={edge.workflow ? undefined : edge.childEdgeIds[0]}>
+      {edge.stepLabels ? edge.stepLabels.map((label, i) => <button type="button" key={edge.childEdgeIds[i]} onClick={event => {
+        event.stopPropagation();
+        actions.onSelect(`edge:${edge.childEdgeIds[i]}`);
+      }}>{label}</button>) : edge.label}
+      {edge.change && <span className="change-pill" data-change={edge.change}>{edge.change}</span>}
+    </div>
+    {!edge.workflow && <AnnotateButton label={`Comment on ${edge.label}`} onClick={() => actions.onAnnotate(selectId)} />}
     <QuestionBadge count={questions} onClick={() => actions.onQuestions(selectId)} />
     {comments > 0 && <span className="count-pill">{comments}</span>}
   </div>;
@@ -101,7 +110,7 @@ export function MeasureDiagram({ diagram, zoom, onMeasured, commentCounts }: { d
     return () => { current = false; };
   }, [diagram, zoom, onMeasured, commentCounts, questionCounts]);
   return <div ref={tree} className="measurement" aria-hidden="true" inert>
-    {diagram.nodes.map(node => <div key={node.id} data-measure="node" data-key={node.id} className={node.kind === 'group' ? 'measure-header' : 'box'} style={{ width: CARD_WIDTH }}><BoxContent data={{ ...node, ...noActions, zoom, dimmed: false, questions: questionCounts.get(node.id) ?? 0, comments: commentsOn(node, commentCounts, diagram, pack.graph) }} /></div>)}
+    {diagram.nodes.map(node => <div key={node.id} data-measure="node" data-key={node.id} className={node.kind === 'group' ? 'measure-header' : 'box'} style={{ width: CARD_WIDTH }}><BoxContent data={{ ...node, alternate: node.before && { ...node, ...node.before }, ...noActions, zoom, dimmed: false, questions: questionCounts.get(node.id) ?? 0, comments: commentsOn(node, commentCounts, diagram, pack.graph) }} /></div>)}
     {diagram.edges.map(edge => <div key={edge.id} data-measure="label" data-key={edge.id} className="edge-label" style={{ width: LABEL_WIDTH }}><LabelContent edge={edge} questions={questionCounts.get(`edge:${edge.childEdgeIds[0]}`) ?? 0} comments={edge.childEdgeIds.reduce((sum, id) => sum + (commentCounts?.get(`edge:${id}`) ?? 0), 0)} /></div>)}
   </div>;
 }
@@ -158,7 +167,8 @@ function RestoreToggleFocus({ diagram, layoutKey, requestedKey, expanded, pendin
   return null;
 }
 
-export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selected, onSelect, onAnnotate, onQuestions = () => {}, commentCounts, layoutKey = '', anchor, contentZoom = zoom, orientation = 'top-to-bottom', reveal, highlight }: {
+export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selected: selection, onSelect, onAnnotate, onQuestions = () => {}, commentCounts, layoutKey = '', anchor, contentZoom = zoom, orientation = 'top-to-bottom', reveal, highlight, phase: controlledPhase, setPhase, workflow }: {
+  phase?: number; setPhase?: (phase: number) => void; workflow?: boolean;
   /** Cards and arrows to emphasise while the rest fades, such as a workflow step's elements. Wins over the selection. */
   highlight?: VisibleHighlight | null;
   /** A card to bring into view once the layout holds it, such as an approval blocker's element. */
@@ -167,8 +177,11 @@ export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selecte
   selected: string | null; onSelect: (id: string | null) => void; onAnnotate: (id: string) => void; onQuestions?: (id: string | null) => void; commentCounts: Map<string, number>; layoutKey?: string; contentZoom?: Zoom; orientation?: DiagramOrientation;
 }) {
   const questionCounts = useQuestionCounts(diagram);
-  // Fades what does not exist in the chosen state; the layout stays put so both states read in the same places.
-  const [phase, setPhase] = useState<'changes' | 'before' | 'after'>('changes');
+  const [localPhase, setLocalPhase] = useState(2);
+  const phase = controlledPhase ?? localPhase;
+  const compare = !workflow && (pack.graph.nodes.some(node => node.change || node.before) || pack.graph.edges.some(edge => edge.change));
+  const step = workflow && selection?.startsWith('edge:') ? selection.slice(5) : undefined;
+  const focusedStep = useRef(step);
   const { fitView, zoomIn, zoomOut, getViewport, setViewport } = useReactFlow();
   // fit() runs from long-lived callbacks, so it reads the latest diagram here.
   const latest = useRef(diagram);
@@ -196,15 +209,22 @@ export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selecte
   // Refitting on resize stops once the reviewer pans or zooms; Fit diagram hands control back.
   const userMoved = useRef(false);
   const fit = (animate = true, keepFocus = false) => {
-    if (!keepFocus) pending.current = null;
+    if (!keepFocus) { pending.current = null; focusedStep.current = undefined; }
     userMoved.current = false;
     const { top, bottom, x } = fitPadding();
     // A collapsed canvas has no area to fit; the resize observer refits when it reopens.
     if (!latest.current.nodes.length || !canvas.current || canvas.current.clientWidth < 50) return;
     // React Flow's fitView sees only cards, so labels beside them could fall off screen.
     const area = { x, y: top, width: canvas.current.clientWidth - 2 * x, height: canvas.current.clientHeight - top - bottom };
-    void setViewport(fitViewport(diagramBounds(latest.current), area, 0.15, 1.25), { duration: animate && !reducedMotion() ? 200 : 0 });
+    const id = focusedStep.current;
+    const edge = id && latest.current.edges.find(route => route.childEdgeIds.includes(id));
+    const bounds = edge ? diagramBounds({ ...latest.current, nodes: latest.current.nodes.filter(node => node.id === edge.source || node.id === edge.target), edges: [edge] }) : diagramBounds(latest.current);
+    void setViewport(fitViewport(bounds, area, 0.15, 1.25), { duration: animate && !reducedMotion() ? 200 : 0 });
   };
+  useEffect(() => {
+    focusedStep.current = step;
+    if (workflow && fitted.current) fit(true, true);
+  }, [workflow, step]);
   // The canvas narrows when the drawer opens and with the window, so the fitted view follows it.
   useEffect(() => {
     const element = canvas.current;
@@ -215,7 +235,7 @@ export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selecte
       if (next === size) return;
       const first = !size;
       size = next;
-      if (!first && fitted.current && !userMoved.current) fit(false);
+      if (!first && fitted.current && !userMoved.current) fit(false, true);
     });
     observer.observe(element);
     return () => observer.disconnect();
@@ -225,7 +245,7 @@ export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selecte
     let second = 0;
     const first = requestAnimationFrame(() => { second = requestAnimationFrame(() => {
       fitted.current = true;
-      fit();
+      fit(false, true);
     }); });
     return () => { cancelAnimationFrame(first); cancelAnimationFrame(second); };
   }, [diagram, fitView]);
@@ -251,9 +271,20 @@ export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selecte
     pending.current = typeof document !== 'undefined' && document.activeElement instanceof HTMLElement && document.activeElement.dataset.groupToggle === groupId ? { groupId, key: `${expansionKey(next)}:${zoom}`, before: diagram, origin: document.activeElement } : null;
     setExpanded(next, `group:${groupId}`);
   };
-  const selectedEdge = selected?.startsWith('edge:') ? diagram.edges.find(edge => edge.childEdgeIds.includes(selected.slice(5))) : undefined;
+  const hidden = new Set<string>();
+  const absent = (change: DiagramNode['change']) => phase === 0 ? change === 'added' : phase === 1 && change === 'removed';
+  for (const node of diagram.nodes) {
+    if (absent(node.change) || (node.parentId && hidden.has(node.parentId))) hidden.add(node.id);
+  }
+  const hiddenEdge = (edge: DiagramEdge) => absent(edge.change) || hidden.has(edge.source) || hidden.has(edge.target);
+  const selectedEdge = selection?.startsWith('edge:') ? diagram.edges.find(edge => edge.childEdgeIds.includes(selection.slice(5)) && !hiddenEdge(edge)) : undefined;
+  const selected = selection && (hidden.has(selection) || (selection.startsWith('edge:') && !selectedEdge)) ? null : selection;
   const linked = new Set<string>(selectedEdge ? [selectedEdge.source, selectedEdge.target] : selected ? [selected] : []);
-  for (const edge of diagram.edges) { if (edge.source === selected) linked.add(edge.target); if (edge.target === selected) linked.add(edge.source); }
+  for (const edge of diagram.edges) {
+    if (hiddenEdge(edge)) continue;
+    if (edge.source === selected) linked.add(edge.target);
+    if (edge.target === selected) linked.add(edge.source);
+  }
   const actions: Actions = { onToggle: toggle, onSelect, onAnnotate, onQuestions };
   const byId = new Map(diagram.nodes.map(node => [node.id, node]));
   const nodes: Node<BoxData>[] = diagram.nodes.map(node => {
@@ -263,17 +294,18 @@ export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selecte
     for (let ancestor = parent; ancestor; ancestor = ancestor.parentId ? byId.get(ancestor.parentId) : undefined) depth++;
     // ReactFlow puts children above their parents; keep every frame below routes at z-index 0.
     const zIndex = node.kind === 'group' ? depth - diagram.nodes.length : 1;
-    return { id: node.id, type: node.kind, parentId: node.parentId, position: { x: node.x - (parent?.x ?? 0), y: node.y - (parent?.y ?? 0) }, initialWidth: node.width, initialHeight: node.height,
+    const before = node.before && { ...node, ...node.before };
+    return { id: node.id, hidden: hidden.has(node.id), type: node.kind, parentId: node.parentId, position: { x: node.x - (parent?.x ?? 0), y: node.y - (parent?.y ?? 0) }, initialWidth: node.width, initialHeight: node.height,
       // Every render passes new node objects; without `measured`, ReactFlow drops each node's handle bounds and hides its edges until that node happens to resize.
-      measured: { width: node.width, height: node.height }, style: { width: node.width, height: node.height }, selectable: true, draggable: false, selected: node.id === selected, zIndex, data: { ...node, ...actions, orientation, zoom: contentZoom, dimmed: highlight ? !highlight.nodes.has(node.id) : Boolean(selected) && !linked.has(node.id), highlighted: highlight?.nodes.has(node.id), comments, questions: questionCounts.get(node.id) ?? 0 } };
+      measured: { width: node.width, height: node.height }, style: { width: node.width, height: node.height }, selectable: true, draggable: false, selected: node.id === selected, zIndex, data: { ...(before && phase === 0 ? before : node), alternate: before && phase === 0 ? node : before, ...actions, orientation, zoom: contentZoom, dimmed: highlight ? !highlight.nodes.has(node.id) : Boolean(selected) && !linked.has(node.id), highlighted: highlight?.nodes.has(node.id), comments, questions: questionCounts.get(node.id) ?? 0 } };
   });
   const edges: Edge<RouteData>[] = diagram.edges.map(edge => {
     const state = highlight ? highlight.edges.has(edge.id) ? 'active' : 'dimmed' : !selected ? 'idle' : edge === selectedEdge || edge.source === selected || edge.target === selected ? 'active' : 'dimmed';
     const comments = edge.childEdgeIds.reduce((sum, id) => sum + (commentCounts.get(`edge:${id}`) ?? 0), 0);
     const name = (id: string) => byId.get(id)?.label ?? id;
-    return { id: edge.id, source: edge.source, target: edge.target, type: 'routed', ariaLabel: `${name(edge.source)} ${edge.label} ${name(edge.target)} (${edge.bidirectional ? 'both directions' : 'source to target'})`, data: { ...edge, ...actions, state, selectId: `edge:${edge.childEdgeIds[0]}`, comments, questions: questionCounts.get(`edge:${edge.childEdgeIds[0]}`) ?? 0, selected: edge === selectedEdge }, markerStart: edge.bidirectional ? { type: MarkerType.ArrowClosed, width: 14, height: 14, color: state === 'active' ? ACCENT : EDGE } : undefined, markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: state === 'active' ? ACCENT : EDGE }, zIndex: state === 'active' ? 2 : 0 };
+    return { id: edge.id, hidden: hiddenEdge(edge), source: edge.source, target: edge.target, type: 'routed', ariaLabel: `${name(edge.source)} ${edge.label} ${name(edge.target)} (${edge.bidirectional ? 'both directions' : 'source to target'})`, data: { ...edge, ...actions, state, selectId: `edge:${edge.childEdgeIds[0]}`, comments, questions: questionCounts.get(`edge:${edge.childEdgeIds[0]}`) ?? 0, selected: edge === selectedEdge }, markerStart: edge.bidirectional ? { type: MarkerType.ArrowClosed, width: 14, height: 14, color: state === 'active' ? ACCENT : EDGE } : undefined, markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: state === 'active' ? ACCENT : EDGE }, zIndex: state === 'active' ? 2 : 0 };
   });
-  return <div ref={canvas} className="diagram-canvas" data-phase={phase}><ReactFlow onMoveStart={event => { if (event) userMoved.current = true; }} nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} colorMode="light" zIndexMode="manual" elevateNodesOnSelect={false} nodesConnectable={false} minZoom={0.15} maxZoom={2} panOnScroll={true} zoomOnScroll={false} zoomOnPinch={true} panOnDrag={true}
+  return <><div ref={canvas} className="diagram-canvas" data-phase={['before', 'after', 'changes'][phase]}><ReactFlow onMoveStart={event => { if (event) userMoved.current = true; }} nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} colorMode="light" zIndexMode="manual" elevateNodesOnSelect={false} nodesConnectable={false} minZoom={0.15} maxZoom={2} panOnScroll={true} zoomOnScroll={false} zoomOnPinch={true} panOnDrag={true}
     onNodeClick={(_, node) => onSelect(node.id)} onEdgeClick={(_, edge) => edge.data && onSelect(edge.data.selectId)}
     onKeyDown={event => {
       if (event.key.toLowerCase() === 'f' && event.target instanceof Element && !event.target.closest('input,textarea,button')) { event.preventDefault(); fit(); return; }
@@ -286,12 +318,17 @@ export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selecte
     }} onPaneClick={() => onSelect(null)} proOptions={{ hideAttribution: true }}>
     <RestoreToggleFocus diagram={diagram} layoutKey={layoutKey} requestedKey={`${expansionKey(expanded)}:${zoom}`} expanded={expanded} pending={pending} canvas={canvas} />
     <Background gap={20} size={1.2} />
-    <Panel position="top-left" className="toolbar">
+    {!workflow && <Panel position="top-left" className="toolbar">
       <label className="metadata-toggle"><input type="checkbox" checked={zoom === 'technical'} onChange={event => { pending.current = null; setZoom(event.target.checked ? 'technical' : 'business'); }} /> Show source metadata</label>
       <div className="segmented"><button type="button" onClick={() => { pending.current = null; setExpanded(pack.graph.groups.map(group => group.id)); }}>Expand all</button><button type="button" onClick={() => { pending.current = null; setExpanded([DESIGN_ROOT_GROUP]); }}>Collapse all</button></div>
-      {pack.graph.nodes.some(node => node.change) && <div className="segmented" role="radiogroup" aria-label="Design state">{(['changes', 'before', 'after'] as const).map(value => <button key={value} type="button" role="radio" aria-checked={phase === value} onClick={() => setPhase(value)}>{value === 'changes' ? 'Changes' : value === 'before' ? 'Before' : 'After'}</button>)}</div>}
-    </Panel>
+      {compare && !setPhase && <Switcher labels={['Before', 'After', 'Changes']} label="Design state" selection={phase} onChange={setLocalPhase} />}
+    </Panel>}
     {pack.designDocument?.questions?.length ? <Panel position="bottom-right" className="question-legend"><button type="button" className="btn" onClick={() => onQuestions(null)}><ListTodo size={14} aria-hidden="true" /> Design questions</button></Panel> : null}
     <Panel position="bottom-left" className="zoom-controls"><div role="group" aria-label="Diagram viewport"><button type="button" className="icon-btn" aria-label="Zoom out" data-tooltip="Zoom out" onClick={() => { userMoved.current = true; void zoomOut(); }}><Minus size={18} /></button><button type="button" className="icon-btn" aria-label="Zoom in" data-tooltip="Zoom in" onClick={() => { userMoved.current = true; void zoomIn(); }}><Plus size={18} /></button><button type="button" className="btn" onClick={() => fit()} data-tooltip="Fit the complete diagram (F)">Fit diagram</button></div></Panel>
-  </ReactFlow></div>;
+  </ReactFlow></div>
+    {compare && setPhase && <fieldset className="statusKey" aria-label="Design changes">
+      <Switcher label="Design state" labels={['Before', 'After', 'Both']} selection={phase} onChange={setPhase} />
+      <div className="swatches"><span>Existing</span><span data-change="added">Added</span><span data-change="changed">Changed</span><span data-change="removed">Removed</span></div>
+    </fieldset>}
+  </>;
 }

@@ -11,11 +11,12 @@ Reference for [SKILL.md](SKILL.md): the YAML an element node and the root carry,
 <summary>Design element</summary>
 
 ```yaml
-kind: component        # actor | component | store | external-system
+kind: store            # actor | component | application | service | store | external-system
 parent: "003"          # optional: the element that contains this one
-channels: [cli, web]   # optional
 location: PostgreSQL on Supabase  # required on a store or external system
-tech: [React 19, zod]  # optional: platforms, packages, and libraries this element uses
+technology: [PostgreSQL]
+interfaces: [Orders query]
+icon: database
 change: added          # optional: added | changed | removed, against the current system
 tables:                # optional, stores only: the database tables this store holds
     - name: orders
@@ -25,28 +26,30 @@ tables:                # optional, stores only: the database tables this store h
           - {name: customer_id, type: uuid, references: customers.id}
           - {name: status, type: text, notes: "pending, paid, or shipped"}
           - {name: shipped_at, type: timestamptz, nullable: true}
-connections:           # each connection declared once, on the acting element
-    - to: "007"
-      direction: one-way # one-way | bidirectional
-      label: Reads design source
+    - name: customers
+      summary: One row per customer
+      columns:
+          - {name: id, type: uuid, key: primary}
 ```
 </details>
 ````
 
-- Choose `kind` from `actor`, `component`, `store`, or `external-system`
-    - An actor participates from outside the system, such as a person or an external autonomous agent
-    - An agent built into the system is a component
+- Choose `kind` by responsibility:
+    - `actor` for a person or autonomous participant outside the system, `external-system` for another system
+    - `application` for user-facing software, `service` for software serving callers
+    - `store` for persisted data, `component` for an internal part such as a built-in agent
 - Give every `store` and `external-system` a `location` naming its technology and where it lives (for example "PostgreSQL on Supabase" or "Stripe API")
-- List the platforms, packages, and libraries an element uses in `tech`; Architecture collects them into a stack table
+- List platforms, packages, and libraries in `technology`. Existing `tech` lists also work. Name operations and contracts in `interfaces`, separate from the ways users reach the software (`channels`)
+- Optionally choose a supported `icon` such as `server`, `database`, `user-round`, `terminal`, or `panels-top-left`. Omit it when the default fits
 - Describe a database store's tables in `tables`
     - Each column needs a `name` and `type`; add `key: primary`, `nullable: true`, `references: <table>.<column>`, and `notes` where they help
     - Table names are unique across the design, so a `references` value names one column; `--check` fails on one that names nothing
 - Keep the top level to seven elements or fewer; nest related elements under a parent
 - Name elements and connections with plain, specific words the reviewer already uses, such as "Order files" rather than "Persistence layer"
-    - To show a sequence, start connection labels with step numbers: `1. Sends the order`
-- Mark changes to an existing system with `change: added`, `changed`, or `removed`
-    - The viewer then offers Changes, Before, and After views; Before fades added elements and After fades removed ones
-    - Use markers for refactors and extensions, so the reviewer sees what moves; a new system needs none
+    - Keep sequence in `workflows` so several journeys can reuse a connection
+- For an existing system, mark affected elements, connections, workflows, and code entries with `change: added`, `changed`, or `removed`. Leave unchanged items unmarked
+    - Give proposed values directly. For changed elements, put previous values of `summary`, `technology`, or `interfaces` in `before`
+    - Keep removed items and links for comparison. Check that each version makes sense on its own
 - Use `parent` only for genuine containment, not dependencies or shared concerns
     - Each component represents one entity, shown as either a collapsed card or an expanded container, never both
     - Let nesting express containment without a duplicate "Contains" arrow
@@ -70,11 +73,11 @@ connections:           # each connection declared once, on the acting element
 
 ### Mocks on an element
 
-Give an element concrete mocks, flows, and sample data under `mocks:` in its config block. Every element with a `web`, `mobile`, `desktop`, or `cli` channel needs one; `--check` fails without it. Read [mocks.md](mocks.md) for the entry kinds, file rules, and what to mock for each kind of element.
+Give each new or retained interface this design builds (`web`, `mobile`, `desktop`, or `cli`) an entry under `mocks:`. For a loose element, `--check` fails without it. See [mocks.md](mocks.md) for file rules, examples, and sample data.
 
 ## Design-wide config on the root
 
-The root's title and summary name the design, and its body is the Overview. Put worked examples and cross-element requirements in a `Design doc` block:
+The root's title, summary, and body form the brief. Put worked examples and shared requirements in its single `Design doc` block. Add [summaries, directed workflows, and code structure](map-config.md) in that same block.
 
 ````markdown
 <details>
@@ -107,7 +110,7 @@ concerns:
 - Name at least two affected elements per concern
 - Keep kind, concern, and channel separate: what an entity is, what requirement spans entities, and how interactions occur
 
-## Workflow: a worked example
+## Worked examples with `flows`
 
 Each flow walks one concrete case through the design, so the reader sees every hand-off.
 

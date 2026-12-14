@@ -32,6 +32,7 @@ async function request(body?: unknown): Promise<Status> {
 type ApprovalControls = {
   approved: boolean; pending: boolean; disabled: boolean;
   reason: string; error?: string; open: () => void;
+  blockers: ApprovalBlocker[];
   agentWork: ApprovalBlocker[];
   answered: string[]; answerText: (id: string) => string | undefined; answerable: string[]; locked?: string[]; changed: string[]; changes: (id: string) => ElementChange[]; earlier: EarlierReview[]; canAnswer: boolean;
   saveAnswer: (answer: DesignAnswer) => Promise<void>;
@@ -43,7 +44,7 @@ type ApprovalControls = {
 };
 const ApprovalContext = createContext<ApprovalControls | null>(null);
 export function useDesignReview() { return useContext(ApprovalContext); }
-/** Where a blocker link takes the reviewer; the app owns selection and the route. */
+/** Where a blocker link takes the reviewer; the app owns selection and the drawer. */
 export function useBlockerNavigation(handler: (blocker: ApprovalBlocker) => void) {
   const review = useContext(ApprovalContext);
   useEffect(() => { if (review) review.navigate.current = handler; });
@@ -112,7 +113,7 @@ export function DesignApprovalProvider({ children }: { children: ReactNode }) {
     finally { setPending(false); }
   };
   // Answers and locks both resolve a map node through the server, against the exact tuple shown.
-  const write = async (body: object) => {
+  const write = async (body: Record<string, unknown>) => {
     // A resync after a hot reload briefly reads Saving; flush waits it out rather than dropping the click.
     if (!status || pending || !syncState || syncState.status === 'Not synced') throw new Error('Wait until feedback is saved before answering.');
     setPending(true);
@@ -137,9 +138,10 @@ export function DesignApprovalProvider({ children }: { children: ReactNode }) {
   const approved = Boolean(!error && !pending && syncState?.status === 'Saved' && status?.approval.valid);
   const disabled = !status || pending || approved || syncState?.status !== 'Saved';
   const reason = approved ? 'This revision is approved' : error ?? status?.approval.reason ?? 'Checking revision...';
-  return <ApprovalContext.Provider value={enabled ? { approved, pending, disabled, reason, error, answered, answerText, agentWork: (status?.blockers ?? []).filter(blocker => blocker.kind === 'work'), changes: (id: string) => (status?.blockers ?? []).flatMap(blocker => blocker.kind === 'changed' && blocker.targetId === id ? blocker.changes ?? [] : []), earlier: status?.earlier ?? [], locked: status?.locked, changed: (status?.blockers ?? []).filter(blocker => blocker.kind === 'changed').map(blocker => blocker.targetId), canAnswer: Boolean(status && !pending && syncState && syncState.status !== 'Not synced'), answerable: status?.openQuestions ?? [], saveAnswer, lock, chooseVariant, chosenVariant, navigate, captures, open: () => { if (disabled) return; if (status?.blockers?.length) blockerDialog.current?.showModal(); else confirm.current?.showModal(); } } : null}>
+  return <ApprovalContext.Provider value={enabled ? { approved, pending, disabled, reason, error, answered, answerText, blockers: status?.blockers ?? [], agentWork: (status?.blockers ?? []).filter(blocker => blocker.kind === 'work'), changes: (id: string) => (status?.blockers ?? []).flatMap(blocker => blocker.kind === 'changed' && blocker.targetId === id ? blocker.changes ?? [] : []), earlier: status?.earlier ?? [], locked: status?.locked, changed: (status?.blockers ?? []).filter(blocker => blocker.kind === 'changed').map(blocker => blocker.targetId), canAnswer: Boolean(status && !pending && syncState && syncState.status !== 'Not synced'), answerable: status?.openQuestions ?? [], saveAnswer, lock, chooseVariant, chosenVariant, navigate, captures, open: () => { if (disabled) return; if (status?.blockers?.length) blockerDialog.current?.showModal(); else confirm.current?.showModal(); } } : null}>
     {children}
-    {enabled && <dialog ref={confirm} className="modal" aria-labelledby="design-approval-title" aria-describedby="design-approval-explanation" onCancel={event => { if (pending) event.preventDefault(); }}>
+    {/* An open confirmation belongs only to the inputs the reviewer saw. */}
+    {enabled && <dialog key={JSON.stringify([status?.sourceRevision, status?.reviewRevision, status?.commentsDigest, status?.mapInputsDigest])} ref={confirm} className="modal" aria-labelledby="design-approval-title" aria-describedby="design-approval-explanation" onCancel={event => { if (pending) event.preventDefault(); }}>
       <h2 id="design-approval-title">Approve this version?</h2>
       <p id="design-approval-explanation">Approval covers every element, the saved comments, and the answered questions. Later changes need approval again.</p>
       {error && <p className="error" role="alert">{error}</p>}
@@ -168,18 +170,26 @@ export function DesignApprovalProvider({ children }: { children: ReactNode }) {
   </ApprovalContext.Provider>;
 }
 
-export function DesignApproval({ compact = false }: { compact?: boolean }) {
+export function DesignApproval({ compact = false, onReview }: { compact?: boolean; onReview?: () => void }) {
   const approval = useContext(ApprovalContext);
   if (!approval) return null;
-  const button = <button type="button" className={`btn ${compact ? '' : 'primary'}`} disabled={approval.disabled} onClick={approval.open} data-tooltip={compact ? approval.reason : undefined}>
-    {approval.approved ? 'Approved' : approval.pending ? 'Checking revision...' : 'Approve this version'}
-  </button>;
-  if (compact) return button;
+  const label = approval.approved ? 'Approved' : approval.pending ? 'Checking revision...' : 'Approve this version';
+  if (compact) {
+    const { blockers, changed } = approval;
+    // Work, mock choices, and stale elements need the full blocker dialog.
+    const decisionsOnly = blockers.length > 0 && blockers.every(item => item.kind === 'question' && approval.answerable.includes(item.nodeId));
+    const action = decisionsOnly ? `Review ${blockers.length} ${blockers.length === 1 ? 'question' : 'questions'}`
+      : changed.length ? 'Reapproval required' : blockers.length ? `Review required (${blockers.length})` : 'Approve design';
+    return <button type="button" className="approvalStatus" data-primary={!approval.disabled && !blockers.length}
+      disabled={approval.disabled} onClick={decisionsOnly && onReview ? onReview : approval.open} data-tooltip={approval.reason}>
+      {approval.approved || approval.pending ? label : action}
+    </button>;
+  }
   return <section className="section" aria-label="Design approval">
     <h3>Revision approval</h3>
     <p className="muted" role="status">{approval.reason}</p>
     {approval.error && <p className="error" role="alert">{approval.error}</p>}
-    {button}
+    <button type="button" className="btn primary" disabled={approval.disabled} onClick={approval.open}>{label}</button>
   </section>;
 }
 

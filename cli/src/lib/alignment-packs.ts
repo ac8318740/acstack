@@ -92,18 +92,50 @@ const AlignmentGroupSchema = z
   })
   .strict();
 
+export const DESIGN_ICONS = [
+  'user-round', 'globe', 'bot', 'terminal', 'settings', 'puzzle', 'smartphone', 'monitor', 'mail', 'message-square',
+  'mic', 'git-fork', 'shield-check', 'cloud', 'hard-drive', 'folder', 'file', 'files', 'archive', 'table', 'search',
+  'key', 'lock', 'users', 'network', 'cable', 'router', 'cpu', 'memory-stick', 'container', 'package', 'webhook',
+  'activity', 'bell', 'clock', 'calendar', 'list', 'list-checks', 'workflow', 'code', 'file-code', 'book-open',
+  'wrench', 'gauge', 'bug', 'test-tube', 'chart-bar', 'credit-card', 'shopping-cart', 'image', 'video', 'audio-lines',
+  'map-pin', 'link', 'send', 'download', 'upload', 'zap', 'refresh-cw', 'circle-check', 'box', 'boxes', 'layers',
+  'server', 'panels-top-left', 'database', 'git-branch', 'file-text', 'route', 'check-check',
+] as const;
+export const DesignKindSchema = z.enum(['actor', 'component', 'store', 'external-system', 'service', 'application']);
+export const DesignChangeSchema = z.enum(['added', 'changed', 'removed']);
+const text = z.string().trim().min(1).max(16000);
+const slug = z.string().regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/).max(80);
+export const DesignSummariesSchema = z.object({ architecture: text.optional(), workflows: text.optional(), code: text.optional() }).strict();
+const labels = z.array(text).max(100);
+export const designMetadata = {
+  technology: labels.optional(), interfaces: labels.optional(), icon: z.enum(DESIGN_ICONS).optional(),
+  before: z.object({ summary: text.optional(), technology: labels.optional(), interfaces: labels.optional() }).strict().optional(),
+};
+const step = z.object({ id: slug, title: text, summary: text, from: text, to: text, via: text.optional(), parent: slug.optional() }).strict();
+export const WorkflowSchema = z.object({
+  id: slug, title: text, summary: text, example: text.optional(), change: DesignChangeSchema.optional(), steps: z.array(step).min(1).max(200),
+}).strict();
+const segment = z.string().trim().max(256).regex(/^(?!\.{1,2}\/?$)[^/\\:\p{Cc}]+\/?$/u);
+const links = { elements: z.array(text).max(200).optional(), steps: z.array(slug).max(500).optional() };
+export const StructureSchema = z.object({
+  id: slug, parent: slug, name: segment, kind: z.enum(['Package', 'Directory', 'Module']), summary: text,
+  change: DesignChangeSchema.optional(), constraint: text.optional(), ...links,
+  before: z.object({ name: segment.optional(), summary: text.optional(), ...links }).strict().optional(),
+}).strict();
+
 const AlignmentNodeSchema = z
   .object({
     id: z.string().min(1),
     groupId: z.string().min(1),
     label: z.string().min(1),
     technicalLabel: z.string().min(1).optional(),
-    elementKind: z.enum(['actor', 'component', 'store', 'external-system']).optional(),
+    elementKind: DesignKindSchema.optional(),
+    ...designMetadata,
     channels: z.array(z.enum(['web', 'mobile', 'desktop', 'cli', 'agent', 'email', 'sms', 'voice'])).optional(),
     // A design element's map node is resolved: the user locked it, so it is a requirement.
     locked: z.boolean().optional(),
     // How the design changes this element in the current system.
-    change: z.enum(['added', 'changed', 'removed']).optional(),
+    change: DesignChangeSchema.optional(),
     mocks: z.array(MockSummarySchema).max(50).optional(),
     // Platform from the element's `location`, then platforms, packages, and libraries from `tech`.
     location: z.string().min(1).optional(),
@@ -122,6 +154,7 @@ const AlignmentEdgeSchema = z
   .object({
     id: z.string().min(1),
     direction: z.enum(['one-way', 'bidirectional']).optional(),
+    change: DesignChangeSchema.optional(),
     fromNodeId: z.string().min(1),
     toNodeId: z.string().min(1),
     relationship: z.string().min(1),
@@ -191,10 +224,98 @@ export const ReviewAnnotationSchema = z
   .strict();
 export type ReviewAnnotation = z.infer<typeof ReviewAnnotationSchema>;
 
+function validatePages({ graph, workflows = [], structure = [], designDocument }: AlignmentPack, ctx: z.RefinementCtx) {
+  const fail = (message: string) => ctx.addIssue({ code: 'custom', message });
+  const ids = new Set(['brief', 'architecture', 'workflows', 'code', 'plan']);
+  // Legacy flows have prefixed pages but keep their original prose links.
+  for (const flow of designDocument?.flows ?? []) ids.add(flow.id);
+  for (const goal of designDocument?.goals ?? []) ids.add(goal.id);
+  for (const task of designDocument?.plan ?? []) ids.add(task.id);
+  const reserve = (id: string) => {
+    if (ids.has(id)) fail(`Duplicate or reserved design page id: ${id}`);
+    ids.add(id);
+  };
+  for (const node of graph.nodes) reserve(node.id);
+  for (const workflow of workflows) {
+    reserve(workflow.id);
+    const earlier = new Set<string>();
+    for (const step of workflow.steps) {
+      reserve(step.id);
+      if (step.parent && !earlier.has(step.parent)) fail(`Step ${step.id}: parent ${step.parent} must be an earlier step in ${workflow.id}`);
+      earlier.add(step.id);
+    }
+  }
+  const entries = new Map(structure.map(entry => [entry.id, entry]));
+  for (const entry of structure) {
+    reserve(entry.id);
+    const seen = new Set([entry.id]);
+    for (let parent = entry.parent; parent !== 'code';) {
+      const container = entries.get(parent);
+      if (!container || container.kind === 'Module') { fail(`Structure ${entry.id}: invalid parent ${parent}`); break; }
+      if (seen.has(parent)) { fail(`Structure ${entry.id}: parent cycle at ${parent}`); break; }
+      seen.add(parent);
+      parent = container.parent;
+    }
+    if (entry.before && (entry.change === 'added' || entry.change === 'removed')) fail(`Structure ${entry.id}: ${entry.change} entries have only one version`);
+  }
+  const groups = new Map(graph.groups.map(group => [group.id, group]));
+  for (const phase of ['before', 'after'] as const) {
+    const absent = phase === 'before' ? 'added' : 'removed';
+    const hidden = new Set(graph.nodes.filter(node => node.change === absent).map(node => node.id));
+    const nodes = new Map<string, AlignmentNode>();
+    for (const node of graph.nodes) {
+      if (hidden.has(node.id)) continue;
+      // A collapsed parent also hides its descendants when it is absent in this version.
+      const seen = new Set<string>();
+      let group = groups.get(node.groupId);
+      while (group && !seen.has(group.id)) {
+        if (group.ownerNodeId && hidden.has(group.ownerNodeId)) break;
+        seen.add(group.id);
+        group = group.parentGroupId ? groups.get(group.parentGroupId) : undefined;
+      }
+      if (!group) nodes.set(node.id, node);
+    }
+    const connections = new Set<string>();
+    for (const edge of graph.edges) {
+      if (edge.change === absent) continue;
+      connections.add(`${edge.fromNodeId}\0${edge.toNodeId}`);
+      if (edge.direction === 'bidirectional') connections.add(`${edge.toNodeId}\0${edge.fromNodeId}`);
+    }
+    const steps = new Set<string>();
+    for (const workflow of workflows) {
+      if (workflow.change === absent) continue;
+      for (const { id, from, to, via } of workflow.steps) {
+        steps.add(id);
+        if (!nodes.has(from) || !nodes.has(to) || !connections.has(`${from}\0${to}`)) fail(`Step ${id}: missing connection from ${from} to ${to} (${phase})`);
+        if (via && ![nodes.get(from), nodes.get(to)].some(node => {
+          const interfaces = phase === 'before' ? node?.before?.interfaces ?? node?.interfaces : node?.interfaces;
+          return interfaces?.includes(via);
+        })) fail(`Step ${id}: unknown interface ${via} (${phase})`);
+      }
+    }
+    const paths = new Set<string>();
+    for (const entry of structure) {
+      if (entry.change === absent) continue;
+      if (entries.get(entry.parent)?.change === absent) fail(`Structure ${entry.id}: invalid parent ${entry.parent} (${phase})`);
+      const previous = phase === 'before' ? entry.before : undefined;
+      const name = previous?.name ?? entry.name;
+      if (name.endsWith('/') === (entry.kind === 'Module')) fail(`Structure ${entry.id}: only packages and directories end in /`);
+      const key = `${entry.parent}:${name.replace(/\/$/, '')}`;
+      if (paths.has(key)) fail(`Structure ${entry.id}: duplicate ${phase} path under ${entry.parent}: ${name}`);
+      paths.add(key);
+      for (const id of previous?.elements ?? entry.elements ?? []) if (!nodes.has(id)) fail(`Structure ${entry.id}: unknown element ${id} (${phase})`);
+      for (const id of previous?.steps ?? entry.steps ?? []) if (!steps.has(id)) fail(`Structure ${entry.id}: unknown step ${id} (${phase})`);
+    }
+  }
+}
+
 export const AlignmentPackSchema = z
   .object({
+    summaries: DesignSummariesSchema.optional(),
+    workflows: z.array(WorkflowSchema).max(100).optional(),
+    structure: z.array(StructureSchema).max(1000).optional(),
     designDocument: z.object({
-      id: z.string().min(1), name: z.string().min(1), summary: z.string().min(1), detail: z.string().optional(),
+      id: z.string().min(1), rootId: z.string().min(1).optional(), name: z.string().min(1), summary: z.string().min(1), detail: z.string().optional(),
       questions: z.array(MapQuestionSchema).max(100).optional(),
       goals: z.array(DesignGoalSchema).max(200).optional(),
       flows: z.array(DesignFlowSchema).max(20).optional(),
@@ -217,6 +338,7 @@ export const AlignmentPackSchema = z
   })
   .strict()
   .superRefine((pack, ctx) => {
+    if (pack.workflows || pack.structure) validatePages(pack, ctx);
     const owners = new Set<string>();
     for (const [index, group] of pack.graph.groups.entries()) {
       if (!group.ownerNodeId) continue;

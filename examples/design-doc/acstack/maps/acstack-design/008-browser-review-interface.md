@@ -3,23 +3,31 @@ status: open
 mode: hitl
 kind: element
 label: "Browser review interface"
-summary: "Receives the prepared design graph and syncs comments with the local server."
+summary: "Shows the design and sends feedback to the server. The team must decide how reviewers check a saved answer."
 answers: "001"
 blocked-by: []
 ---
 
 # Browser review interface
 
+## Confirming an answer
+
+The browser waits for the server to confirm the save. We propose keeping the saved answer beside the question until the reviewer closes it. Returning to the design immediately would save a click but make an accidental choice harder to catch.
+
+## Reviewing a mock
+
+The sample order summary demonstrates two layouts a reviewer can compare. Choosing a layout settles that choice only. The reviewer still needs to approve the whole design.
+
 <details>
 <summary>Design element</summary>
 
 ```yaml
-kind: component
-tech:
-- React 19
-- '@xyflow/react'
-- react-markdown
+kind: application
 parent: '006'
+icon: panels-top-left
+technology: [React 19, TypeScript, '@xyflow/react', react-markdown]
+interfaces: [Question form, Comment panel]
+change: added
 channels:
 - web
 mocks:

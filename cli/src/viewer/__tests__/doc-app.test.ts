@@ -74,6 +74,14 @@ const designPack = {
     flows: [{ id: 'flow', name: 'Flow', example: 'Example.', steps: [{ id: 'flow.1', title: 'Outer', elements: ['other'], edges: [], steps: [{ id: 'flow.1.1', title: 'Inner', elements: ['other'], edges: [] }] }] }],
   },
 };
+it('opens a page with the same name as the map from a prose link', async () => {
+  const app = await mount();
+  const { replacePack } = await import('../pack.js');
+  act(() => replacePack({ ...designPack, designDocument: { ...designPack.designDocument, detail: '[Checkout](#root)' },
+    structure: [{ id: 'root', parent: 'code', kind: 'Package', name: 'Checkout', summary: 'Check out.' }] } as never));
+  expect(app.find(node => node.attributes['data-doc-link'] === 'root')?.attributes.href).toBe('#root');
+});
+
 // The team group is folded: its child shows only through the group's card.
 const folded: DiagramModel = {
   nodes: [{ id: 'group:team', kind: 'folded-group', x: 0, y: 0 }, { id: 'item:other', kind: 'item', x: 0, y: 0 }] as DiagramModel['nodes'],
@@ -109,13 +117,15 @@ beforeEach(() => {
   });
   documentHost.querySelector = () => null;
   vi.stubGlobal('document', documentHost);
+  vi.stubGlobal('innerWidth', 1360);
+  vi.stubGlobal('innerHeight', 900);
   vi.stubGlobal('window', {
     document: documentHost, innerWidth: 1360, innerHeight: 900, HTMLIFrameElement: class {},
-    addEventListener: (type: string, listener: () => void) => { windowListeners.set(type, (windowListeners.get(type) ?? new Set()).add(listener)); },
-    removeEventListener: (type: string, listener: () => void) => { windowListeners.get(type)?.delete(listener); },
+    addEventListener: (type: string, listener: () => void) => { if (type === 'keydown') keyListeners.add(listener); windowListeners.set(type, (windowListeners.get(type) ?? new Set()).add(listener)); },
+    removeEventListener: (type: string, listener: () => void) => { if (type === 'keydown') keyListeners.delete(listener); windowListeners.get(type)?.delete(listener); },
   });
-  vi.stubGlobal('location', { get hash() { return hash; }, set hash(value: string) { hash = value; for (const listener of windowListeners.get('hashchange') ?? []) listener(); } });
-  vi.stubGlobal('history', { replaceState: (_: unknown, __: string, url: string) => { hash = url; } });
+  vi.stubGlobal('location', { get hash() { return hash; }, set hash(value: string) { hash = value.startsWith('#') ? value : `#${value}`; for (const listener of windowListeners.get('hashchange') ?? []) listener(); } });
+  vi.stubGlobal('history', { replaceState: (_: unknown, __: string, url: string) => { if (url) hash = url; } });
   vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) });
   vi.stubGlobal('matchMedia', () => ({ matches: true }));
   vi.stubGlobal('Element', Host);
@@ -142,9 +152,9 @@ it('saves a comment on a folded group to the group and lists its hidden children
     { id: 'on-child', packVersion: 'v1', target: { type: 'node', id: 'child' }, comment: 'Child note' },
     { id: 'on-other', packVersion: 'v1', target: { type: 'node', id: 'other' }, comment: 'Other note' },
   ]));
-  const app = await mount();
+  const app = await mount('#architecture');
   act(() => { canvas.props.onAnnotate('group:team' as never); });
-  expect(hash).toBe('#review');
+  expect(hash).toBe('#architecture');
   // The folded card stands for what it hides, as its comment count does.
   expect(app.text()).toContain('Child note');
   expect(app.text()).not.toContain('Other note');
@@ -155,12 +165,13 @@ it('saves a comment on a folded group to the group and lists its hidden children
   expect(saved.at(-1)).toMatchObject({ target: { type: 'group', id: 'team' }, comment: 'Group note' });
 });
 
-it('keeps the tab, split, selection, open steps, and scroll when a rebuilt pack swaps in', async () => {
+const press = (key: string, shiftKey = false) => act(() => { for (const listener of keyListeners) listener({ key, ctrlKey: true, shiftKey, preventDefault: () => {}, target: null }); });
+
+it('keeps the released step link, split, highlight and scroll when a rebuilt pack swaps in', async () => {
+  storage.set('acstack-design-doc:split', '0.25');
   const app = await mount('#workflow/flow.1');
-  const pane = app.find(node => node.attributes.id === 'doc-pane')!;
-  act(() => handlers(app.button('Hide steps inside Outer')!).onClick!());
-  act(() => { for (const listener of keyListeners) listener({ key: 'ArrowLeft', ctrlKey: true, shiftKey: true, preventDefault: () => {}, target: null }); });
-  act(() => { canvas.props.onSelect('item:other' as never); });
+  const pane = app.find(node => node.tagName === 'ARTICLE')!;
+  press('ArrowRight');
   pane.scrollTop = 120;
   const scrolls = all(rootHost).reduce((sum, node) => sum + node.scrollIntoView.mock.calls.length, 0);
   const { replacePack } = await import('../pack.js');
@@ -168,41 +179,43 @@ it('keeps the tab, split, selection, open steps, and scroll when a rebuilt pack 
     replacePack({ ...designPack, designDocument: { ...designPack.designDocument, flows: [{ ...designPack.designDocument.flows[0], steps: [...designPack.designDocument.flows[0].steps, { id: 'flow.2', title: 'Added', elements: [], edges: [] }] }] } } as never);
   });
   expect(app.text()).toContain('Added');
-  expect(app.find(node => node.attributes.role === 'tab' && node.attributes['aria-selected'] === 'true')!.attributes.id).toBe('tab-workflow');
-  expect(app.button('Show steps inside Outer')!.attributes['aria-expanded']).toBe('false');
-  expect(app.find(node => node.attributes.class === 'doc-body')!.style.setProperty).toHaveBeenLastCalledWith('--pane', 0.25);
-  expect(storage.get('acstack-design-doc:split')).toBe('0.25');
-  expect(canvas.props.selected).toBe('item:other');
-  expect(app.find(node => node.attributes.id === 'doc-pane')).toBe(pane);
+  expect(app.find(node => node.attributes.role === 'separator')!.attributes['aria-valuenow']).toBe('25');
+  expect(app.find(node => node.attributes.href === '#flow:flow.1' && node.attributes['aria-current'] === 'page')).toBeDefined();
+  expect(canvas.props.highlight).toMatchObject({ nodes: new Set(['item:other']) });
+  expect(app.find(node => node.tagName === 'ARTICLE')).toBe(pane);
   expect(pane.scrollTop).toBe(120);
   expect(all(rootHost).reduce((sum, node) => sum + node.scrollIntoView.mock.calls.length, 0)).toBe(scrolls);
 });
 
-it('moves between tabs with Ctrl+Left and Ctrl+Right, wrapping at the ends', async () => {
-  await mount('#review');
-  const press = (key: string) => act(() => { for (const listener of keyListeners) listener({ key, ctrlKey: true, preventDefault: () => {}, target: null }); });
-  press('ArrowRight');
-  expect(location.hash).toBe('#overview');
-  press('ArrowLeft');
-  expect(location.hash).toBe('#review');
+it('switches layout without duplicating panes or changing page', async () => {
+  await mount('#other');
+  for (const [key, articles, canvases] of [['ArrowRight', 1, 1], ['ArrowRight', 0, 1], ['ArrowLeft', 1, 1], ['ArrowLeft', 1, 0]] as const) {
+    press(key);
+    expect(all(rootHost).filter(node => node.tagName === 'ARTICLE')).toHaveLength(articles);
+    expect(all(rootHost).filter(node => node.attributes['aria-label'] === 'Design canvas')).toHaveLength(canvases);
+    expect(hash).toBe('#other');
+  }
 });
 
-it('keeps the canvas beside the Review tab', async () => {
+it('keeps the canvas beside Review', async () => {
   const app = await mount('#review');
-  expect(app.find(node => node.tagName === 'MAIN')!.attributes.hidden).toBeUndefined();
-  expect(app.button('More diagram')).toBeDefined();
+  press('ArrowRight');
+  expect(app.find(node => node.attributes['aria-label'] === 'Design canvas')).toBeDefined();
+  expect(app.button('Comments')).toBeDefined();
 });
 
-it('keeps unsent comment and edit text when the Review tab unmounts', async () => {
+it('keeps unsent comment and edit text when the review drawer closes', async () => {
   storage.set('alignment-pack:v1:annotations', JSON.stringify([{ id: 'saved', packVersion: 'v1', target: { type: 'node', id: 'other' }, comment: 'Saved note' }]));
   const app = await mount('#review');
+  act(() => handlers(app.button('Comments')!).onClick!());
   act(() => handlers(app.find(node => node.tagName === 'TEXTAREA')!).onChange!({ target: { value: 'Unsent comment' } }));
   act(() => handlers(app.button('Edit comment')!).onClick!());
   const editor = () => app.find(node => node.tagName === 'TEXTAREA' && node.value !== 'Unsent comment')!;
   act(() => handlers(editor()).onChange!({ target: { value: 'Unsent edit' } }));
-  app.go('#overview');
+  press('ArrowRight', true);
   expect(app.find(node => node.tagName === 'TEXTAREA')).toBeUndefined();
-  app.go('#review');
+  press('ArrowRight', true);
+  act(() => handlers(app.button('Comments')!).onClick!());
   expect(all(rootHost).filter(node => node.tagName === 'TEXTAREA').map(node => node.value).sort()).toEqual(['Unsent comment', 'Unsent edit']);
 });
 
@@ -210,6 +223,7 @@ it('lists earlier-version comments read-only beside current ones, including a ta
   storage.set('alignment-pack:v1:annotations', JSON.stringify([{ id: 'now', packVersion: 'v1', target: { type: 'node', id: 'other' }, comment: 'Current note' }, { id: 'resolved', packVersion: 'v1', target: { type: 'task', id: '099' }, comment: 'Task note' }]));
   canvas.review = { answered: [], answerable: [], changed: [], agentWork: [], captures: { current: new Map() }, earlier: [{ label: 'before Other changed', annotations: [{ packVersion: 'v0', target: { type: 'node', id: 'other' }, comment: 'Old note' }] }] };
   const app = await mount('#review');
+  act(() => handlers(app.button('Comments')!).onClick!());
   expect(app.text()).toContain('Current note');
   expect(app.text()).toContain('Old note');
   expect(app.text()).toContain('On an earlier version, before Other changed');

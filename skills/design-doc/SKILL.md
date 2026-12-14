@@ -5,17 +5,7 @@ description: Author a design doc on a map and review it through a live local or 
 
 # Author and review a design doc
 
-A design doc is drawn from a map, and the map is the only source. The browser shows it as a document beside a live diagram, in five linked tabs. Each tab is written for a different reader, so write each part for its reader:
-
-| Tab | What the reader learns | Written from |
-| --- | --- | --- |
-| Overview | What changes and why it matters, for someone with no technical background | The root node's prose and the goal nodes |
-| Architecture | The end state: each part, where its data lives, its tables and columns, and the technology it uses | Element nodes |
-| Workflow | A worked example of how information moves through the parts, step by step | `flows:` in the root's Design doc block |
-| Plan | The numbered tasks to done, the critical path, and what is still undecided | Work, decision, and research nodes |
-| Review | Questions to answer, comments, and what still blocks approval | Question nodes and saved feedback |
-
-Every part, step, task, and question is a link, and each lists what links back to it, so the reader moves from a part to the steps that use it and the tasks that build it. A map change updates every tab while the page is open.
+Start with the decision. Let reviewers trace it from the brief through architecture, workflows, code, and the implementation plan. The map supplies the whole design and receives the reviewer's answers.
 
 ```mermaid
 flowchart LR
@@ -34,22 +24,23 @@ flowchart LR
 ## Agree on the design scope
 
 - Read the writing and visual-docs skills before authoring prose
-- Inspect the source to establish current responsibilities
-- Ask the user about unresolved product decisions before inventing behavior
-- Distinguish existing behavior from proposed changes throughout the document
-- Use `examples/design-doc/acstack/maps/acstack-design/` as the worked example
+- Inspect entry points, data owners, and failure handling. Distinguish verified behavior from proposals and unknowns
+- Agree on the outcome, scope, and decisions the review must settle. Keep open choices visible. Never invent behavior to complete a diagram
+- In the [worked map](../../examples/design-doc/acstack/maps/acstack-design/001-acstack-design-review.md), follow `answer` to `resolve`, the [server](../../examples/design-doc/acstack/maps/acstack-design/007-review-command-and-server.md), and `design-map.ts` to see who owns a write
 
-## Write the Overview for a reader with no technical background
+## Let readers stop at any level
 
-The root node's title, summary, and body are the executive write-up. A chief executive should understand it on one read and be able to repeat its point.
+Give every level a ten-second summary. With its children closed, the reader should know the conclusion, how it works, its main limits, and any open choice.
 
-- Open with a ten-second synthesis: what changes, who notices, what it costs or risks, and what needs deciding
-- Use the reader's words, not the system's; name no tables, packages, or internal components
-- Be concrete: numbers, names, and one short example beat adjectives ("a reviewer approves in one click instead of three emails")
-- State limits and trade-offs directly; remove rhetorical framing and "X, not Y" contrast formulas
-- Link to detail instead of explaining it: `[the review page](#008)` opens that part in Architecture
-- Leave the step-by-step journey to the Workflow tab and the implementation detail to Architecture
-- The Overview also shows the map's goal nodes as "what success looks like"; `/acstack:map` charts them
+Group siblings so they answer one question at the same level, without gaps or overlap. Give shared behavior one owner and link to it. Stop when a child would only repeat its parent.
+
+| Page | Reader's question | What to write |
+| --- | --- | --- |
+| Design brief | What changes, who benefits, and what must we decide? | Give a nontechnical executive the whole proposal and its main trade-off in the root `summary`. Use everyday words and a concrete example. Put supporting arguments in the body and success criteria in goal nodes. |
+| Architecture | Who owns each result? | Give each element a responsibility a product lead can understand. Link to interfaces, technology, tables, and mocks for detail. |
+| Workflows | What happens in practice? | Walk an operations lead through a real case. Name each actor, action, handoff, and result in time order. |
+| Code structure | Where does the system enforce the promise? | Give an engineering lead the relevant packages and directories. Connect modules to elements, steps, and constraints. |
+| Plan | What can we start, and what must wait? | Give implementers the tasks, goals, dependencies, and open decisions on the map. |
 
 ## Write element nodes on the map
 
@@ -65,40 +56,48 @@ A design doc belongs to one map. Use `/acstack:map` to chart it if none exists.
     - **Never lock or approve an element on your own.** Do it only on the user's explicit instruction in conversation, after reporting what changed, with `~/.claude/acstack/bin/acstack design-review approve-element <map> <id>`
     - When the element has a mock with several variants, add `--variant <mock path>=<variant id>` for each, naming the variant the user chose (for example "approve variant 2"); its tweaks take their defaults
     - Otherwise only the user approves, by approving the design; there is no per-element lock in the viewer
-    - You may edit an approved element. Approval records a digest of each element's config, title, name, summary, and detail (not the generated diagram block), so an edit unapproves the element: it shows "Changed since approval" with Re-approve and stops being a requirement
+    - Editing an approved element's config, title, name, summary, or detail changes its approval digest. The element stops being a requirement and shows "Changed since approval" with Re-approve. The generated diagram and decorative icon do not affect approval
     - The tracker node stays resolved; the digest alone marks the element as changed until the user re-approves it
 - Elements never appear on the frontier. Questions about them do
 - Write each element for a newcomer who still needs enough detail to build it
     - Start with plain words, then give the technical names they will meet in the code
-- Write the element's config, the root's `Design doc` block (flows and concerns), and the Workflow's worked examples as [elements.md](elements.md) describes
-    - Every element with a `web`, `mobile`, `desktop`, or `cli` channel needs a mock; read [mocks.md](mocks.md)
+- Read [elements.md](elements.md) for the `Design element` block, store tables, and worked examples. Read [mocks.md](mocks.md) for interfaces this design builds or retains
+
+## Connect workflows and code to the architecture
+
+Use one `Design doc` block on the root. All fields are optional. The viewer does not scan the repository to fill gaps.
+
+- Write `summaries` for Architecture, Workflows, and Code structure. Put shared requirements and responses in `concerns`
+- Use `workflows` for directed interactions with stable step IDs. Use `flows` for worked examples with participants, data, and nested steps. Both appear under Workflows
+- Use `structure` for affected code. Link modules to elements and directed steps. Trace each changed module back to the outcome it supports
+- Follow [map-config.md](map-config.md) for field names, before and after values, and link rules
 
 ## Plan the work on the map
 
-The Plan tab lists the map's work nodes in dependency order, numbered from the first to start to the last. An approved design should leave a plan an implementer can start on: every task named, ordered, and tied to the part it builds.
+The Plan orders work by dependency. A task number gives a reading order. Only a dependency makes one task wait for another.
 
-- Create a `kind: work` node for each task, answering the element or goal it delivers
-- Record order with `blocked-by`, and give each node an `estimate` in hours when you can; the Plan marks the critical path and sums the hours left
+- Create `kind: goal` nodes under the root or another goal. Write `## Hypothesis` and `## Done when` in the body. Progress comes from the work beneath each goal
+- Create a `kind: work` node for each task. Point `answers:` at the element or goal it delivers
+- List only real prerequisites in `blocked-by`. Leave independent tasks parallel
+    - In the worked map, preparing steps and deciding how to group tasks can proceed together. [Checking both views](../../examples/design-doc/acstack/maps/acstack-design/021-check-both-views.md) waits for both implementations
+- Add `estimate` in hours when you can judge effort. The critical path marks the longest chain of outstanding dependencies
 - A decision or research node that blocks work shows in the Plan as still to decide, and a fog node as not yet clear
 - Update the map as fog clears; the Plan renumbers itself
 
-## Link between tabs
+## Link pages and find gaps
 
-- Link to any map node with its id, `[text](#007)`, and to a workflow step with its id, `[text](#checkout.2)`
-- The viewer opens the tab that owns the target: an element in Architecture, a step in Workflow, a task in Plan, a goal in Overview, a question in Review
-- Backlinks are automatic: an element lists the steps that name it, the tasks that answer it, and its questions
-- `--check` fails on a link to nothing
-- Readers see labels, never node ids; the Plan alone shows an id, beside the label. So give every node a label a reader understands, and write link text that reads well on its own
+- Give each node a readable label. Link by ID: `[server](#007)`, `[save the answer](#resolve)`, `[tracker module](#tracker)`, or `[Sam's first step](#review.1)` for a positional flow step
+- Trace each promise from the brief through the responsible elements, steps, and code. At each handoff, what does the sender provide, what does the receiver check, and how does the sender know it worked?
+- What happens if input is invalid, someone else acts first, or a connection fails after a write? Who notices, retries, or repairs it? What prevents loss or duplication?
+- Check factual gaps against the source or create `kind: research`, `mode: afk` nodes. For a product choice, state the impact in the affected summary and create a `kind: decision`, `mode: hitl` node
 
 ### Questions for the reviewer
 
-A question targets an element when its `answers:` parent is that element node.
+Point `answers:` at the responsible element, even for a question about a step or module. The [confirmation question](../../examples/design-doc/acstack/maps/acstack-design/020-answer-confirmation.md) targets the browser because the choice changes what the reviewer sees after a save.
 
 - A hitl question that targets an element shows beside it in the viewer
-- Agent work (afk), including research, is settled on the map; the viewer lists it as an approval blocker, without a reviewer answer form
-- Implementation work is a `kind: work` node that answers its element
-    - Each element shows a badge for its work (To do, In progress, Done, or Blocked, with a done count), and its Architecture section lists the items; both update live
-    - Work is progress only; see the gate rules below
+- Agents settle `afk` research on the map. The viewer lists open research targeting an element as an approval blocker without a reviewer answer form
+- Work nodes show progress only. Each element lists the work that answers it and shows a live progress badge
 - Questions answering the root do not target the design
 - For a connection, target one of its endpoints
 - State the proposed behavior and your recommendation in the body; do not ask for judgment without showing what the reviewer would accept
@@ -132,6 +131,8 @@ highlights: ["Refreshes the preview after a conflict"]  # passages quoted from t
     - a containment cycle, or a connection between an ancestor and its descendant
     - an element with no connection or parent, unless it is the only element
     - a concern, highlight, flow step, or prose link that names nothing on the map
+    - duplicate or reserved page IDs, or a workflow step missing its directed connection or named interface
+    - a code entry with a broken parent, path, or link
     - `tables` on an element that is not a store, a duplicate table or column, or a `references` value that names no column
     - a mock file that is missing or outside its element folder, an unknown OpenDesigner design or page, or a fixture over 20 KB or not matching its schema
     - an element changed since the user approved it, until it is re-approved
@@ -145,14 +146,14 @@ highlights: ["Refreshes the preview after a conflict"]  # passages quoted from t
     - inline HTML while OpenDesigner is installed
     - a mock file over 5 MB
     - a store with neither `tables` nor a mock of its structure
-    - a design with no flows, or a map with no work nodes
+    - a design with neither workflows nor flows, or a map with no work nodes
     - a reader-facing node whose label is only digits or repeats its id
-    - a prose link to a node no tab shows, such as a settled decision, which reads as plain text
+    - a prose link to a node no page shows, such as a settled decision, which reads as plain text
     - more than seven elements at the top level
 - Fix contradictions before asking the user to review
 - Keep the command running while the reviewer works
 - The open page updates live: the server watches the map folder, element folders, and fixtures, and pushes each rebuild
-    - The tab, the split, selection, the diagram's viewport, drafts, and open modals stay; mock frames reload with their scroll and state
+    - Selection, the diagram's viewport, drafts, and open modals stay; mock frames reload with their scroll and state
     - On the GitHub tracker, run `~/.claude/acstack/bin/acstack design-review refresh <map>` after each `gh` write; edits by other people show on a manual refresh
     - A contradiction mid-edit keeps the last good page and shows why it stopped updating
 - Open the printed localhost URL when the browser and agent share a device
@@ -164,11 +165,11 @@ highlights: ["Refreshes the preview after a conflict"]  # passages quoted from t
 ## Review the design and saved feedback
 
 - Review through the running server rather than an exported HTML file
-- The reading pane and the diagram share the screen; drag the divider, or press Ctrl+Shift+→ to widen the pane and Ctrl+Shift+← to widen the diagram. The steps are full pane, three quarters pane, half, three quarters diagram, and full diagram
-- Ctrl+← and Ctrl+→ move to the previous and next tab from anywhere outside a text field
-- Select a card to see that element's relations in the current tab; Architecture holds its responsibilities, tables, technology, mocks, and questions
+- Use Ctrl+← and Ctrl+→ to switch between Document, Split, and Canvas. Ctrl+Shift+← toggles navigation and Ctrl+Shift+→ toggles review
+- Read each page with detail closed. If an essential decision or consequence disappears, revise the summary
+- Follow a step to its architecture and code. Check success and failure paths. Compare previous and proposed responsibilities, interfaces, and links
 - Read every relationship aloud as source → verb → target
-- Answer questions inline in Architecture or in the Review tab
+- Open Questions or select a question indicator on the affected element
 - Saving an answer writes `## Answer` on the question node and resolves it through the tracker
     - Pick up follow-ups at your next frontier recompute
 - An element changed since approval shows Re-approve in its Architecture section and in the approval blockers
@@ -207,7 +208,8 @@ highlights: ["Refreshes the preview after a conflict"]  # passages quoted from t
 - The user chooses Approve this version; approval locks every loose element
     - While anything blocks approval, the viewer lists each blocker and links to its element (and answer form for a reviewer question)
 - Stop for the user's approval only when the plan decides something the user has not, or changes an element's contract or module boundary; otherwise show the plan in the design doc and proceed
-- Approval holds for the exact revision: an edit to the design doc, a saved comment, or a new, changed, or settled question or decision node targeting an element reopens the gate
+- Changes to responsibilities, links, goals, workflows, or summaries reopen review. So do saved comments and new, changed, or settled questions and decisions targeting an element
+    - Renaming a code entry alone preserves approval. Keep its `id` and change only `name`
     - Creating, claiming, or resolving work nodes never reopens it
 - Keep `workflow.design_review` unchanged; it controls the separate frontend design pass
 - Canonical reviews live in `<project folder>/design-reviews/<map>/` and belong to their map; `/acstack:archive` removes them with the map

@@ -543,6 +543,7 @@ describe('design-doc review workflow', () => {
       await new Promise(resolve => setTimeout(resolve, 25));
     }
     if (!url) throw new Error(`design-doc did not print its live URL: ${output}`);
+    if (!/^http:\/\/(?:localhost|127\.0\.0\.1):\d+\/$/.test(url)) throw new Error('Expected a loopback review server');
     const htmlResponse = await fetch(url);
     expect(htmlResponse.status).toBe(200);
     const html = await htmlResponse.text();
@@ -550,15 +551,16 @@ describe('design-doc review workflow', () => {
     const token = meta?.match(/\bcontent=["']([^"']+)["']/)?.[1];
     if (!token) throw new Error('Live HTML is missing the acstack-review-token meta tag');
     const api = new URL('/api/annotations', url);
+    const requestAnnotations = (init: RequestInit) => fetch(api, { ...init, redirect: 'error' });
     const get = async () => {
-      const response = await fetch(api, { headers: { 'x-review-token': token } });
+      const response = await requestAnnotations({ headers: { 'x-review-token': token } });
       expect(response.status).toBe(200);
       return await response.json() as Snapshot;
     };
-    const post = (snapshot: Snapshot) => fetch(api, {
+    const post = (snapshot: Snapshot) => requestAnnotations({
       method: 'POST', headers: { 'x-review-token': token, 'content-type': 'application/json', origin: new URL(url).origin }, body: JSON.stringify(snapshot),
     });
-    return { child, url, api, token, html, get, post, output: () => output };
+    return { child, url, api, token, html, get, post, requestAnnotations, output: () => output };
   }
 
   function comment(packVersion: string, text = 'Keep records local'): ReviewAnnotation {
@@ -703,7 +705,7 @@ describe('design-doc review workflow', () => {
       const body = JSON.stringify({ ...saved, annotations: [comment(initial.packVersion, '界'.repeat(334_000))] });
       expect(body.length).toBeLessThan(1_000_000);
       expect(Buffer.byteLength(body, 'utf8')).toBeGreaterThan(1_000_000);
-      const response = await fetch(server.api, {
+      const response = await server.requestAnnotations({
         method: 'POST',
         headers: { 'x-review-token': server.token, 'content-type': 'application/json', origin: new URL(server.url).origin },
         body,
@@ -731,7 +733,7 @@ describe('design-doc review workflow', () => {
         { method: 'POST', headers, body: JSON.stringify({ ...saved, annotations: [{ ...annotations[0], unexpected: true }] }) },
       ];
       for (const request of attempts) {
-        const response = await fetch(server.api, request);
+        const response = await server.requestAnnotations(request);
         expect(response.status).toBeGreaterThanOrEqual(400);
         expect(response.status).toBeLessThan(500);
         expect(response.headers.get('access-control-allow-origin')).toBeNull();
@@ -757,7 +759,7 @@ describe('design-doc review workflow', () => {
         expect(response.cors).toBeUndefined();
         expect(await server.get()).toEqual(saved);
       }
-      const foreignOrigin = await fetch(server.api, { headers: { ...headers, origin: 'https://attacker.example' } });
+      const foreignOrigin = await server.requestAnnotations({ headers: { ...headers, origin: 'https://attacker.example' } });
       expect(foreignOrigin.headers.get('access-control-allow-origin')).toBeNull();
     }, 20_000);
   });
@@ -985,11 +987,17 @@ setInterval(() => {
       }
       // The answered question stays on the page, and changing it appends a dated answer rather than rewriting history.
       expect(after.answers).toEqual({ '104': '- Yes\n- Other: Only on conflict' });
-      denied(await server.answer(after, { questionId: '104', answer: '', choices: ['Maybe'] }));
-      expect((await server.answer(after, { questionId: '104', answer: '', choices: ['No'] })).ok).toBe(true);
+      expect((await server.approve(after)).ok).toBe(true);
+      const reviewed = await server.get();
+      expect(reviewed.approval.valid).toBe(true);
+      denied(await server.answer(reviewed, { questionId: '104', answer: '', choices: ['Maybe'] }));
+      expect((await server.answer(reviewed, { questionId: '104', answer: '', choices: ['No'] })).ok).toBe(true);
       const changed = await server.get();
       expect(changed.answers['104']).toBe('- No');
       expect(changed.openQuestions).toEqual([]);
+      expect(changed.approval.valid).toBe(false);
+      expect((await server.answer(reviewed, { questionId: '104', answer: '', choices: ['Yes'] })).status).toBe(409);
+      expect((await server.approve(reviewed)).status).toBe(409);
       const today = new Date().toISOString().slice(0, 10);
       if (tracker === 'files') {
         expect(fileNode(root, '104')).toContain(`## Answer\n\n- Yes\n- Other: Only on conflict\n\n## Answer (changed ${today})\n\n- No`);
@@ -1000,7 +1008,7 @@ setInterval(() => {
         // An answered issue is already closed; changing the answer only edits its body.
         expect(ghCalls(root).filter(args => args[1] === 'close' && args[2] === '104')).toHaveLength(1);
       }
-      expect((await server.approve(after)).ok).toBe(true);
+      expect((await server.approve(changed)).ok).toBe(true);
       const approved = await server.get();
       expect(approved.approval.valid).toBe(true);
       expect(approved.locked.sort()).toEqual(['102', '103']);
@@ -1099,6 +1107,7 @@ setInterval(() => {
       expect((await server.get()).approval.valid).toBe(true);
       // Work created after approval leaves it valid.
       write('105', 'claimed', 'afk', 'work');
+      write('104', 'resolved', 'afk', 'work');
       const after = await server.get();
       expect(after.blockers).toEqual([]);
       expect(after.approval.valid).toBe(true);
