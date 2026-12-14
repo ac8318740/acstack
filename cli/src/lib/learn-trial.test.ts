@@ -24,6 +24,14 @@ it('checks consent and trial inputs before running fresh pairs and exposes missi
   expect(pairs[1].A).toBeNull();
 });
 
+it.each([2, 3, 8, 9])('balances candidate positions across %i cases', async count => {
+  const cases = Array.from({ length: count }, (_, i) => ({ facts: `Case ${i}`, requiresDecision: i === 0 }));
+  const pairs = await trial({ engine: 'openai', model: 'example', current: 'ask', proposed: 'explain',
+    approvedRuns: count * 2, cases }, (_, prompt) => Promise.resolve((JSON.parse(prompt) as { guidance: string }).guidance));
+  const first = pairs.filter(pair => pair.A === 'explain').length;
+  expect(Math.abs(first - (count - first))).toBe(count % 2);
+});
+
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 it.each(['openai', 'anthropic'])('uses exactly four independent %s requests, without tools or retries', async engine => {
@@ -49,7 +57,7 @@ it.each(['openai', 'anthropic'])('uses exactly four independent %s requests, wit
   expect(() => judge({ key, votes: [vote] })).toThrow();
   expect(() => judge({ key: (key[0] === 'a' ? 'b' : 'a') + key.slice(1), votes })).toThrow();
   const resultVote = judge({ key, votes });
-  expect(resultVote.candidates).toMatch(/^[AB]{2}$/);
+  expect(['AB', 'BA']).toContain(resultVote.candidates);
   const missingA = { choice: 'skip', A: 'lost', B: 'lost' };
   expect(judge({ key, votes: [missingA, vote] }).verdict).toBe(resultVote.candidates[0] === 'B' ? 'reject' : 'inconclusive');
   expect(resultVote.verdict).toBe('inconclusive');
