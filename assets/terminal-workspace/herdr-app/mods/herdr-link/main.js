@@ -341,31 +341,39 @@ export default class HerdrLink extends View {
       : `From ${this.machine} to localhost on this computer`;
     const canForward = !this.busy && !!this.machine && validPort(raw);
     const rows = Object.entries(forwards());
-    const button = (id, label, click, selected = false) => Button.new(id).disabled(!!this.busy)
-      .px(10).py(5).rounded(5).bg(selected ? t.selected : t.surface).text_color(t.foreground)
-      .hover((s) => s.bg(t.hover)).on_click((_e, cx) => click(cx)).child(label);
-    return v_flex().size_full().p(18).gap(12).bg(t.popover).rounded(8).text_size(13).text_color(t.foreground)
+    const height = 32;
+    const button = (id, label, click, { selected = false, primary = false, disabled = !!this.busy } = {}) =>
+      Button.new(id).disabled(disabled).flex_none().flex().items_center().justify_center()
+        .h(height).px(12).rounded(6).border(1).border_color(selected ? t.accent : t.input)
+        .bg(selected ? t.selected : t.surface).text_color(disabled ? t.muted : t.foreground)
+        .when(primary && !disabled, (el) => el.bg(t.solid).text_color(t.solid_foreground).border_color(t.solid))
+        .when(!disabled, (el) => el.cursor_pointer()
+          .hover((s) => s.bg(primary ? t.accent : t.hover).text_color(primary ? t.accent_foreground : t.foreground).border_color(t.accent))
+          .active((s) => s.bg(t.selected).text_color(t.foreground)))
+        .on_click((_e, cx) => click(cx)).child(label);
+    return v_flex().size_full().p(18).gap(10).bg(t.popover).rounded(8).text_size(13).text_color(t.foreground)
       .child(h_flex().items_center().justify_between()
         .child(div().font_semibold().text_size(16).child("Forwarded ports"))
-        .child(Button.new("done").on_click(() => closeOverlay(props().overlay)).child("Done")))
-      .child(div().font_semibold().child("Source machine"))
-      .child(h_flex().id("machines").h(30).flex_none().gap(6).overflow_x_scroll()
-        .when(!names.length, (el) => el.child("No enabled machines connected"))
-        .children(names.map((name) => button(`select-${name}`, `${name === this.machine ? "◉" : "○"} ${name}`, (cx) => {
-          this.machine = name; this.message = ""; this.port.focus(); cx.notify();
-        }, name === this.machine).flex_none())))
-      .child(h_flex().items_center().gap(8)
-        .child(div().child("Remote port"))
-        .child(div().flex_1().bg(t.surface).rounded(5).p(6).child(Input.new(this.port).accessibility_label("Remote port")))
-        .child(button("forward", "Forward port", (cx) => this.startForward(cx))
-          .disabled(!canForward).text_color(canForward ? t.foreground : t.dim)))
-      .child(div().text_color(t.muted).child(this.message || hint))
-      .child(div().font_semibold().child(`Active forwards (${rows.length})`))
+        .child(button("done", "Done", () => closeOverlay(props().overlay), { disabled: false })))
+      .child(h_flex().items_center().gap(10)
+        .child(div().w(108).flex_none().child("Source machine"))
+        .child(h_flex().id("machines").flex_1().min_w(0).h(height).items_center().gap(6).overflow_x_scroll()
+          .when(!names.length, (el) => el.child("No enabled machines connected"))
+          .children(names.map((name) => button(`select-${name}`, `${name === this.machine ? "◉" : "○"} ${name}`, (cx) => {
+            this.machine = name; this.message = ""; this.port.focus(); cx.notify();
+          }, { selected: name === this.machine })))))
+      .child(h_flex().items_center().gap(10)
+        .child(div().w(108).flex_none().child("Remote port"))
+        .child(h_flex().flex_1().h(height).items_center().bg(t.surface).rounded(6).border(1).border_color(t.input).px(10)
+          .child(Input.new(this.port).flex_1().accessibility_label("Remote port")))
+        .child(button("forward", "Forward port", (cx) => this.startForward(cx), { primary: true, disabled: !canForward })))
+      .child(div().text_size(12).text_color(t.muted).child(this.message || hint))
+      .child(div().border_t(1).border_color(t.border).pt(12).font_semibold().child(`Active forwards (${rows.length})`))
       .child(v_flex().id("ports").flex_1().min_h(0).overflow_y_scrollbar().gap(6)
         .when(!rows.length, (el) => el.child("No ports forwarded."))
         .children(rows.map(([key, f]) => h_flex().flex_none().gap(8).items_center()
           .child(div().flex_1().truncate().tooltip(key).child(key))
-          .child(div().child(`→ localhost:${f.local}`))
+          .child(div().w(144).flex_none().text_color(t.muted).child(`→ localhost:${f.local}`))
           .child(button(`stop-${key}`, "Stop", (cx) => this.portAction(cx, async () => {
             const r = await hc(["kill", f.address]);
             if (r.code !== 0) throw new Error(r.stderr.trim() || `Could not stop ${key}`);
