@@ -16,6 +16,11 @@ License: MIT (https://opensource.org/licenses/MIT)
 The ACStack CLI inlines the following libraries into every alignment pack it
 generates (cli/src/lib/alignment-viewer.generated.ts). They are unmodified.
 
+IBM Plex Sans, variable Latin subset (@fontsource-variable/ibm-plex-sans 5.3.1)
+Copyright 2019 IBM Corp. All rights reserved.
+https://github.com/IBM/plex
+License: SIL Open Font License 1.1 (included in the viewer's inline stylesheet)
+
 React and React DOM
 Copyright (c) Meta Platforms, Inc. and affiliates.
 https://github.com/facebook/react

@@ -56,12 +56,15 @@ export function resolveMapNode(root: string, map: string, id: string, answer?: s
   if (!changed) gh(['issue', 'close', id, '--reason', 'completed']);
 }
 
-/** What approval covers from the map beyond the design's own text: every node targeting an element. Lock state is not an input; approval itself locks. */
+/** Only open questions block approval, but changing a resolved answer also invalidates it. */
 export function designMapInputs(nodes: readonly GraphNode[], doc: DesignDoc) {
   const targeting = targetingNodes(nodes);
   const open = new Set(targeting.map(node => node.id));
+  const elements = new Set(doc.items.map(item => item.id));
+  const resolved = nodes.filter(node => node.status === 'resolved' && (node.kind === 'decision' || node.kind === 'research')
+    && node.answers && elements.has(node.answers));
   return {
-    mapInputsDigest: digest(targeting.map(node => [node.id, node.status, node.title, node.body ?? ''])),
+    mapInputsDigest: digest([...targeting, ...resolved].map(node => [node.id, node.status, node.title, node.body ?? '', node.answers, node.mode, node.kind])),
     blockers: [
       ...targeting.map((node): ApprovalBlocker => ({ kind: node.mode === 'afk' ? 'work' : 'question', targetId: node.answers as string, label: node.title, nodeId: node.id })),
       ...unchosenVariants(doc),

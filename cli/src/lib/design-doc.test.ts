@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { designCheck, designDocToPack, designFromNodes, renderDesignDocMarkdown, targetingNodes } from './design-doc.js';
 import { generateDesignDoc } from '../commands/design-doc.js';
-import { createNode, type GraphNode } from './nodes.js';
+import { createNode, updateNode, type GraphNode } from './nodes.js';
+import { openDesignLifecycle } from './design-lifecycle.js';
+import { designMapInputs } from './design-map.js';
 import { buildDiagram, initialExpandedGroups } from '../viewer/alignment-graph.js';
 import { EX, EXAMPLE_ROOT, exampleDesign } from '../test-project.js';
 
@@ -51,6 +53,16 @@ describe('design docs built from map nodes', () => {
     expect(build(locked).doc.sourceRevision).toBe(base);
     const edited = fixture().map(n => n.id === '002' ? { ...n, body: n.body!.replace('App detail', 'Changed') } : n);
     expect(build(edited).doc.sourceRevision).not.toBe(base);
+  });
+  it('binds approval to a resolved answer and its target, but not completed work', () => {
+    const question = node('010', { kind: 'decision', answers: '002', status: 'resolved', body: '## Answer\n\nYes' });
+    const inputs = (...extra: GraphNode[]) => {
+      const nodes = [...fixture(), ...extra];
+      return designMapInputs(nodes, build(nodes).doc).mapInputsDigest;
+    };
+    expect(inputs(question)).not.toBe(inputs({ ...question, body: '## Answer\n\nNo' }));
+    expect(inputs(question)).not.toBe(inputs({ ...question, answers: '003' }));
+    expect(inputs(question)).toBe(inputs(question, node('011', { kind: 'work', answers: '002', mode: 'afk', status: 'resolved' })));
   });
   it('changes orientation without changing source identity', () => {
     const { doc } = build(fixture());
@@ -220,6 +232,136 @@ describe('design docs built from map nodes', () => {
         expect(width).toBeLessThan(1000);
         expect(height).toBeLessThan(800);
       }
+    }
+  });
+});
+
+describe('linked design pages', () => {
+  const config = `summaries: {architecture: Local app, workflows: Load data, code: One package}
+workflows:
+  - id: load
+    title: Load records
+    change: added
+    summary: Show the saved records
+    steps:
+      - {id: read, title: Read, summary: Return saved records, from: 003, to: "#2", via: API}
+structure:
+  - {id: src, parent: code, name: src/, kind: Directory, summary: Holds sources}
+  - id: reader
+    parent: src
+    name: read.ts
+    kind: Module
+    summary: Reads data
+    elements: [2]
+    steps: [read]
+    constraint: No writes
+    before: {summary: Reads a file, elements: [003], steps: []}`;
+  function linked(yaml = config) {
+    const nodes = fixture();
+    nodes[0].body = block('Design doc', yaml);
+    nodes[1].body = block('Design element', `kind: application
+icon: panels-top-left
+technology: [TypeScript]
+interfaces: [API]
+before: {summary: Read only, technology: [JS], interfaces: [Files]}
+connections: [{to: 003, direction: bidirectional, label: Reads, change: changed}]`);
+    nodes[2].body = block('Design element', 'kind: service\nlocation: Local');
+    return nodes;
+  }
+  it('keeps linked workflows alongside released flow links, goals, work, and technology', () => {
+    const yaml = `flows:
+  - {id: plan, name: Example, example: "See [load](#load)", steps: [{title: Start, elements: [2]}]}
+${config.replace('    steps:', `    example: "See [first](#plan.1) and [code](#reader)"
+    steps:
+      - {id: open, title: Open, summary: Ask for data, from: 002, to: 003}`).replace('id: read,', 'id: read, parent: open,')}`;
+    const nodes = linked(yaml);
+    nodes[0].body = `See [nested](#read) and [example](#plan).\n\n${nodes[0].body}`;
+    nodes[1].body = nodes[1].body!.replace('technology:', 'tech: [React]\ntechnology:');
+    nodes.push(node('010', { kind: 'goal', label: 'Browse', summary: 'See saved records' }), node('011', { kind: 'work', mode: 'afk', answers: '010' }));
+    const { doc } = build(nodes);
+    const pack = designDocToPack(doc);
+    expect(pack.designDocument).toMatchObject({ rootId: '001', flows: [{ id: 'plan', steps: [{ id: 'plan.1' }] }], goals: [{ id: '010' }], plan: [{ id: '011' }] });
+    expect(pack.workflows?.[0].steps[1].parent).toBe('open');
+    expect(pack.graph.nodes[0]).toMatchObject({ tech: ['React'], technology: ['TypeScript'] });
+    expect(renderDesignDocMarkdown(doc)).toContain('under `open`');
+    expect(() => build(linked(yaml.replace('#plan.1', '#missing')))).toThrow(/dead link #missing in workflow load example/);
+    expect(() => build(linked(yaml.replace('id: plan,', 'id: reader,').replace('#plan.1', '#reader.1')))).toThrow(/Duplicate or reserved/);
+  });
+  it('projects resolved references, versions and metadata into the pack and companion', () => {
+    const { doc } = build(linked());
+    const pack = designDocToPack(doc);
+    expect(pack.summaries?.architecture).toBe('Local app');
+    expect(pack.graph.nodes[0]).toMatchObject({ elementKind: 'application', icon: 'panels-top-left', interfaces: ['API'], technology: ['TypeScript'], before: { summary: 'Read only', technology: ['JS'], interfaces: ['Files'] } });
+    expect(pack.graph.nodes[1]).toMatchObject({ elementKind: 'service', location: 'Local' });
+    expect(pack.graph.edges[0].change).toBe('changed');
+    expect(pack.workflows?.[0].steps[0]).toMatchObject({ from: '003', to: '002', via: 'API' });
+    expect(pack.structure?.[1]).toMatchObject({ elements: ['002'], steps: ['read'], before: { elements: ['003'], steps: [] } });
+    const markdown = renderDesignDocMarkdown(doc);
+    for (const text of ['Local app', '003 to 002 via API', 'src/read.ts', 'Reads a file', 'No writes', 'TypeScript', 'Read only']) expect(markdown).toContain(text);
+  });
+  it.each([
+    ['id: read,', 'id: read, parent: read,', /earlier step/], ['id: load', 'id: plan', /reserved/],
+    ['id: load', 'id: brief', /reserved/], ['id: reader', 'id: read', /Duplicate/],
+    ['from: 003', 'from: 004', /missing connection/], ['via: API', 'via: Unknown', /unknown interface/],
+    ['parent: code', 'parent: src', /cycle/], ['parent: src', 'parent: unknown', /invalid parent/],
+    ['parent: src', 'parent: reader', /invalid parent/], ['name: read.ts', 'name: ../read.ts', /invalid Design doc/],
+    ['name: src/', 'name: src', /directories end/], ['steps: [read]', 'steps: [missing]', /unknown step/],
+    ['elements: [003]', 'elements: [001]', /unknown element/], ['steps: []', 'steps: [load]', /unknown step/],
+  ] as const)('rejects replacing %s with %s', (from, to, error) => {
+    expect(() => build(linked(config.replace(from, to)))).toThrow(error);
+  });
+  it('checks connections, interfaces, and endpoints in the workflow version', () => {
+    const nodes = linked();
+    const body = nodes[1].body!;
+    nodes[1].body = body.replace('change: changed', 'change: removed');
+    expect(() => build(nodes)).toThrow(/missing connection.*after/);
+    nodes[1].body = body.replace('kind: application', 'kind: application\nchange: removed');
+    expect(() => build(nodes)).toThrow(/missing connection.*after/);
+    expect(() => build(linked(config.replace('via: API', 'via: Files')))).toThrow(/unknown interface.*after/);
+    expect(() => build(linked(config.replace('change: added', 'change: changed')))).toThrow(/unknown interface.*before/);
+  });
+  it('checks inherited links and parent lifetimes in both versions', () => {
+    expect(() => build(linked(config.replace(', steps: []', '')))).toThrow(/unknown step read.*before/);
+    expect(() => build(linked(config.replace('id: src,', 'id: src, change: removed,')))).toThrow(/invalid parent src.*after/);
+    const nodes = linked();
+    nodes[2].body = block('Design element', 'kind: service\nchange: added');
+    expect(() => build(nodes)).toThrow(/unknown element 003.*before/);
+    const removed = config.replace('change: added', 'change: removed').replace('via: API', 'via: Files');
+    expect(() => build(linked(removed))).toThrow(/unknown step read.*after/);
+    expect(() => build(linked(removed.replace('steps: [read]', 'steps: []').replace('elements: [003], steps: []', 'elements: [003], steps: [read]')))).not.toThrow();
+  });
+  it('rejects reversing a one-way connection and unsupported icons', () => {
+    const nodes = linked();
+    const body = nodes[1].body!;
+    nodes[1].body = body.replace('bidirectional', 'one-way');
+    expect(() => build(nodes)).toThrow(/missing connection/);
+    nodes[1].body = body.replace('panels-top-left', 'custom');
+    expect(() => build(nodes)).toThrow(/invalid Design element/);
+  });
+  it('keeps approval through path renames but reopens for responsibilities, links, or design changes', () => {
+    const root = mkdtempSync(join(tmpdir(), 'design-links-'));
+    dirs.push(root);
+    for (const n of linked()) createNode(root, 'example', n);
+    const open = () => openDesignLifecycle(root, 'example');
+    const review = open();
+    const { sourceRevision, reviewRevision, commentsDigest, mapInputsDigest } = review.status();
+    const expected = { sourceRevision, reviewRevision, commentsDigest, mapInputsDigest };
+    expect(review.approve({ decision: 'approved', expected }).approval.valid).toBe(true);
+    const body = linked()[1].body!;
+    for (const replacement of ['icon: cloud', '']) {
+      updateNode(root, 'example', '002', { body: body.replace('icon: panels-top-left', replacement) });
+      expect(open().status().approval.valid).toBe(true);
+    }
+    updateNode(root, 'example', '002', { body: body.replace('TypeScript', 'Python') });
+    expect(open().status().approval.valid).toBe(false);
+    updateNode(root, 'example', '002', { body });
+    const edit = (yaml: string) => {
+      updateNode(root, 'example', '001', { body: block('Design doc', yaml) });
+      return open().status().approval.valid;
+    };
+    expect(edit(config.replace('src/', 'lib/').replace('read.ts', 'load.ts').replace('before: {', 'before: {name: read.ts, '))).toBe(true);
+    for (const [from, to] of [['Reads data', 'Writes data'], ['elements: [2]', 'elements: [3]'], ['steps: [read]', 'steps: []'], ['No writes', 'Allow writes'], ['parent: src', 'parent: code'], ['Return saved records', 'Return new records'], ['Local app', 'Remote app']]) {
+      expect(edit(config.replace(from, to)), from).toBe(false);
     }
   });
 });

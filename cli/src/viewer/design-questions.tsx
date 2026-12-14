@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Check, ChevronDown, ChevronRight } from 'lucide-react';
+import { ArrowUpRight, Check, ChevronRight } from 'lucide-react';
+import { revealDestination, Switcher } from './controls.js';
 import type { MapQuestion } from '../lib/alignment-packs.js';
 import type { DesignAnswer } from '../lib/design-review.js';
 import type { Diagram } from './alignment-graph.js';
@@ -27,37 +28,37 @@ export function useQuestionCounts(diagram: Diagram): Map<string, number> {
   }, [diagram, review?.answered]);
 }
 
-export function DesignQuestions({ selected, diagram, drafts, onDraft, onDetails, focusQuestion, questions: sourceQuestions = pack.designDocument?.questions ?? [], scopeControl, showBlockers = true }: {
-  /** Off where the page shows approval blockers elsewhere, such as inline under each element. */
-  showBlockers?: boolean;
+export function DesignQuestions({ selected, diagram, drafts, onDraft, onDetails, focusQuestion, questions: sourceQuestions = pack.designDocument?.questions ?? [], scopeControl, children, commentCount = 0 }: {
+  children?: ReactNode;
+  commentCount?: number;
   questions?: MapQuestion[];
   scopeControl?: ReactNode;
   focusQuestion?: { id: string };
   selected: string | null; diagram: Diagram; drafts: Record<string, AnswerDraft>;
-  onDraft: (id: string, draft?: AnswerDraft) => void; onDetails?: (question: MapQuestion) => void;
+  onDraft: (id: string, draft?: AnswerDraft) => void; onDetails: (question: MapQuestion) => void;
 }) {
   const review = useDesignReview();
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const isAnswered = (question: MapQuestion) => review ? review.answered.includes(question.id) : question.answer !== undefined;
+  const [history, setHistory] = useState(false);
+  const questions = sourceQuestions.filter(question => isAnswered(question) === history)
+    .sort((a, b) => Number(questionLocation(b, diagram, pack.graph) === selected) - Number(questionLocation(a, diagram, pack.graph) === selected));
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(focusQuestion ? [focusQuestion.id] : questions.slice(0, 1).map(question => question.id)));
   const summaries = useRef(new Map<string, HTMLButtonElement>());
   const lastFocus = useRef<{ id: string } | undefined>(undefined);
   useEffect(() => {
-    if (focusQuestion) setExpanded(previous => new Set([...previous, focusQuestion.id]));
+    if (!focusQuestion) return;
+    const target = sourceQuestions.find(question => question.id === focusQuestion.id);
+    if (target) setHistory(isAnswered(target));
+    setExpanded(previous => new Set([...previous, focusQuestion.id]));
   }, [focusQuestion]);
   useEffect(() => {
     if (!focusQuestion || !expanded.has(focusQuestion.id) || lastFocus.current === focusQuestion) return;
     const summary = summaries.current.get(focusQuestion.id);
     if (!summary) return;
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    summary.focus({ preventScroll: true });
-    summary.scrollIntoView({ block: 'start', behavior: reduced ? 'auto' : 'smooth' });
-    const card = summary.parentElement;
-    const emphasis = { backgroundColor: 'var(--accent-soft)', boxShadow: 'inset 3px 0 0 var(--accent)' };
-    card?.getAnimations().forEach(animation => animation.cancel());
-    card?.animate([emphasis, reduced ? emphasis : { backgroundColor: 'transparent', boxShadow: 'inset 3px 0 0 transparent' }], { duration: 1600, easing: 'ease-out' });
+    revealDestination(summary, summary.parentElement);
     lastFocus.current = focusQuestion;
-  }, [focusQuestion, expanded]);
-  const questions = [...sourceQuestions].sort((a, b) => Number(questionLocation(b, diagram, pack.graph) === selected) - Number(questionLocation(a, diagram, pack.graph) === selected));
+  }, [focusQuestion, expanded, history]);
   const allExpanded = questions.length > 0 && questions.every(question => expanded.has(question.id));
   const [changing, setChanging] = useState<Set<string>>(new Set());
   const save = async (answer: DesignAnswer) => {
@@ -67,11 +68,16 @@ export function DesignQuestions({ selected, diagram, drafts, onDraft, onDetails,
       onDraft(answer.questionId);
       setChanging(previous => { const next = new Set(previous); next.delete(answer.questionId); return next; });
       setErrors(previous => ({ ...previous, [answer.questionId]: '' }));
+      if (!history) {
+        const next = questions.find(question => question.id !== answer.questionId);
+        if (next) {
+          setExpanded(previous => new Set([...previous, next.id]));
+          summaries.current.get(next.id)?.focus();
+        }
+      }
     } catch (error) { setErrors(previous => ({ ...previous, [answer.questionId]: error instanceof Error ? error.message : String(error) })); }
   };
-  const isAnswered = (question: MapQuestion) => review ? review.answered.includes(question.id) : question.answer !== undefined;
-  const open = questions.filter(question => !isAnswered(question));
-  const answered = questions.filter(isAnswered);
+  const openCount = sourceQuestions.filter(question => !isAnswered(question)).length + commentCount;
   const card = (question: MapQuestion) => {
     const done = isAnswered(question);
     const editing = !done || changing.has(question.id);
@@ -91,12 +97,11 @@ export function DesignQuestions({ selected, diagram, drafts, onDraft, onDetails,
     const answerText = saved && /^- [^\n]*$/.test(saved) ? saved.slice(2) : saved;
     return <article key={question.id} className="question-card" data-question-id={question.id} data-answered={done || undefined} data-selected={questionLocation(question, diagram, pack.graph) === selected}>
       <button ref={node => { if (node) summaries.current.set(question.id, node); else summaries.current.delete(question.id); }} type="button" className="question-summary" aria-label={question.question} aria-expanded={expandedCard} aria-controls={bodyId} onClick={toggle}>
-        {expandedCard ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-        <span><span className="question-title">{done && <Check size={14} className="done-icon" aria-hidden="true" />}{question.question}</span><span className="question-meta">{targetLabel(question.target)}</span></span>
+        <span className="question-title">{done && <Check size={14} className="done-icon" aria-hidden="true" />}{question.question}</span><ChevronRight size={16} aria-hidden="true" />
       </button>
+      <button type="button" className="target question-meta" aria-label={`View target details: ${targetLabel(question.target)}`} aria-haspopup="dialog" onClick={() => onDetails(question)}>{targetLabel(question.target)}<ArrowUpRight size={14} aria-hidden="true" /></button>
       {expandedCard && <div id={bodyId} className="question-body">
         {question.detail && <div className="markdown"><SidebarMarkdown hideImages>{question.detail}</SidebarMarkdown></div>}
-        {onDetails && <button type="button" className="link" onClick={() => onDetails(question)}>View target details</button>}
         {done && !editing && <div className="question-answer">
           <p className="question-answer-label">Your answer</p>
           {answerText ? <div className="markdown"><SidebarMarkdown hideImages>{answerText}</SidebarMarkdown></div> : null}
@@ -118,28 +123,39 @@ export function DesignQuestions({ selected, diagram, drafts, onDraft, onDetails,
         </div>)}
         {errors[question.id] && <p className="error" role="alert">{errors[question.id]}</p>}
         {review && editing && <div className="row">
-          <button type="button" className="btn" disabled={!review.canAnswer || !valid} onClick={() => void save({ questionId: question.id, answer: text, ...(choices && { choices }) })}>{review.pending ? 'Saving...' : done ? 'Save new answer' : 'Save answer'}</button>
+          <button type="button" className="btn primary" disabled={!review.canAnswer || !valid} onClick={() => void save({ questionId: question.id, answer: text, ...(choices && { choices }) })}>{review.pending ? 'Saving...' : done ? 'Save new answer' : 'Save answer'}</button>
           {done && <button type="button" className="btn ghost" onClick={() => { onDraft(question.id); setChanging(previous => { const next = new Set(previous); next.delete(question.id); return next; }); }}>Cancel</button>}
         </div>}
       </div>}
     </article>;
   };
-  return <section className="design-questions" aria-label="Design questions">
-    <div className="review-toolbar">{scopeControl ?? <h2>Questions</h2>}
-      {questions.length > 0 && <button type="button" className="btn ghost" onClick={() => setExpanded(previous => {
-        const next = new Set(previous);
-        for (const question of questions) { if (allExpanded) next.delete(question.id); else next.add(question.id); }
-        return next;
-      })}>{allExpanded ? 'Collapse all' : 'Expand all'}</button>}
+  return <>
+    <div className="reviewFilters">
+      <Switcher label="Review status" labels={[`Open ${openCount}`, 'Resolved']} selection={Number(history)} onChange={index => {
+        setHistory(Boolean(index));
+        const first = sourceQuestions.find(question => isAnswered(question) === Boolean(index));
+        if (first) setExpanded(previous => new Set([...previous, first.id]));
+      }} />
+      {scopeControl}
     </div>
-    {!questions.length && <p className="muted">{pack.designDocument?.questions?.length ? 'No reviewer questions for this target.' : 'No reviewer questions for this design.'}</p>}
-    {showBlockers && review && review.agentWork.length > 0 && <div className="muted" role="status">
+    <div className="reviewItems">
+    {!history && review && review.agentWork.length > 0 && <div className="muted" role="status">
       <p>{review.agentWork.length === 1 ? '1 agent work item still blocks design approval. The agent must settle it on the map.' : `${review.agentWork.length} agent work items still block design approval. The agent must settle them on the map.`}</p>
       <button type="button" className="btn" disabled={review.disabled} onClick={review.open}>View approval blockers</button>
     </div>}
-    {open.length > 0 && <div className="question-group">{answered.length > 0 && <h3 className="question-group-title">Open</h3>}{open.map(card)}</div>}
-    {answered.length > 0 && <div className="question-group"><h3 className="question-group-title">Answered</h3>{answered.map(card)}</div>}
-  </section>;
+    {questions.length > 0 ? <section className="design-questions" aria-label="Design questions">
+      <div className="review-toolbar"><h3>Decisions <span>{questions.length}</span></h3>
+      <button type="button" className="btn ghost" onClick={() => setExpanded(previous => {
+        const next = new Set(previous);
+        for (const question of questions) { if (allExpanded) next.delete(question.id); else next.add(question.id); }
+        return next;
+      })}>{allExpanded ? 'Collapse all' : 'Expand all'}</button>
+      </div>
+      {questions.map(card)}
+    </section> : (history || !commentCount) && <p className="muted" role="status">{history ? 'No resolved decisions in this scope.' : 'No open decisions or comments in this scope.'}</p>}
+    {!history && children}
+    </div>
+  </>;
 }
 
 // Rebuild the form from a saved answer, which the server writes as `- choice` and `- Other: text` lines.

@@ -3,7 +3,7 @@ status: open
 mode: hitl
 kind: element
 label: "CLI package"
-summary: "Ships the review command, local server, and browser review interface."
+summary: "Bundles the review command, local server, and browser interface so reviewers need no separate web installation."
 answers: "001"
 blocked-by: []
 ---
@@ -15,10 +15,11 @@ blocked-by: []
 
 ```yaml
 kind: component
-tech:
-- Node.js 22
-- TypeScript
-- commander
 parent: '003'
+icon: terminal
+technology: [Node.js 22, TypeScript, commander]
+change: changed
+before:
+  summary: Bundle the commands to export and publish the design.
 ```
 </details>

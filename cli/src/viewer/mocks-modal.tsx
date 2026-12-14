@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
-import { Check, ChevronRight, MousePointerClick, SlidersHorizontal, X } from 'lucide-react';
+import { Fragment, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { ArrowUpRight, Check, ChevronRight, MousePointerClick, SlidersHorizontal, X } from 'lucide-react';
+import { buildPages, CodeLinks, trail, type Page } from './design-pages.js';
 import { Dropdown } from './dropdown.js';
 import { MockFrame, type FrameControl } from './mock-frame.js';
 import { useDesignReview } from './design-approval.js';
@@ -8,6 +9,7 @@ import type { MockSummary } from '../lib/alignment-packs.js';
 import { MOCKS_PATH, REVIEW_TOKEN_HEADER } from '../lib/alignment-review-protocol.js';
 import type { Selection } from './od-bridge/protocol.js';
 import { defaultFor, tweakPayload, type Tweak } from './od-bridge/tweaks.js';
+import { flowSteps } from './doc-model.js';
 import { type Annotation, annotationId, labelOf, pack, token } from './pack.js';
 import { SidebarMarkdown } from './sidebar-markdown.js';
 
@@ -47,7 +49,7 @@ const commentsOn = (annotations: Annotation[], nodeId: string, path: string) =>
 // `comment` names a comment to reveal once the mock has loaded.
 export type MockLink = { nodeId: string; path: string; variant?: string; comment?: string };
 
-// Registers every element's mock capture once, so Lock and approval record it whichever tab is showing.
+// Registers every element's mock capture once, so Lock and approval record it whichever drawer tab is showing.
 export function useMockCaptures() {
   const review = useDesignReview();
   useEffect(() => {
@@ -60,7 +62,8 @@ export function useMockCaptures() {
 }
 
 /** Lists the mocks of each element in `nodeIds`, labelled by element; a click opens that mock's modal. */
-export function MocksTab({ nodeIds, empty, link, annotations, setAnnotations, heading }: { nodeIds: string[]; empty: string; link?: MockLink; heading?: string } & Comments) {
+export function MocksTab({ nodeIds, empty, link, annotations, setAnnotations, onNavigate }: { nodeIds: string[]; empty: string; link?: MockLink; onNavigate?: () => void } & Comments) {
+  const drafts = useRef(new Map<string, string>());
   const follow = (target?: MockLink) => {
     // A link opens even before the filter catches up with the element it selects.
     if (!target || !mocksFor(target.nodeId).some(mock => mock.path === target.path)) return null;
@@ -71,12 +74,13 @@ export function MocksTab({ nodeIds, empty, link, annotations, setAnnotations, he
   const [revealComment, setRevealComment] = useState(link?.comment);
   useEffect(() => { const target = follow(link); if (target) { setOpen(target); setRevealComment(link?.comment); } }, [link]);
   const listed = nodeIds.filter(nodeId => mocksFor(nodeId).length);
-  if (!listed.length) return <p className="muted">{empty}</p>;
+  const current = open && mocksFor(open.nodeId).some(mock => mock.path === open.path) ? open : null;
+  if (!listed.length && !current) return <p className="muted">{empty}</p>;
   return (
     <section className="section">
       {listed.map(nodeId => (
         <div key={nodeId} className="mock-group">
-          <h3 className="mock-group-title">{heading ?? labelOf(nodeId)}</h3>
+          <h3 className="mock-group-title">{labelOf(nodeId)}</h3>
           <ul className="mock-list">
             {mocksFor(nodeId).map(mock => {
               const count = commentsOn(annotations, nodeId, mock.path).length;
@@ -91,7 +95,9 @@ export function MocksTab({ nodeIds, empty, link, annotations, setAnnotations, he
           </ul>
         </div>
       ))}
-      {open && <MocksModal key={open.nodeId} nodeId={open.nodeId} mocks={mocksFor(open.nodeId)} path={open.path} reveal={revealComment} onPath={path => setOpen({ nodeId: open.nodeId, path })} onClose={() => setOpen(null)} annotations={annotations} setAnnotations={setAnnotations} />}
+      {current && <MocksModal key={JSON.stringify(current)} {...current} mocks={mocksFor(current.nodeId)} reveal={revealComment}
+        onPath={(path, nodeId) => { setRevealComment(undefined); setOpen({ nodeId, path }); }} onClose={() => setOpen(null)} onNavigate={onNavigate}
+        drafts={drafts.current} annotations={annotations} setAnnotations={setAnnotations} />}
     </section>
   );
 }
@@ -166,7 +172,7 @@ function TweaksPopover({ tweaks, values, onChange }: { tweaks: Tweak[]; values: 
     <button ref={button} type="button" className="btn" popoverTarget={id} aria-haspopup="dialog"><SlidersHorizontal size={16} aria-hidden="true" />Tweaks</button>
     <div id={id} popover="auto" role="dialog" aria-label="Tweaks" className="tweaks-popover" style={place}
       onToggle={event => {
-        if ((event as unknown as ToggleEvent).newState !== 'open' || !button.current) return;
+        if (event.newState !== 'open' || !button.current) return;
         const rect = button.current.getBoundingClientRect();
         setPlace({ top: rect.bottom + 6, left: Math.max(8, rect.right - 320) });
       }}
@@ -192,12 +198,55 @@ function Composer({ label, placeholder, text, onText, onPost }: { label: string;
   );
 }
 
-export function MocksModal({ nodeId, mocks, path, reveal, onPath, onClose, annotations, setAnnotations }: {
+export function mockCount(page: Page): number {
+  return page.children.reduce((total, child) => total + mockCount(child), page.node?.mocks?.length ?? 0);
+}
+
+export function mockOptions() {
+  return pack.graph.nodes.flatMap(node => (node.mocks ?? []).map(mock => ({
+    nodeId: node.id, path: mock.path, value: JSON.stringify([node.id, mock.path]),
+    label: `${mock.title} (${KIND_LABELS[mock.kind]}) · ${node.label}`,
+  })));
+}
+
+function MockLinks({ nodeId, pages, onNavigate }: { nodeId: string; pages: Map<string, Page>; onNavigate: () => void }) {
+  const id = useId();
+  const active = pages.get(nodeId);
+  if (!active || !pack.designDocument) return null;
+  return <>
+    <button type="button" className="mock-jump" popoverTarget={id}>Related pages <ArrowUpRight size={15} /></button>
+    <nav id={id} popover="auto" className="mock-pages" data-mock-owner={nodeId} aria-label="Related design pages" onClick={event => {
+      if (event.target instanceof Element && event.target.closest('a') && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) onNavigate();
+    }}>
+      <h2>Architecture</h2>
+      <a href={`#${nodeId}`}>{active.title}<ArrowUpRight size={14} /></a>
+      {pack.workflows?.map(flow => {
+        const steps = flow.steps.filter(step => step.from === nodeId || step.to === nodeId);
+        return steps.length > 0 && <section key={flow.id}>
+          <h2><a href={`#${flow.id}`}>Workflow: {flow.title}</a></h2>
+          {steps.map(step => <a key={step.id} href={`#${step.id}`}>{step.title}<ArrowUpRight size={14} /></a>)}
+        </section>;
+      })}
+      {pack.designDocument.flows?.map(flow => {
+        const steps = flowSteps(flow.steps).filter(step => step.elements.includes(nodeId));
+        return steps.length > 0 && <section key={`flow:${flow.id}`}>
+          <h2><a href={`#flow:${encodeURIComponent(flow.id)}`}>Workflow: {flow.name}</a></h2>
+          {steps.map(step => <a key={step.id} href={`#flow:${encodeURIComponent(step.id)}`}>{step.title}<ArrowUpRight size={14} /></a>)}
+        </section>;
+      })}
+      <CodeLinks pages={pages} active={active} phase={2} />
+    </nav>
+  </>;
+}
+
+export function MocksModal({ nodeId, mocks, path, reveal, onPath, onClose, onNavigate, drafts, annotations, setAnnotations }: {
   nodeId: string;
   mocks: MockSummary[];
   path: string;
   reveal?: string;
-  onPath: (path: string) => void;
+  onPath: (path: string, nodeId: string) => void;
+  onNavigate?: () => void;
+  drafts?: Map<string, string>;
   onClose: () => void;
 } & Comments) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -232,8 +281,19 @@ export function MocksModal({ nodeId, mocks, path, reveal, onPath, onClose, annot
   const [unanchored, setUnanchored] = useState<string[]>([]);
   const [focused, setFocused] = useState<string | undefined>(reveal);
   const pendingReveal = useRef(reveal);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  useEffect(() => { dialog.current?.showModal(); }, []);
+  const identity = JSON.stringify([nodeId, mock.path]);
+  const pages = buildPages(pack);
+  const owner = pages.get(nodeId);
+  const [scope, browse] = useState<string>();
+  const branch = scope ? pages.get(scope) : undefined;
+  const crumbs = trail(pages, branch ?? owner ?? pages.get('architecture')!);
+  const options = mockOptions();
+  const [draft, setDraft] = useState(() => drafts?.get(identity) ?? '');
+  const changeDraft = (text: string) => { setDraft(text); drafts?.set(identity, text); };
+  useEffect(() => {
+    dialog.current?.showModal();
+    dialog.current?.querySelector<HTMLElement>(scope ? '.mock-index h2' : '.mocks-toolbar .dropdown-trigger')?.focus();
+  }, [scope]);
   const firstView = useRef(true);
   useEffect(() => {
     // The first view keeps a linked comment in focus; later switches start clean.
@@ -249,7 +309,7 @@ export function MocksModal({ nodeId, mocks, path, reveal, onPath, onClose, annot
     if (picked.length) anchor.selections = picked.map(anchorSelection);
     if (tweaks.length) anchor.tweaks = Object.fromEntries(tweaks.map(tweak => [tweak.id, values[tweak.id] ?? defaultFor(tweak)]));
     setAnnotations([...annotations, { id: annotationId(), packVersion: pack.packVersion, target: { type: 'node', id: nodeId }, mock: anchor, comment, time: new Date().toISOString() }]);
-    setDrafts(previous => ({ ...previous, [mock.path]: '' }));
+    changeDraft('');
     frame.current?.clearSelections();
     setPicked([]);
     setPicker(false);
@@ -265,7 +325,7 @@ export function MocksModal({ nodeId, mocks, path, reveal, onPath, onClose, annot
   const stage = html !== undefined ? (
     <MockFrame key={`${mock.path}#${variant?.id ?? ''}`} path={mock.path} html={html} title={variant ? `${mock.title}, ${variant.label ?? variant.id}` : mock.title}
       picker={picker} marks={marks} tweaks={tweakPayload(tweaks, values, tokens)} control={frame} events={{
-        // A comment opened from the comment list flashes its element once the frame has drawn its marks.
+        // A comment opened from the drawer flashes its element once the frame has drawn its marks.
         onApplied: () => { const id = pendingReveal.current; pendingReveal.current = undefined; if (id && comments.some(comment => comment.id === id)) frame.current?.reveal(`${id}#0`); },
         onPicker: setPicker,
         onSelection: setPicked,
@@ -278,30 +338,55 @@ export function MocksModal({ nodeId, mocks, path, reveal, onPath, onClose, annot
       : error ? <div className="mock-doc" role="alert"><p>This mock could not load.</p><pre>{error}</pre></div> : <p className="mock-loading" role="status">Loading mock...</p>;
   return (
     <dialog ref={dialog} className="mocks-modal" aria-labelledby={titleId} onClose={onClose}
+      onCancel={event => { if (branch) { event.preventDefault(); browse(undefined); } }}
       onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}
       onMouseUp={event => event.stopPropagation()}>
       <header className="mocks-head">
-        <h2 id={titleId}><span className="mocks-crumb">{element}</span><span aria-hidden="true"> / </span>Mocks</h2>
-        <button type="button" className="icon-btn" aria-label="Close mocks" data-tooltip="Close" autoFocus onClick={close}><X size={18} aria-hidden="true" /></button>
+        <span className="visually-hidden" id={titleId}>Mocks: {branch?.title ?? element}</span>
+        <nav className="mock-crumbs" aria-label="Browse mocks">
+          {crumbs.map((page, index) => <Fragment key={page.id}>
+            {index > 0 && <ChevronRight size={14} aria-hidden="true" />}
+            <button type="button" aria-current={page.id === scope ? 'page' : undefined} onClick={() => browse(page.id)}>
+              {index ? page.title : 'Mocks'}
+            </button>
+          </Fragment>)}
+        </nav>
+        {branch ? <button className="mock-jump" type="button" onClick={() => browse(undefined)}>Back to preview</button>
+          : <MockLinks nodeId={nodeId} pages={pages} onNavigate={() => { close(); onClose(); onNavigate?.(); }} />}
+        <button type="button" className="icon-btn" aria-label="Close mocks" data-tooltip="Close" onClick={close}><X size={18} aria-hidden="true" /></button>
       </header>
-      <div className="mocks-toolbar" role="toolbar" aria-label="Mock controls">
-        <Dropdown label="Mock" value={mock.path} currentLabel={<><span className="mock-kind">{KIND_LABELS[mock.kind]}</span>{mock.title}</>} options={mocks.map(item => ({ value: item.path, label: `${item.title} (${KIND_LABELS[item.kind]})` }))} onChange={onPath} />
+      {branch && <div className="mock-index" key={branch.id}>
+        <h2 tabIndex={-1}>{branch.id === 'architecture' ? 'All mocks' : branch.title}</h2>
+        {branch.children.map(child => {
+          const count = mockCount(child);
+          return count > 0 && <button key={child.id} type="button" onClick={() => browse(child.id)}>
+            {child.title}<small>{count} {count === 1 ? 'mock' : 'mocks'}</small><ChevronRight size={16} />
+          </button>;
+        })}
+        {branch.node?.mocks?.map(item => <button key={item.path} type="button" onClick={() => { browse(undefined); onPath(item.path, branch.id); }}>
+          {item.title}<small>{KIND_LABELS[item.kind]}</small><ArrowUpRight size={16} />
+        </button>)}
+      </div>}
+      <div hidden={!!branch} className="mocks-toolbar" role="toolbar" aria-label="Mock controls">
+        <Dropdown label="Mock" value={identity} currentLabel={<><span className="mock-kind">{KIND_LABELS[mock.kind]}</span>{mock.title}</>} options={options} onChange={value => {
+          const next = options.find(option => option.value === value);
+          if (next) onPath(next.path, next.nodeId);
+        }} />
         {mock.illustrative && <span className="mock-tag" data-tooltip="Shown for illustration; not a requirement">Illustrative</span>}
-        {variants.length > 1 && variant && (
-          <div className="segmented" role="group" aria-label="Variant">
-            {variants.map(item => <button key={item.id} type="button" aria-pressed={item.id === variant.id} onClick={() => updateView({ ...view, variant: item.id })}>{item.id === chosen && <Check size={14} aria-label="Chosen" />}{item.label ?? item.id}</button>)}
-          </div>
-        )}
+        <span className="toolbar-spacer" />
         {/* Illustrative mocks are not requirements, so there is nothing to choose. */}
         {review && !mock.illustrative && variants.length > 1 && variant && (chosen === variant.id
           ? <span className="mock-chosen" role="status"><Check size={14} aria-hidden="true" />Chosen</span>
           : <button type="button" className="btn" disabled={review.pending} onClick={choose}>Choose this variant</button>)}
         {choosing && <span className="error" role="alert">{choosing}</span>}
-        <span className="toolbar-spacer" />
+        {variants.length > 1 && variant && <Dropdown label="Variant" value={variant.id}
+          currentLabel={<><span className="mock-kind">Variant</span>{variant.label ?? variant.id}</>}
+          options={variants.map(item => ({ value: item.id, label: `${item.label ?? item.id}${item.id === chosen ? ' (chosen)' : ''}` }))}
+          onChange={id => updateView({ ...view, variant: id })} />}
         {tweaks.length > 0 && <TweaksPopover tweaks={tweaks} values={values} onChange={setValue} />}
         {html !== undefined && <button type="button" className="btn" aria-pressed={picker} onClick={() => setPicker(!picker)}><MousePointerClick size={16} aria-hidden="true" />{picker ? 'Picking' : 'Pick elements'}</button>}
       </div>
-      <div className="mocks-main">
+      <div hidden={!!branch} className="mocks-main">
         <div className="mocks-stage">{stage}</div>
         <aside className="mocks-rail" aria-label="Comments on this mock">
           <h3 className="rail-title">Comments{comments.length > 0 && <span className="rail-count-text">{comments.length}</span>}</h3>
@@ -335,7 +420,7 @@ export function MocksModal({ nodeId, mocks, path, reveal, onPath, onClose, annot
             </div>}
             <Composer key={mock.path} label={picked.length ? `Comment on ${picked.length} picked element${picked.length === 1 ? '' : 's'}` : 'Comment on this mock'}
               placeholder={picked.length ? `Comment on ${picked.length === 1 ? 'this element' : `these ${picked.length} elements`}` : picker ? 'Click elements in the mock to pick them' : 'Comment on this mock'}
-              text={drafts[mock.path] ?? ''} onText={text => setDrafts(previous => ({ ...previous, [mock.path]: text }))} onPost={post} />
+              text={draft} onText={changeDraft} onPost={post} />
           </div>
         </aside>
       </div>

@@ -1,15 +1,18 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
+import { buildPages } from '../design-pages.js';
 import { FrameStatus } from '../mock-frame.js';
-import { componentLabel, describe as describeSelection, MockContext, MocksModal, MocksTab, FixtureView, TweakControls } from '../mocks-modal.js';
+import { componentLabel, describe as describeSelection, MockContext, mockCount, mockOptions, MocksModal, MocksTab, FixtureView, TweakControls } from '../mocks-modal.js';
 import { cacheMock, mockCapture, setMockView, type ElementMock } from '../mocks.js';
 import { pack, type Annotation } from '../pack.js';
 
-vi.mock('../pack.js', () => {
-  const pack = { packVersion: 'v1', graph: { nodes: [] as { id: string; label?: string }[], edges: [], groups: [] }, source: { references: [] } };
-  return { annotationId: () => 'id', token: 'secret', pack, labelOf: (id: string) => pack.graph.nodes.find(node => node.id === id)?.label ?? id };
-});
+vi.mock('../pack.js', () => ({
+  annotationId: () => 'id',
+  labelOf: (id: string) => pack.graph.nodes.find(node => node.id === id)?.label ?? id,
+  token: 'secret',
+  pack: { packVersion: 'v1', graph: { nodes: [], edges: [], groups: [] }, source: { references: [] } },
+}));
 
 const mocks: ElementMock[] = [
   { kind: 'html', path: 'checkout.html', title: 'Checkout mock', html: '<button>Pay</button>' },
@@ -47,7 +50,36 @@ it('labels each listed mock by its element, across the whole design', () => {
     const html = renderToStaticMarkup(createElement(MocksTab, { nodeIds: ['checkout', 'orders', 'plain'], empty: 'None.', annotations: [], setAnnotations: vi.fn() }));
     expect(html.match(/class="mock-group"/g)).toHaveLength(2);
     expect(html).toContain('>Order history</h3>');
+    const choices = mockOptions().filter(option => option.path === 'checkout.html');
+    expect(choices.map(option => option.nodeId)).toEqual(['checkout', 'orders']);
+    expect(choices[0].value).not.toBe(choices[1].value);
+    expect(choices[1].label).toContain('Order history');
+    const pages = buildPages(pack);
+    expect(mockCount(pages.get('orders')!)).toBe(1);
+    expect(mockCount(pages.get('architecture')!)).toBe(5);
+    expect(modal('cart')).toContain('aria-label="Browse mocks"');
   } finally { (pack.graph.nodes as unknown[]).pop(); }
+});
+
+it('links the mock owner to its participating steps and code, excluding unrelated steps', () => {
+  const fixture = {
+    designDocument: { flows: [{ id: 'sale', name: 'Sale', steps: [
+      { id: 'sale.1', title: 'Buy', elements: [], steps: [{ id: 'sale.1.1', title: 'Pay', elements: ['checkout'] }] },
+    ] }] },
+    workflows: [{ id: 'pay', title: 'Payment', steps: [
+      { id: 'submit', title: 'Submit', from: 'checkout', to: 'server' },
+      { id: 'confirm', title: 'Confirm', from: 'server', to: 'checkout' },
+      { id: 'write', title: 'Save', from: 'server', to: 'store' },
+    ] }],
+    structure: [{ id: 'form', parent: 'code', name: 'Form.tsx', elements: ['checkout'] }],
+  };
+  Object.assign(pack, fixture);
+  try {
+    const html = modal('checkout.html');
+    expect(html).toContain('data-mock-owner="checkout"');
+    for (const page of ['checkout', 'pay', 'submit', 'confirm', 'form', 'flow:sale', 'flow:sale.1.1']) expect(html).toContain(`href="#${page}"`);
+    expect(html).not.toContain('href="#write"');
+  } finally { for (const key of Object.keys(fixture)) Reflect.deleteProperty(pack, key); }
 });
 
 it('renders inline HTML in an opaque-origin frame with labelled controls', () => {
@@ -76,8 +108,7 @@ it('renders an OpenDesigner build in the srcdoc frame with a variant switcher an
   expect(html).toContain('Variant');
   expect(html).not.toContain('data-od-component');
   // Design-level and variant-level tweaks are both drawn, as ACStack controls.
-  // Variants show as a segmented control; tweaks sit behind a popover button.
-  expect(html).toMatch(/role="group" aria-label="Variant"><button type="button" aria-pressed="true">Grid<\/button><button type="button" aria-pressed="false">List<\/button>/);
+  expect(html).toMatch(/role="combobox" aria-label="Variant".*?Variant<\/span>Grid.*?Tweaks<\/button>/);
   expect(html).toMatch(/popover="auto" role="dialog" aria-label="Tweaks"/);
   expect(html).toContain('Density');
   expect(html).toMatch(/<label[^>]*for="([^"]+)"[^>]*>Corner radius<span class="tweak-value">8px<\/span><\/label><input id="\1" type="range" min="0" max="24"/);

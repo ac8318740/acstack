@@ -3,7 +3,7 @@ status: open
 mode: hitl
 kind: element
 label: "Agent session setup"
-summary: "Registers ACStack skill commands and adds rules for planning, coding, and checking changes to the agent's session."
+summary: "Makes ACStack's commands and project rules available when the agent starts."
 answers: "001"
 blocked-by: []
 ---
@@ -15,11 +15,9 @@ blocked-by: []
 
 ```yaml
 kind: component
-tech:
-- Claude Code plugin hooks
-- Codex
-- pi extensions
 parent: '003'
+icon: settings
+tech: [Claude Code plugin hooks, Codex, pi extensions]
 channels:
 - agent
 connections:

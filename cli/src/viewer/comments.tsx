@@ -79,8 +79,8 @@ export type CommentScope = string;
 // A collapsed container stands for everything it hides, as its card's counts do.
 export const folded = (selected: string | null, diagram: Diagram) => diagram.nodes.some(node => node.id === selected && node.kind === 'folded-group');
 const shownAt = (selected: string, diagram: Diagram) => (id: string) => reconcileSelection(id, diagram, pack.graph) === selected;
-export function commentScopeForSelection(selected: string | null, diagram: Diagram): CommentScope {
-  if (!selected) return pack.designDocument ? `group:${DESIGN_ROOT_GROUP}` : 'all';
+export function commentScopeForSelection(selected: string | null, diagram: Diagram, contextTitle?: string): CommentScope {
+  if (!selected) return contextTitle && pack.designDocument ? `group:${DESIGN_ROOT_GROUP}` : 'all';
   if (folded(selected, diagram)) return `selection:${selected}`;
   if (selected.startsWith('edge:')) {
     const edge = diagram.edges.find(edge => edge.id === selected || edge.childEdgeIds.includes(selected.slice(5)));

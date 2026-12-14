@@ -3,7 +3,7 @@ status: open
 mode: hitl
 kind: element
 label: "ACStack plugin"
-summary: "Ships agent skills, session setup, and a bundled CLI."
+summary: "Provides the agent's instructions and the tools to run a private design review."
 answers: "001"
 blocked-by: []
 ---
@@ -15,5 +15,7 @@ blocked-by: []
 
 ```yaml
 kind: component
+icon: puzzle
+technology: [npm]
 ```
 </details>

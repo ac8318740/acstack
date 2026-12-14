@@ -10,7 +10,7 @@ let edgeNames: (string | undefined)[] = [];
 let flowProps: ReactFlowProps;
 let toggleGroup: ((groupId: string) => void) | undefined;
 const { mockPack } = vi.hoisted(() => ({ mockPack: {
-  graph: { groups: [], nodes: [{ id: 'app', sourceRefs: ['source-app'] }] },
+  graph: { groups: [], edges: [], nodes: [{ id: 'app', sourceRefs: ['source-app'], change: 'changed' }] },
   source: { references: [{ id: 'source-app', uri: 'elements/app.yaml' }] },
 } }));
 vi.mock('@xyflow/react', async importOriginal => ({
@@ -94,6 +94,57 @@ it('distinguishes the selected relationship from links highlighted by a selected
   expect(flowProps.edges?.[0].data).toMatchObject({ state: 'active', selected: false });
   renderToStaticMarkup(createElement(Diagram, { ...props, selected: null }));
   expect(flowProps.edges?.[0].data).toMatchObject({ state: 'idle', selected: false });
+  const highlight = { nodes: new Set(['item:data']), edges: new Set<string>() };
+  renderToStaticMarkup(createElement(Diagram, { ...props, selected: 'edge:reads', highlight }));
+  expect(flowProps.nodes?.[1].data.highlighted).toBe(true);
+  expect(flowProps.nodes?.[0].data.dimmed).toBe(true);
+  expect(flowProps.edges?.[0].data?.state).toBe('dimmed');
+});
+
+it('switches metadata and hides changed subtrees and routes without moving the layout', () => {
+  const base = { kind: 'item' as const, label: 'App', summary: 'Web app', x: 20, y: 10, width: 300, height: 100 };
+  const route = { source: 'item:app', label: 'Reads', points: [], path: '' };
+  const diagram = { nodeToVisible: {}, nodes: [
+    { ...base, id: 'item:app', refId: 'app', technology: ['React'], interfaces: ['Web'], before: { summary: 'Old app', technology: ['Qt'], interfaces: ['Desktop'] } },
+    { ...base, id: 'group:new', refId: 'new', kind: 'group' as const, change: 'added' as const },
+    { ...base, id: 'item:child', refId: 'child', parentId: 'group:new' },
+    { ...base, id: 'item:db', refId: 'db' },
+  ], edges: [
+    { ...route, id: 'old', childEdgeIds: ['old'], target: 'item:db', change: 'removed' as const },
+    { ...route, id: 'child', childEdgeIds: ['child'], target: 'item:child' },
+  ] };
+  const render = (phase: number) => renderToStaticMarkup(createElement(Diagram, {
+    diagram, phase, setPhase: vi.fn(), expanded: [], setExpanded: vi.fn(), zoom: 'business', setZoom: vi.fn(),
+    selected: null, onSelect: vi.fn(), onAnnotate: vi.fn(), commentCounts: new Map(),
+  }));
+  const measured = renderToStaticMarkup(createElement(MeasureDiagram, { diagram, zoom: 'business', onMeasured: vi.fn() }));
+  for (const text of ['Old app', 'Desktop', 'Qt', 'Web app', 'React']) expect(measured).toContain(text);
+  expect(render(0)).toContain('aria-label="Design state"');
+  expect(flowProps.nodes?.[0].data).toMatchObject({ summary: 'Old app', interfaces: ['Desktop'], technology: ['Qt'] });
+  expect(flowProps.nodes?.filter(n => n.hidden).map(n => n.id)).toEqual(['group:new', 'item:child']);
+  expect(flowProps.edges?.filter(e => e.hidden).map(e => e.id)).toEqual(['child']);
+  const positions = flowProps.nodes?.map(n => n.position);
+  render(1);
+  expect(flowProps.nodes?.[0].data).toMatchObject({ summary: 'Web app', interfaces: ['Web'], technology: ['React'] });
+  expect(flowProps.nodes?.map(n => n.position)).toEqual(positions);
+  expect(flowProps.edges?.filter(e => e.hidden).map(e => e.id)).toEqual(['old']);
+  render(2);
+  expect(flowProps.edges?.some(e => e.hidden)).toBe(false);
+});
+
+it('traces steps without offering version controls or unsupported step annotations', () => {
+  const diagram = { nodeToVisible: {}, nodes: [], edges: [{ id: 'link', source: 'item:app', target: 'item:data', label: '1. Read\n3. Retry', stepLabels: ['1. Read', '3. Retry'], childEdgeIds: ['read', 'retry'], points: [], path: '', workflow: true }] };
+  const measured = renderToStaticMarkup(createElement(MeasureDiagram, { diagram, zoom: 'business', onMeasured: vi.fn() }));
+  expect(measured).not.toContain('data-annotate-id');
+  expect(measured).not.toContain('Comment on');
+  expect(measured).toContain('<button type="button">1. Read</button><button type="button">3. Retry</button>');
+  const html = renderToStaticMarkup(createElement(Diagram, {
+    diagram, phase: 0, setPhase: vi.fn(), workflow: true, expanded: [], setExpanded: vi.fn(), zoom: 'business', setZoom: vi.fn(),
+    selected: 'edge:retry', onSelect: vi.fn(), onAnnotate: vi.fn(), commentCounts: new Map(),
+  }));
+  expect(html).not.toContain('Design state');
+  expect(html).not.toContain('Expand all');
+  expect(flowProps.edges?.[0].data).toMatchObject({ selected: true, selectId: 'edge:read', state: 'active' });
 });
 
 it('renders endpoint arrows only at the real ends of a route with text gaps', () => {
