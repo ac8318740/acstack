@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# herdr-link: ask the Herdr App window you sit at (its herdr-link mod) to open a
+# URL in the browser there, or to copy files in and out of its shared folders.
+set -euo pipefail
+
+d="$HOME/.herdr-link"
+mkdir -p "$d/queue" "$d/done"
+
+usage() {
+  cat >&2 <<'EOF'
+usage: herdr-link open <url>           open in your desktop's browser (localhost ports are tunneled)
+       herdr-link put [--why <text>] <file> [<path>]
+                                       copy a file from here to the desktop (<path> may be a folder; default share/).
+                                       Writes under app/mods/ need --why: one or two plain sentences on what the
+                                       mod does and why, shown in the desktop's confirm dialog
+       herdr-link get <path> [<dest>]  copy a file from the desktop to here
+       herdr-link ls [<path>]          list a desktop folder; with no path, list the shared folders
+"Desktop" is the computer running Herdr App. <path> starts with a shared
+folder's name, e.g. downloads/report.pdf. By default those are share
+(~/herdr-share) and downloads (~/Downloads). This machine must be enabled in
+the herdr-link strip at the bottom of the Herdr App window.
+EOF
+  exit 2
+}
+
+op=${1:-}
+shift || true
+case "$op" in
+  open)
+    [ $# -eq 1 ] || usage
+    req=$(jq -nc --arg url "$1" '{op:"open",url:$url}') ;;
+  put)
+    why=
+    if [ "${1:-}" = --why ]; then why=${2:-}; shift 2 || usage; fi
+    [ $# -ge 1 ] && [ $# -le 2 ] && [ -f "$1" ] || usage
+    src=$(realpath "$1")
+    p=${2:-share/}
+    case "$p" in */) p="$p$(basename "$src")" ;; */*) ;; *) p="$p/$(basename "$src")" ;; esac # a folder: keep the file name
+    case "$p" in app/mods/*|app\\mods\\*) [ -n "$why" ] || { echo "herdr-link: writing to app/mods/ needs --why \"<what the mod does and why>\"" >&2; exit 2; } ;; esac
+    req=$(jq -nc --arg vm "$src" --arg path "$p" --arg why "$why" '{op:"put",vm:$vm,path:$path,why:$why}') ;;
+  get)
+    [ $# -ge 1 ] && [ $# -le 2 ] || usage
+    dest=${2:-.}
+    [ -d "$dest" ] && dest="$dest/$(basename "${1//\\//}")"
+    dest=$(realpath -m "$dest")
+    req=$(jq -nc --arg path "$1" --arg vm "$dest" '{op:"get",vm:$vm,path:$path}') ;;
+  ls)
+    [ $# -le 1 ] || usage
+    req=$(jq -nc --arg path "${1:-}" '{op:"ls",path:$path}') ;;
+  *) usage ;;
+esac
+
+id="$(date +%s%N)-$$"
+jq -c --arg id "$id" '. + {id:$id}' <<<"$req" >"$d/queue/.$id.tmp"
+mv "$d/queue/.$id.tmp" "$d/queue/$id.json"
+
+for _ in $(seq 1800); do # 180 s: the mod long-polls (picked up in a second or two), but a mod write waits for a click there
+  if [ -f "$d/done/$id.json" ]; then
+    out=$(cat "$d/done/$id.json")
+    rm -f "$d/done/$id.json"
+    jq -r '.message' <<<"$out"
+    [ "$(jq -r '.ok' <<<"$out")" = true ]
+    exit
+  fi
+  sleep 0.1
+done
+
+if rm "$d/queue/$id.json" 2>/dev/null; then
+  echo "herdr-link: nothing picked this up. Is Herdr App open with the herdr-link mod, and this machine enabled in its strip?" >&2
+else
+  echo "herdr-link: Herdr App took the request but didn't answer within 180 s." >&2
+fi
+exit 1
