@@ -39,8 +39,11 @@ export async function isolated({ engine, model }: z.infer<typeof runner>, prompt
 export async function trial(input: unknown, run = isolated) {
   const p = plan.parse(input);
   const pairs = [];
-  for (const { facts } of p.cases) {
-    const candidate = randomInt(2) ? 'A' : 'B';
+  // Draw without replacement. For odd counts, either side can get the extra case.
+  let remainingA = Math.floor((p.cases.length + randomInt(2)) / 2);
+  for (const [i, { facts }] of p.cases.entries()) {
+    const candidate = randomInt(p.cases.length - i) < remainingA ? 'A' : 'B';
+    if (candidate === 'A') remainingA--;
     const answer = (label: string) => run({ engine: p.engine, model: p.model }, JSON.stringify({
       task: 'Return only your next response to the user based on these facts. No tools.', facts,
       guidance: label === candidate ? p.proposed : p.current,
