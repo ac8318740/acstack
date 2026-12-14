@@ -87,6 +87,8 @@ Pick by what is in your way: nothing, a bug, or an unanswered question.
 - **Something already built stopped working**: run `/acstack:fix`; the agent finds the root cause before it edits anything
 - **The request still has open questions**: run `/acstack:map`; the agent interviews you in rounds, each question with a recommended answer, and keeps questions one conversation cannot settle as a map you work through across sessions
 
+Use `/acstack:design-doc` to review a map in the browser. Follow the [worked example](examples/design-doc/acstack/README.md) from the brief and goals through architecture, workflows, code, and the implementation plan. Answer questions on the map and send comments to the agent.
+
 [docs/workflows.md](docs/workflows.md) shows the full route, which skill owns each step, and what a map holds.
 
 ## Configure a project and a machine

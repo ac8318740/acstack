@@ -1,6 +1,6 @@
 # Mocks on an element
 
-Give an element concrete mocks, flows, and sample data under `mocks:` in its config block. The reviewer opens them from the element's section in the Architecture tab.
+Give an element concrete mocks, flows, and sample data under `mocks:` in its config block. The reviewer opens them from the element's page in Architecture.
 
 ```yaml
 mocks:

@@ -337,6 +337,17 @@ A **map** is a graph of question nodes and work nodes. A **tracker** is the back
 - Maps never live in Git: files-tracker maps sit in the project folder, and GitHub-tracker maps are issues
 - Archiving a map deletes `<project folder>/design-reviews/<name>/` on either tracker, whatever `workflow.maps.persist` says
 
+### Design docs on a map
+
+`design-doc <map>` opens a live review. The map supplies the design:
+
+- The root holds the brief. Its optional `Design doc` block holds section summaries, shared requirements, workflows, worked examples, and code structure
+- Element nodes describe the architecture. Goals define success. Work nodes and their blockers supply the Plan
+
+Keep these fields on the map, outside `project.yaml`. Run `design-doc <map> --check` to validate links before review. A valid map can still have open decisions.
+
+See the [authoring guide](../skills/design-doc/SKILL.md) and [worked example](../examples/design-doc/acstack/README.md).
+
 ## workflow.handoff: launching and acknowledging
 
 *Three keys govern the handoff skill, which moves work from one session to another.*
