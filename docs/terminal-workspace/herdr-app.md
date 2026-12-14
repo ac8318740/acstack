@@ -14,7 +14,7 @@ The files live in `assets/terminal-workspace/herdr-app/`. "The desktop" below me
 ## herdr-link
 
 ```sh
-herdr-link open http://localhost:3000/   # tunnels port 3000 over ssh, then opens it in the desktop's browser
+herdr-link open http://localhost:3000/   # tunnels port 3000 over ssh; opens it in the desktop's browser only with auto-open on
 herdr-link put report.pdf downloads/     # this machine -> ~/Downloads/report.pdf on the desktop
 herdr-link get share/notes/todo.md ./    # ~/herdr-share/notes/todo.md -> this machine
 herdr-link ls                            # list the shared folders
@@ -37,7 +37,20 @@ On an allowed machine, any process running as you can open URLs on the desktop a
 3. The mod acts on the desktop. For a localhost URL it first starts an `ssh -L` tunnel; copies run `scp`, limited to the shared folders
 4. The mod writes the result to `~/.herdr-link/done/`, and the CLI prints it
 
-The strip lists live tunnels; click one to stop it.
+### Forwarded ports
+
+Press **Alt+Shift+P** or choose **herdr-link: Forwarded ports** in the command palette.
+
+1. Check **Source machine**. The dialog preselects the active pane's machine only if it's online and enabled. Otherwise, choose a machine.
+2. Enter the **Remote port** and choose **Forward port**. This leaves your browser closed.
+
+The dialog lists each tunnel and its local port. **Stop** closes that tunnel without stopping the server.
+
+### Auto-open
+
+`herdr-link open` opens the browser only if you turned auto-open on for that agent's pane, so nothing pops up while you share your screen. With it off, the tunnel still starts and the agent gets a working URL to show you, then carries on.
+
+Focus the pane and click **Auto-open** in the herdr-link strip. Alternatively, choose **herdr-link: toggle auto-open for this pane** in the command palette. The setting lasts as long as that pane's terminal.
 
 ### Limits
 
