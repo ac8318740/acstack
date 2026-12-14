@@ -81,7 +81,8 @@
     "alt-shift-g": "acstack-keys.tab-lazygit",
     "alt-q": "acstack-keys.pop-db",
     "alt-shift-q": "acstack-keys.tab-db",
-    "alt-a": "acstack-keys.last-pane"
+    "alt-a": "acstack-keys.last-pane",
+    "alt-p": "mod.open:space-focus"
   },
   "terminal": {
     "ctrl-backspace": "send:\u0017",

@@ -1,0 +1,2 @@
+{ "place": "none", "title": "Machines", "overlay": { "width": 400, "height": 300 },
+  "palette": [{ "title": "Show/hide machines", "command": "mod.open", "args": { "name": "space-focus" }, "words": "hide demo screen share privacy spaces agents" }] }

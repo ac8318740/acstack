@@ -356,13 +356,16 @@ export default class Spaces extends View {
 
   // The rows, under a header per machine once one isn't this computer.
   grouped(t, collapsed) {
-    const rows = this.ordered().filter((r) => !(r.tree && this.repoFolded.has(r.g.repo) && !r.w.active));
+    // Machines and spaces ticked off in the spaces-hide dialog.
+    const muted = new Set(shared("sidebar.muted") ?? []);
+    const off = (m) => muted.has(`machine:${m ?? ""}`);
+    const rows = this.ordered().filter((r) => !(r.tree && this.repoFolded.has(r.g.repo) && !r.w.active) && !muted.has(r.w.id) && !off(r.w.machine));
     const draw = (r) => (collapsed ? this.compact(r, t) : this.row(r, t));
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
     // children, and machine headers, login notes and loading rows count too.
     this.activeAt = -1;
     let before = 0;
-    const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
+    const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].filter((m) => !off(m)).sort();
     const loading = m => {
       const layout = machines().find(k => k.name === m)?.layout;
       return layout === "loading" || (!layout && this.machines.some(k => k.name === m && k.state === "connected"))
@@ -374,7 +377,7 @@ export default class Spaces extends View {
       this.activeAt = rows.findIndex(r => r.w.active);
       return rows.map(draw);
     }
-    const machineNames = [null, ...remote];
+    const machineNames = [null, ...remote].filter((m) => !off(m));
     return machineNames.flatMap((m) => {
       const mine = rows.filter((r) => (r.w.machine ?? null) === m);
       const repair = this.reconnecting[m];
