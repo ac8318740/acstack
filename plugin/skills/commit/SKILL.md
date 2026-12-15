@@ -1,6 +1,6 @@
 ---
 name: commit
-description: Create git commit(s), running the clean-context pre-commit review first for nontrivial changes, with proper pre-commit hook handling, MECE commit messages, safe staging, the design-token refresh, and a prose lint. Invoke whenever work is about to be committed – the user asked to commit, or told you to finish and commit a batch of work. Committing is still the user's call – do not invoke it unprompted on work they have not asked you to land.
+description: Use for every Git commit, only when the user has authorized it. Run clean-context review first for nontrivial changes.
 argument-hint: "[scope: 'all', or describe which changes]"
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: archive
-description: Close out a cleared map – one whose frontier is empty with no fog and no claims left – by verifying the durable residue, meaning what the effort leaves behind in tests, ADRs and the glossary, was extracted, then closing the root, disposing of the nodes per workflow.maps.persist, and deleting the map's design reviews. Invoke when a map has just been cleared, when the last node on a map resolves, or when the user asks to archive or close out a map. Refuses and asks first if anything is still open. Also archives legacy changes/ directories from the pre-map workflow.
+description: Close a map after its last node resolves or on request. Stop and ask if work, fog, or claims remain. Also archive legacy changes/ directories.
 argument-hint: "[map or legacy change name]"
 ---
 

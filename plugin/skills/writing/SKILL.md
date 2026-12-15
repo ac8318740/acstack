@@ -1,6 +1,6 @@
 ---
 name: writing
-description: Apply ACStack's shared communication standard to durable artifacts, including decisions, map nodes, handoffs, documentation, and pull request bodies. Read before writing or editing them.
+description: Read before writing or editing durable artifacts, including decisions, map nodes, handoffs, docs, and pull requests.
 ---
 
 # Writing

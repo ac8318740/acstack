@@ -1,6 +1,6 @@
 ---
 name: compact-and-continue
-description: Anchor the session's load-bearing state so it survives an imminent context compaction, then hand the user a /compact line steered at the work. Writes only what nothing on disk holds – the next action, decisions already made, blockers, file ownership – and references everything else. Invoke before compacting a long session, when the context window is filling and the work must stay in THIS session rather than move to another agent. Model-invocable, because the agent is the only party that can see its own context filling.
+description: Preserve work before /compact when context fills and the lead must continue in this session. Use handoff to switch agents.
 argument-hint: "[focus note – what must not be lost]"
 ---
 

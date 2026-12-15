@@ -1,6 +1,6 @@
 ---
 name: new-worktree
-description: "Create a git worktree branched off origin/dev (or origin/main) – through the orchestrator hosting this session, otherwise plain git under .claude/worktrees – then change cwd into it and continue the task there. Use whenever the user says \"create a worktree\", \"new worktree\", \"spin up a worktree\", \"make a worktree off dev\", \"branch off dev and cd into it\", or otherwise wants isolated work in a fresh worktree before doing something."
+description: Create and enter a fresh Git worktree from origin/dev or origin/main when the user requests an isolated checkout.
 argument-hint: "[slug or branch name] [then <task>]"
 ---
 

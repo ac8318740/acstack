@@ -1,6 +1,6 @@
 ---
 name: grilling
-description: Interview technique for settling open decisions in rounds. A round asks the whole frontier – every question whose prerequisites are settled – numbered, each with a recommended answer, then recomputes and repeats. Use whenever decisions need a human and requirements are foggy, with or without a map. Called by /acstack:map for charting and frontier work; also usable directly in conversation.
+description: Interview the user in rounds to settle unclear requirements or human decisions, with or without a map.
 ---
 
 # Grilling

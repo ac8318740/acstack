@@ -1,6 +1,6 @@
 ---
 name: design-doc
-description: Author a design doc on a map and review it through a live local or SSH connection that saves comments for the agent and answers back to the map.
+description: Write or review a map's design document, reconcile comments, or check approval locally or over SSH.
 ---
 
 # Author and review a design doc

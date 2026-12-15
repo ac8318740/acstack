@@ -1,6 +1,6 @@
 ---
 name: explore
-description: Enter explore mode - a thinking partner for exploring ideas, investigating problems, and clarifying requirements. Invoke when the user signals they want to think rather than build – thinking out loud, weighing options, asking what if, or saying they are not ready to start yet. Explore mode never writes code, so do not invoke it on a request to build something; use implement, fix or map for that.
+description: Think through ideas, problems, or options when the user is not ready to build. Never write code in explore mode. For action, use implement, fix, or map.
 ---
 
 ## User input
