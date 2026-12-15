@@ -12,7 +12,7 @@
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-HOOK="${SCRIPT_DIR}/../hooks/session-start-handoff.mjs"
+HOOK="${SCRIPT_DIR}/../dist/package/hooks/session-start-handoff.mjs"
 
 if [ ! -f "$HOOK" ]; then
   echo "FATAL: hook not found at $HOOK" >&2
@@ -25,11 +25,11 @@ cd "$WORK" || exit 1
 # The hook asks the real CLI for the project folder; the cases below read and
 # write that folder ($PF) under the test's ACSTACK_HOME directly.
 mkdir -p "$WORK/plugin/cli/bin"
-ln -s "$SCRIPT_DIR/../cli/bin/acstack.js" "$WORK/plugin/cli/bin/acstack.js"
+ln -s "$SCRIPT_DIR/../dist/package/cli/bin/acstack.js" "$WORK/plugin/cli/bin/acstack.js"
 export CLAUDE_PLUGIN_ROOT="$WORK/plugin"
 export ACSTACK_HOME="$WORK/home" XDG_CONFIG_HOME="$WORK/config" XDG_DATA_HOME="$WORK/share"
 git init -q
-PF="$(node "$SCRIPT_DIR/../cli/bin/acstack.js" project-data path)" || exit 1
+PF="$(node "$SCRIPT_DIR/../dist/package/cli/bin/acstack.js" project-data path)" || exit 1
 mkdir -p "$PF" && : > "$PF/project.yaml"
 
 pass=0

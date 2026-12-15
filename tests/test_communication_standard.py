@@ -21,9 +21,11 @@ class CommunicationStandardTests(unittest.TestCase):
         self.work = tempfile.TemporaryDirectory(prefix="acstack communication ")
         self.addCleanup(self.work.cleanup)
         self.root = Path(self.work.name) / "plugin with spaces"
-        self.root.mkdir()
-        for directory in ("hooks", "scripts", "agents", "skills", "output-styles"):
-            shutil.copytree(ROOT / directory, self.root / directory)
+        self.root /= "plugin"
+        self.root.mkdir(parents=True)
+        shutil.copytree(ROOT / "scripts", self.root.parent / "scripts")
+        for directory in ("hooks", "agents", "skills", "output-styles"):
+            shutil.copytree(ROOT / "plugin" / directory, self.root / directory)
         self.outside = Path(self.work.name) / "outside project"
         self.outside.mkdir()
         self.style = self.root / "output-styles/ac-writing-style.md"
@@ -32,7 +34,7 @@ class CommunicationStandardTests(unittest.TestCase):
     def run_generator(self, host):
         # One generator writes both hosts' agents; host only picks what the caller checks.
         return subprocess.run(
-            ["node", str(self.root / "scripts/gen-agents.mjs")],
+            ["node", str(self.root.parent / "scripts/gen-agents.mjs")],
             cwd=self.outside, capture_output=True, text=True, timeout=30,
         )
 

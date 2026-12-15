@@ -9,8 +9,8 @@ set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${SCRIPT_DIR}/.."
-PI_EXAMPLE="${ROOT}/assets/pi-setup/config.example.yaml"
-SETUP="${ROOT}/assets/pi-setup/setup.sh"
+PI_EXAMPLE="${ROOT}/plugin/installers/pi-setup/config.example.yaml"
+SETUP="${ROOT}/plugin/installers/pi-setup/setup.sh"
 DOC_FILES=("${ROOT}/docs/pi-setup.md")
 
 for f in "$SETUP" "${DOC_FILES[@]}"; do
@@ -52,7 +52,7 @@ IBILLION="$IHOME/.config/billion-context/billion-context.json"
 ILENS="$IHOME/.pi-lens/config.json"
 ICFG="$IHOME/.acstack/pi-setup.yaml"
 IVER=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' \
-  "$ROOT/.claude-plugin/plugin.json")
+  "$ROOT/plugin/.claude-plugin/plugin.json")
 mkdir -p "$ISTUB" "$INPM/bin" "$IHOME/.acstack" "$IAGENT"
 
 cat > "$ISTUB/pi.installed" <<'PISTUB'
@@ -741,7 +741,7 @@ PY
   iw apply >/dev/null
   # The bridge ships in the ACStack pi package. The harness loads every
   # extension under <dir>/extensions, so give it the packaged file alone.
-  packaged_bridge="$ROOT/pi/acstack-question-blocked.ts"
+  packaged_bridge="$ROOT/plugin/pi/acstack-question-blocked.ts"
   mkdir -p "$IWORK/bridge-package/extensions"
   cp "$packaged_bridge" "$IWORK/bridge-package/extensions/"
   bridge_harness="$SCRIPT_DIR/question-blocked-bridge.mjs"
@@ -915,8 +915,8 @@ else
 fi
 
 # pi left the terminal workspace: its apply must never touch pi again.
-if ! grep -q '^pi:' "$ROOT/assets/terminal-workspace/config.example.yaml" \
-   && ! grep -Rqw 'apply_pi\|remove_pi' "$ROOT/assets/terminal-workspace/lib"; then
+if ! grep -q '^pi:' "$ROOT/plugin/installers/terminal-workspace/config.example.yaml" \
+   && ! grep -Rqw 'apply_pi\|remove_pi' "$ROOT/plugin/installers/terminal-workspace/lib"; then
   ok "the terminal workspace no longer sets up pi"
 else
   no "the terminal workspace no longer sets up pi"

@@ -33,7 +33,7 @@ INERT_PATHS=(
   ".acstack/**"
 )
 
-MANIFEST=".claude-plugin/plugin.json"
+MANIFEST="plugin/.claude-plugin/plugin.json"
 
 # The pi package manifest. pi installs the same tree from a git tag, so its
 # version has to match the plugin's whenever the file exists.
@@ -161,7 +161,11 @@ if [ "${#shipped[@]}" -eq 0 ]; then
   exit 0
 fi
 
+# The last release before the source move has the manifest at the root.
 base_version="$(read_version "$BASE_REF")"
+if ! git cat-file -e "${BASE_REF}:${MANIFEST}" 2>/dev/null; then
+  base_version="$(read_version "$BASE_REF" .claude-plugin/plugin.json)"
+fi
 head_version="$(read_version "$HEAD_REF")"
 
 if [ -z "$base_version" ] || ! is_semver "$base_version"; then

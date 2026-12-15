@@ -18,7 +18,7 @@
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT="${SCRIPT_DIR}/.."
+ROOT="${SCRIPT_DIR}/../dist/package"
 HOOK="${ROOT}/hooks/communication-standard.mjs"
 HOOKS_JSON="${ROOT}/hooks/hooks.json"
 STYLE="${ROOT}/output-styles/ac-writing-style.md"

@@ -2,7 +2,7 @@
 # Offline regression tests; all patching happens in a disposable directory.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-HELPER="$ROOT/assets/terminal-workspace/lib/patch-herdr-pi.py"
+HELPER="$ROOT/plugin/installers/terminal-workspace/lib/patch-herdr-pi.py"
 WORK="$(mktemp -d)"
 # Count completed groups: patch contracts, installer wiring, and writer behavior.
 passed=0
@@ -127,7 +127,7 @@ esac
 STUB
   chmod +x "$ACSTACK_TW_BIN/herdr"
   # shellcheck disable=SC1091
-  . "$ROOT/assets/terminal-workspace/setup.sh"
+  . "$ROOT/plugin/installers/terminal-workspace/setup.sh"
   patch_herdr_pi_status
   if cmp -s "$HERDR_TEST_FIXTURE" "$reporter"; then
     echo 'FAIL: installer did not patch PI_CODING_AGENT_DIR reporter' >&2
@@ -158,7 +158,7 @@ STUB
 
   for component in herdr; do
     patch_herdr_pi_status
-    ACSTACK_TW_NO_MAIN=0 bash "$ROOT/assets/terminal-workspace/setup.sh" disable "$component"
+    ACSTACK_TW_NO_MAIN=0 bash "$ROOT/plugin/installers/terminal-workspace/setup.sh" disable "$component"
     cmp "$HERDR_TEST_FIXTURE" "$reporter"
     cmp "$HERDR_TEST_FIXTURE" "$default_reporter"
     echo "ok disable $component restores the exact upstream reporter"

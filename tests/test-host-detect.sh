@@ -18,7 +18,7 @@
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SCRIPT="${SCRIPT_DIR}/../skills/host/detect-host.sh"
+SCRIPT="${SCRIPT_DIR}/../dist/package/skills/host/detect-host.sh"
 
 if [ ! -f "$SCRIPT" ]; then
   echo "FATAL: script not found at $SCRIPT" >&2
@@ -127,7 +127,7 @@ run_detect() {
 # $HOME_DIR/.acstack, where the script's CLI looks it up.
 mk_project_yaml() {
   local folder
-  folder="$(cd "$CWD_DIR" && env -i PATH="$RUN_PATH" HOME="$HOME_DIR" node "$SCRIPT_DIR/../cli/bin/acstack.js" project-data path)" || return 1
+  folder="$(cd "$CWD_DIR" && env -i PATH="$RUN_PATH" HOME="$HOME_DIR" node "$SCRIPT_DIR/../dist/package/cli/bin/acstack.js" project-data path)" || return 1
   mkdir -p "$folder" && printf "$1" > "$folder/project.yaml"
 }
 
@@ -365,7 +365,7 @@ git init -q "$CWD_DIR"
 mk_project_yaml 'frontend:\n  framework: react\n'
 # The CLI records the repository in its project folder on first lookup; do that
 # before the snapshot so it is not counted as a write by this script.
-(cd "$CWD_DIR" && env -i PATH="$RUN_PATH" HOME="$HOME_DIR" node "$SCRIPT_DIR/../cli/bin/acstack.js" project-data path >/dev/null)
+(cd "$CWD_DIR" && env -i PATH="$RUN_PATH" HOME="$HOME_DIR" node "$SCRIPT_DIR/../dist/package/cli/bin/acstack.js" project-data path >/dev/null)
 ENV_EXTRA=(DISPLAY=":0")
 BEFORE_HOME="$(snapshot_dir "$HOME_DIR")"
 BEFORE_CWD="$(snapshot_dir "$CWD_DIR")"

@@ -26,7 +26,7 @@
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SUT="${SCRIPT_DIR}/../skills/new-worktree/detect-orchestrator.sh"
+SUT="${SCRIPT_DIR}/../plugin/skills/new-worktree/detect-orchestrator.sh"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

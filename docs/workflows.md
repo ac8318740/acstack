@@ -20,12 +20,12 @@ flowchart TD
 
 | Box | Owner |
 | --- | --- |
-| Map | [`skills/map`](../skills/map/SKILL.md); questions through [`skills/grilling`](../skills/grilling/SKILL.md), decisions recorded by [`skills/record-context`](../skills/record-context/SKILL.md) |
-| Implement | [`skills/implement`](../skills/implement/SKILL.md) |
-| Root-cause fix | [`skills/fix`](../skills/fix/SKILL.md) |
-| Verify the change | Implementation discipline, Review before commit, and Build verification in [`orchestrator/AGENTS.md`](../orchestrator/AGENTS.md) |
-| Commit | [`skills/commit`](../skills/commit/SKILL.md) |
-| Archive | [`skills/archive`](../skills/archive/SKILL.md) |
+| Map | [`skills/map`](../plugin/skills/map/SKILL.md); questions through [`skills/grilling`](../plugin/skills/grilling/SKILL.md), decisions recorded by [`skills/record-context`](../plugin/skills/record-context/SKILL.md) |
+| Implement | [`skills/implement`](../plugin/skills/implement/SKILL.md) |
+| Root-cause fix | [`skills/fix`](../plugin/skills/fix/SKILL.md) |
+| Verify the change | Implementation discipline, Review before commit, and Build verification in [`orchestrator/AGENTS.md`](../plugin/orchestrator/AGENTS.md) |
+| Commit | [`skills/commit`](../plugin/skills/commit/SKILL.md) |
+| Archive | [`skills/archive`](../plugin/skills/archive/SKILL.md) |
 
 Project records live in the project folder; [config-reference.md](config-reference.md) explains where. Parallel work follows [concurrent-work.md](concurrent-work.md).
 
@@ -49,4 +49,4 @@ A map is a set of small records called nodes. Nothing stores the map itself; it 
 - **frontier**: the `open` nodes with no unresolved blockers, ready to work now. A goal joins once nothing beneath it is unsettled, and the critical path's first node comes first
 - **residue**: what an effort leaves behind: tests, ADRs, and glossary entries
 
-Kinds, labels, and the tracker contract are in [`skills/map/trackers/files.md`](../skills/map/trackers/files.md).
+Kinds, labels, and the tracker contract are in [`skills/map/trackers/files.md`](../plugin/skills/map/trackers/files.md).
