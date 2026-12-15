@@ -453,7 +453,7 @@ export function designDocToPack(doc: DesignDoc, orientation: DiagramOrientation 
     viewState: { orientation, globalDepth: 1, expandedGroups: [], semanticZoom: 'business' },
   });
 }
-function linkedSections(doc: DesignDoc, flows: string[]): string[] {
+function linkedSections(doc: DesignDoc, flows: string[], anchor: (id: string) => string): string[] {
   const sections: string[] = [];
   const change = (value?: string) => value ? ` (${value})` : '';
   if (flows.length || doc.workflows?.length || doc.summaries?.workflows) {
@@ -461,9 +461,9 @@ function linkedSections(doc: DesignDoc, flows: string[]): string[] {
     if (doc.summaries?.workflows) sections.push(markdownText(doc.summaries.workflows));
     sections.push(...flows);
     for (const workflow of doc.workflows ?? []) {
-      sections.push(`### ${markdownText(workflow.title)}${change(workflow.change)}`, markdownText(workflow.summary));
+      sections.push(`### ${markdownText(workflow.title)}${change(workflow.change)}${anchor(workflow.id)}`, markdownText(workflow.summary));
       if (workflow.example) sections.push(markdownText(workflow.example));
-      sections.push(workflow.steps.map((step, i) => `${i + 1}. **${markdownText(step.title)}** (\`${step.id}\`${step.parent ? ` under \`${step.parent}\`` : ''}, ${step.from} to ${step.to}${step.via ? ` via ${markdownText(step.via)}` : ''}): ${markdownText(step.summary)}`).join('\n'));
+      sections.push(workflow.steps.map((step, i) => `${i + 1}. ${anchor(step.id)}**${markdownText(step.title)}** (\`${step.id}\`${step.parent ? ` under \`${step.parent}\`` : ''}, ${step.from} to ${step.to}${step.via ? ` via ${markdownText(step.via)}` : ''}): ${markdownText(step.summary)}`).join('\n'));
     }
   }
   if (doc.structure?.length || doc.summaries?.code) {
@@ -481,7 +481,7 @@ function linkedSections(doc: DesignDoc, flows: string[]): string[] {
       if (entry.before?.name) details.push(`Previous name: ${markdownText(entry.before.name)}`);
       if (entry.before?.summary) details.push(`Previous responsibility: ${markdownText(entry.before.summary)}`);
       if (entry.constraint) details.push(`Constraint: ${markdownText(entry.constraint)}`);
-      sections.push(`### ${markdownText(path)}${change(entry.change)}`, details.map(line => `- ${line}`).join('\n'));
+      sections.push(`### ${markdownText(path)}${change(entry.change)}${anchor(entry.id)}`, details.map(line => `- ${line}`).join('\n'));
     }
   }
   return sections;
@@ -498,6 +498,13 @@ function elementMetadata(item: Element): string {
 // Both the GitHub companion and HTML derive from the same map nodes.
 export function renderDesignDocMarkdown(doc: DesignDoc, orientation: DiagramOrientation = 'top-to-bottom'): string {
   const label = (value: string) => value.replace(/[&<>"\n\r]/g, char => `&#${char.charCodeAt(0)};`);
+  // A blocking decision can appear in both the plan and the questions.
+  const anchored = new Set<string>();
+  const anchor = (id: string) => {
+    if (anchored.has(id) || !/^[\w.-]+$/.test(id)) return '';
+    anchored.add(id);
+    return `<a name="${id}"></a>`;
+  };
   const lines = [`flowchart ${orientation === 'left-to-right' ? 'LR' : 'TD'}`];
   const walk = (parent?: string, indent = '    ') => {
     for (const item of doc.items.filter(item => item.parent === parent)) {
@@ -511,31 +518,31 @@ export function renderDesignDocMarkdown(doc: DesignDoc, orientation: DiagramOrie
   walk();
   for (const edge of doc.items.flatMap(item => item.relationships)) lines.push(`    element_${edge.from} ${edge.direction === 'bidirectional' ? '<-->' : '-->'}|"${label(edge.label)}${edge.change ? ` (${edge.change})` : ''}"| element_${edge.to}`);
   const name = (id: string) => markdownText(doc.items.find(item => item.id === id)?.name ?? id);
-  const goal = (item: DesignGoal) => [`#### ${markdownText(item.label)}`, `*${markdownText(item.summary)}*`,
+  const goal = (item: DesignGoal) => [`#### ${markdownText(item.label)}${anchor(item.id)}`, `*${markdownText(item.summary)}*`,
     `- Status: ${item.status}${item.parent ? `\n- Part of: ${markdownText(doc.goals.find(goal => goal.id === item.parent)?.label ?? '')}` : ''}`,
     ...(item.hypothesis ? [`**Hypothesis**\n\n${item.hypothesis}`] : []), ...(item.doneWhen ? [`**Done when**\n\n${item.doneWhen}`] : [])].join('\n\n');
   const table = (value: DesignTable) => [`#### Table ${markdownText(value.name)}`, ...(value.summary ? [markdownText(value.summary)] : []),
     ['| Column | Type | Key | Nullable | References | Notes |', '| --- | --- | --- | --- | --- | --- |',
       ...value.columns.map(column => `| ${[column.name, column.type, column.key ?? '', column.nullable ? 'yes' : '', column.references ?? '', column.notes ?? ''].map(markdownText).join(' | ')} |`)].join('\n')].join('\n\n');
-  const element = (item: Element) => [`### ${markdownText(item.name)}`, `*${markdownText(item.summary)}*`,
+  const element = (item: Element) => [`### ${markdownText(item.name)}${anchor(item.id)}`, `*${markdownText(item.summary)}*`,
     `- Kind: ${item.kind}${item.change ? `\n- Change: ${item.change}` : ''}\n- State: ${item.locked ? 'approved' : 'awaiting approval'}\n- Channels: ${item.channels.join(', ') || 'none'}${item.location ? `\n- Location: ${markdownText(item.location)}` : ''}${item.tech ? `\n- Tech: ${item.tech.map(markdownText).join(', ')}` : ''}${elementMetadata(item)}`,
     itemDetail(doc, item, '####'), ...(item.tables ?? []).map(table)].filter(Boolean).join('\n\n');
   const steps = (list: FlowStep[], depth: number): string[] => list.flatMap((step, index) => {
     const pad = '    '.repeat(depth);
     const facts = [step.elements.length ? `Elements: ${step.elements.map(name).join(', ')}` : '', step.data ? `Data: ${markdownText(step.data)}` : ''].filter(Boolean);
-    return [`${pad}${index + 1}. **${markdownText(step.title)}**${facts.length ? ` (${facts.join('; ')})` : ''}`,
+    return [`${pad}${index + 1}. ${anchor(step.id)}**${markdownText(step.title)}**${facts.length ? ` (${facts.join('; ')})` : ''}`,
       ...(step.detail ? ['', ...step.detail.split('\n').map(line => line && `${pad}    ${line}`), ''] : []), ...steps(step.steps ?? [], depth + 1)];
   });
-  const flow = (value: DesignFlow) => `### ${markdownText(value.name)}\n\n${markdownText(value.example)}\n\n${steps(value.steps, 0).join('\n')}`;
+  const flow = (value: DesignFlow) => `### ${markdownText(value.name)}${anchor(value.id)}\n\n${markdownText(value.example)}\n\n${steps(value.steps, 0).join('\n')}`;
   // A blocker outside the plan is usually an unapproved element; a goal or anything else shows by its own name.
   const task = (id: string) => markdownText(doc.plan.find(item => item.id === id)?.title ?? doc.goals.find(goal => goal.id === id)?.label ?? doc.items.find(item => item.id === id)?.name ?? id);
-  const plan = doc.plan.map((item, index) => `${index + 1}. **${markdownText(item.title)}** (${item.id}): ${[item.status, ...(item.estimate !== undefined ? [`${item.estimate} h estimate`] : []), ...(item.critical ? ['critical path'] : []), ...(item.blockedBy.length ? [`waits on ${item.blockedBy.map(task).join(', ')}`] : [])].join(', ')}`);
-  const question = (q: MapQuestion) => `### ${markdownText(q.question)}\n\n- About: ${name(q.target.id)}${q.answer !== undefined ? `\n- Answer: ${markdownText(q.answer) || 'given'}` : ''}${q.choices ? `\n- Answer format: ${q.multiple ? 'Select all that apply' : 'Choose one'}\n${q.choices.map(choice => `    - ${markdownText(choice)}`).join('\n')}\n    - Other (write in)` : '\n- Answer format: Free text'}`;
+  const plan = doc.plan.map((item, index) => `${index + 1}. ${anchor(item.id)}**${markdownText(item.title)}** (${item.id}): ${[item.status, ...(item.estimate !== undefined ? [`${item.estimate} h estimate`] : []), ...(item.critical ? ['critical path'] : []), ...(item.blockedBy.length ? [`waits on ${item.blockedBy.map(task).join(', ')}`] : [])].join(', ')}`);
+  const question = (q: MapQuestion) => `### ${markdownText(q.question)}${anchor(q.id)}\n\n- About: ${name(q.target.id)}${q.answer !== undefined ? `\n- Answer: ${markdownText(q.answer) || 'given'}` : ''}${q.choices ? `\n- Answer format: ${q.multiple ? 'Select all that apply' : 'Choose one'}\n${q.choices.map(choice => `    - ${markdownText(choice)}`).join('\n')}\n    - Other (write in)` : '\n- Answer format: Free text'}`;
   return [
-    `# ${markdownText(doc.name)}`, markdownText(doc.summary), "<!-- Generated from the map's nodes; regenerate with design-doc --markdown -->",
+    `# ${markdownText(doc.name)}${anchor(doc.rootId)}`, markdownText(doc.summary), "<!-- Generated from the map's nodes; regenerate with design-doc --markdown -->",
     '## Overview', doc.detailText ?? '', ...(doc.goals.length ? ['### Goals', ...doc.goals.map(goal)] : []),
     '## Architecture', doc.summaries?.architecture && markdownText(doc.summaries.architecture), `\`\`\`mermaid\n${lines.join('\n')}\n\`\`\``, ...doc.items.map(element),
-    ...linkedSections(doc, doc.flows.map(flow)),
+    ...linkedSections(doc, doc.flows.map(flow), anchor),
     ...(plan.length ? ['## Plan', plan.join('\n')] : []),
     ...(doc.questions.length ? ['## Questions', ...doc.questions.map(question)] : []),
   ].filter(Boolean).join('\n\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
