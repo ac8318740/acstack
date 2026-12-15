@@ -13,7 +13,7 @@ set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${SCRIPT_DIR}/.."
-TW_DIR="${ROOT}/assets/terminal-workspace"
+TW_DIR="${ROOT}/plugin/installers/terminal-workspace"
 SETUP="${TW_DIR}/setup.sh"
 TW_LIB="${TW_DIR}/lib"
 TW_HELPERS="${TW_DIR}/helpers"
@@ -93,7 +93,7 @@ while IFS= read -r file; do
   lines=$(wc -l < "$file" | tr -d ' ')
   [ "$lines" -le 500 ] || long_tw_files="$long_tw_files ${file#$ROOT/}:$lines"
 # spaces-fold is a copy of a Herdr App mod; keeping it whole keeps re-copying it simple.
-done < <(find "$ROOT/assets/terminal-workspace" -type f ! -path "*/herdr-app/mods/spaces-fold/*" | sort)
+done < <(find "$ROOT/plugin/installers/terminal-workspace" -type f ! -path "*/herdr-app/mods/spaces-fold/*" | sort)
 if [ -z "$long_tw_files" ]; then ok "terminal-workspace files are at most 500 lines"
 else no "terminal-workspace files over 500 lines:$long_tw_files"; fi
 
@@ -885,7 +885,6 @@ echo "copy and open from a remote machine"
 extract() {  # extract <helper-name> -> path
   local out="$WORK/$1"
   copy_helper "$1" "$out"
-  [ "$1" = "acstack-md" ] && copy_helper acstack-md-lib "$WORK/acstack-md-lib"
   printf '%s' "$out"
 }
 CLIPBIN="$WORK/remote-bin"
@@ -973,9 +972,7 @@ else
   ok "apply_ghdash D keybinding skipped (no PyYAML)"
 fi
 
-# "tree diff" is the old name for the same D key. Re-applying over a config
-# written before the rename must prune it rather than leave two D bindings
-# stacked on the prs view.
+# A legacy binding looks like one a user could have written. Its key wins.
 if python3 -c 'import yaml' 2>/dev/null && [ -s "$GHKB" ]; then
   printf 'keybindings:\n  prs:\n  - {key: D, name: tree diff, command: "gh pr diff {{.PrNumber}} --repo {{.RepoName}} | diffnav"}\n' \
     > "$WORK/gh-dash-review.yml"
@@ -985,12 +982,31 @@ import sys, yaml
 kb = (yaml.safe_load(open(sys.argv[1])) or {}).get("keybindings", {})
 binds = [k for k in kb.get("prs", []) if k.get("key") == "D"]
 assert len(binds) == 1, kb.get("prs")
-assert binds[0].get("name") == "review (tuicr)", binds[0]
+assert binds[0].get("name") == "tree diff", binds[0]
 GHCHK
-  then ok "re-applying prunes the old 'tree diff' D binding rather than stacking it"
-  else no "re-applying prunes the old 'tree diff' D binding rather than stacking it"; fi
+  then ok "re-applying preserves an unmarked legacy D binding without stacking it"
+  else no "re-applying preserves an unmarked legacy D binding without stacking it"; fi
 else
   ok "tree diff prune check skipped (no PyYAML)"
+fi
+
+if python3 -c 'import yaml' 2>/dev/null && [ -s "$GHKB" ]; then
+  merged="$WORK/gh-dash-merged.yml"
+  printf 'defaults: &defaults {prs: [{key: U, name: mine, command: custom}]}\nkeybindings: {<<: *defaults}\n' > "$merged"
+  cp "$merged" "$merged.orig"
+  if ! ACSTACK_CFG="$WORK/gh-tw.yaml" python3 "$GHKB" "$merged" >/dev/null 2>&1 && cmp -s "$merged" "$merged.orig"; then
+    ok "gh-dash refuses to shadow inherited user bindings"
+  else no "gh-dash changed a YAML merge"; fi
+  for shared in \
+    'keybindings:\n  prs: &keys [{key: X, command: mine}]\n  issues: *keys' \
+    'defaults: &bindings {prs: [], issues: [], universal: []}\nkeybindings: *bindings'; do
+    printf '%b\n' "$shared" > "$merged"
+    cp "$merged" "$merged.orig"
+    if ! ACSTACK_CFG="$WORK/gh-tw.yaml" python3 "$GHKB" "$merged" 2>"$merged.err" &&
+       grep -q 'expand YAML anchors' "$merged.err" && cmp -s "$merged" "$merged.orig"; then
+      ok "gh-dash explains how to resolve shared bindings without changing them"
+    else no "gh-dash mishandled shared YAML bindings"; fi
+  done
 fi
 
 # A machine with no terminal-workspace yaml still gets D and S. Every other
@@ -1466,10 +1482,25 @@ graph LR
   B --> C[Yet another sufficiently long label]
 ```
 MD1B
-# The helper names its /tmp files after its own PID, and its .mmd copy goes
-# to $TMPDIR. A private $TMPDIR plus that PID means only this run's files
-# count, so another suite running at the same time cannot fail this check.
 PREVIEW_TMP="$WORK/residue-tmp"; mkdir -p "$PREVIEW_TMP"
+mkdir "$WORK/private-bin"
+cat > "$WORK/private-bin/less" <<'PAGER'
+#!/usr/bin/env bash
+file=${!#}
+dir=${file%/*}
+[[ $dir = "$TMPDIR"/* && $LESSKEYIN = "$dir"/* && -s $file && -s $LESSKEYIN ]] || exit 1
+[ "$(stat -c %a "$dir")" = 700 ] && echo "$dir"
+PAGER
+chmod +x "$WORK/private-bin/less"
+for i in 1 2; do
+  TMPDIR="$PREVIEW_TMP" PATH="$WORK/private-bin:$PATH" "$MD" --numbered "$WORK/residue-diagram.md" > "$WORK/private-$i" &
+  readers[$i]=$!
+done
+wait "${readers[@]}"
+if [ -s "$WORK/private-1" ] && [ -s "$WORK/private-2" ] && ! cmp -s "$WORK/private-1" "$WORK/private-2" \
+   && [ -z "$(find "$PREVIEW_TMP" -mindepth 1)" ]; then
+  ok "parallel Markdown readers isolate source and pager keys and clean up"
+else no "Markdown temp directories are not private and disposable"; fi
 TMPDIR="$PREVIEW_TMP" COLUMNS=40 "$MD" --preview "$WORK/residue-diagram.md" </dev/null >/dev/null 2>&1 &
 md_pid=$!; wait "$md_pid"
 new_files=$( { find /tmp -maxdepth 1 \( -name "acstack-md*.$md_pid" -o -name "acstack-md*.$md_pid.*" \); find "$PREVIEW_TMP" -mindepth 1; } 2>/dev/null)
@@ -2809,7 +2840,6 @@ mkdir -p "$OWORK/bin" "$OWORK/home/.acstack"
 cp "$(extract acstack-open)" "$OWORK/bin/acstack-open"
 cp "$(extract acstack-clip)" "$OWORK/bin/acstack-clip"
 cp "$(extract acstack-md)"   "$OWORK/bin/acstack-md"
-cp "$WORK/acstack-md-lib"     "$OWORK/bin/acstack-md-lib"
 chmod +x "$OWORK/bin"/*
 OTOKEN="$OWORK/home/.acstack/opener.token"
 
@@ -2918,7 +2948,7 @@ obare() { env -i PATH="$OWORK/bin:/usr/bin:/bin" HOME="$OWORK/home" "$@"; }
 
 # The token lives in ACStack's root: $ACSTACK_HOME when set, ~/.acstack when it
 # is unset or empty. The old ~/.config/acstack copy is never read, only named.
-cp "$ROOT/skills/bridge/acstack-bridge" "$OWORK/bin/acstack-bridge"
+cp "$ROOT/plugin/skills/bridge/acstack-bridge" "$OWORK/bin/acstack-bridge"
 chmod +x "$OWORK/bin/acstack-bridge"
 rstat() { obare env ACSTACK_BRIDGE_URL=http://127.0.0.1:1 ACSTACK_OPENER_URL=http://127.0.0.1:1 "$@" acstack-bridge status 2>&1; }
 root_out=$(rstat ACSTACK_HOME="$OWORK/alt")
@@ -3169,7 +3199,7 @@ FREEPORT="$(dirname "$SETUP")/../playwriter-bridge/vm-free-port.sh"
 # is not reachable either, the paste-ready handoff block is the answer - and it
 # has to survive being written, because it is pasted verbatim into a shell on
 # the other machine.
-cp "$ROOT/skills/bridge/acstack-bridge" "$OWORK/bin/acstack-bridge"
+cp "$ROOT/plugin/skills/bridge/acstack-bridge" "$OWORK/bin/acstack-bridge"
 chmod +x "$OWORK/bin/acstack-bridge"
 opener_up
 
@@ -3402,7 +3432,7 @@ echo "the opener's bridge restart"
 # This drives the real opener.js. It shells out to powershell.exe by name, so a
 # recording stand-in first on PATH shows which task patterns it asked for, on a
 # machine that has no PowerShell at all.
-OPENER_JS="$ROOT/assets/playwriter-bridge/opener.js"
+OPENER_JS="$ROOT/plugin/installers/playwriter-bridge/opener.js"
 if ! command -v node >/dev/null 2>&1; then
   skip "the opener restarts both tunnel tasks for what=tunnel"
   skip "the opener restarts only the relay for what=relay"
@@ -3792,8 +3822,28 @@ tw() {
       bash "$SETUP" "$@" 2>&1
 }
 
-cp "$ROOT/assets/terminal-workspace/config.example.yaml" \
+cp "$ROOT/plugin/installers/terminal-workspace/config.example.yaml" \
    "$UWORK/home/.acstack/terminal-workspace.yaml"
+
+twcfg="$UWORK/home/.acstack/terminal-workspace.yaml"
+oldlib="$UWORK/home/.local/bin/acstack-md-lib"
+touch "$oldlib"
+for bad in 'enabled: [' 'enabled: maybe' 'enabled: true\nenabled: false' '[]' 'delta: {enabled: bad}' 'delta: {set_git_pager: typo}'; do
+  printf '%b\n' "$bad" > "$twcfg"
+  cp "$twcfg" "$WORK/invalid.yaml"
+  if ! tw apply >/dev/null && ! tw disable yazi >/dev/null && [ -e "$oldlib" ] \
+     && cmp -s "$twcfg" "$WORK/invalid.yaml"; then
+    ok "invalid YAML prevents workspace changes ($bad)"
+  else no "invalid YAML changed the workspace ($bad)"; fi
+done
+for quoted in '"yazi":\n  enabled: true' 'yazi:\n  "enabled": false'; do
+  printf '%b\n' "$quoted" > "$twcfg"
+  cp "$twcfg" "$WORK/quoted.yaml"
+  if ! tw disable yazi >/dev/null && cmp -s "$twcfg" "$WORK/quoted.yaml"; then
+    ok "disable refuses to duplicate a quoted YAML key ($quoted)"
+  else no "disable changed a quoted YAML key ($quoted)"; fi
+done
+cp "$ROOT/plugin/installers/terminal-workspace/config.example.yaml" "$twcfg"
 
 # Every component turns off the same way: disable writes enabled: false into
 # the config, then apply removes what that component wrote.
@@ -3808,10 +3858,11 @@ for comp in yazi markdown remote; do
     no "disable $comp writes $comp.enabled: false and reapplies (rc=$rc, said: $(flat "$out"))"
   fi
 done
+[ ! -e "$oldlib" ] && ok "apply retires acstack-md-lib" || no "apply left acstack-md-lib on PATH"
 [ ! -e "$UWORK/home/.acstack/cache/mermaid.min.js" ] \
   && ok "disabling markdown removes the vendored mermaid.js" \
   || no "disabling markdown removes the vendored mermaid.js"
-cp "$ROOT/assets/terminal-workspace/config.example.yaml" \
+cp "$ROOT/plugin/installers/terminal-workspace/config.example.yaml" \
    "$UWORK/home/.acstack/terminal-workspace.yaml"
 
 # The top-level switch turns every component off through the same path.
@@ -3846,8 +3897,38 @@ if [ -z "$(ugit core.pager)" ] && [ -z "$(ugit acstack.delta-pager)" ]; then
 else
   no "turning delta off unsets the pager apply set"
 fi
-cp "$ROOT/assets/terminal-workspace/config.example.yaml" \
+cp "$ROOT/plugin/installers/terminal-workspace/config.example.yaml" \
    "$UWORK/home/.acstack/terminal-workspace.yaml"
+
+# Use the real global Git file, with delta stubbed so this needs no download.
+ugit core.pager 'less -FR'
+ugit interactive.diffFilter custom
+ugit delta.navigate false
+ugit merge.conflictstyle diff3
+printf '#!/bin/sh\nexit 0\n' > "$UWORK/home/.local/bin/delta"
+chmod +x "$UWORK/home/.local/bin/delta"
+apply_pager() {
+  HOME="$UWORK/home" GIT_CONFIG_GLOBAL="$UWORK/gitconfig" bash -c '. "$1"; apply_delta' _ "$SETUP"
+}
+apply_pager && apply_pager
+if [ "$(ugit core.pager)" = delta ] && [ "$(ugit merge.conflictstyle)" = zdiff3 ]; then
+  ok "delta claims the pager and conflict style"
+else no "delta did not set the pager and conflict style"; fi
+ugit interactive.diffFilter changed
+ugit --unset delta.navigate
+apply_pager
+tw uninstall >/dev/null
+if [ "$(ugit core.pager)" = 'less -FR' ] && [ "$(ugit merge.conflictstyle)" = diff3 ] \
+   && [ "$(ugit interactive.diffFilter)" = changed ] && ! ugit delta.navigate && ! ugit delta.line-numbers \
+   && ! ugit --get-regexp '^acstack\.delta-'; then
+  ok "reapply and uninstall restore prior Git values but preserve edits and deletions"
+else no "reapply or uninstall lost Git settings"; fi
+
+printf '[delta]\n  navigate\n  line-numbers =\n' >> "$UWORK/gitconfig"
+if apply_pager && tw uninstall >/dev/null && [ "$(ugit --bool delta.navigate)" = true ] \
+   && [ "$(ugit --bool delta.line-numbers)" = false ]; then
+  ok "delta preserves bare and explicitly empty Git booleans"
+else no "delta changed an ambiguous Git boolean"; fi
 
 # A name that is not a component at all takes the same silent path today.
 out=$(tw disable bogus); rc=$?
@@ -3889,7 +3970,7 @@ otw() {
       ACSTACK_TW_OFFLINE=1 \
       bash "$SETUP" "$@" 2>&1
 }
-cp "$ROOT/assets/terminal-workspace/config.example.yaml" \
+cp "$ROOT/plugin/installers/terminal-workspace/config.example.yaml" \
    "$OWORK/home/.acstack/terminal-workspace.yaml"
 STAMPF="$OWORK/home/.acstack/terminal-workspace.applied"
 OHERDR="$OWORK/home/.config/herdr/config.toml"
@@ -3916,7 +3997,7 @@ fi
 
 # A stamp from a version that predates harlequin. That is the finding the whole
 # feature exists for.
-python3 - "$ROOT/assets/terminal-workspace/config.example.yaml" "$STAMPF" <<'PYSTAMP'
+python3 - "$ROOT/plugin/installers/terminal-workspace/config.example.yaml" "$STAMPF" <<'PYSTAMP'
 import sys
 import yaml
 keys = [k for k in (yaml.safe_load(open(sys.argv[1])) or {}) if k != "harlequin"]
@@ -3940,12 +4021,12 @@ if [ "$rc" = "1" ] && printf '%s' "$out" | grep -q '^new	harlequin	new component
 else
   no "outdated still says harlequin is not in the config (rc=$rc, said: $(flat "$out"))"
 fi
-cp "$ROOT/assets/terminal-workspace/config.example.yaml" \
+cp "$ROOT/plugin/installers/terminal-workspace/config.example.yaml" \
    "$OWORK/home/.acstack/terminal-workspace.yaml"
 
 # A stamp that names every shipped component. Nothing is new, nothing is
 # reachable offline, so there is nothing to say.
-python3 - "$ROOT/assets/terminal-workspace/config.example.yaml" "$STAMPF" <<'PYSTAMP'
+python3 - "$ROOT/plugin/installers/terminal-workspace/config.example.yaml" "$STAMPF" <<'PYSTAMP'
 import sys
 import yaml
 open(sys.argv[2], "w").write(
@@ -3973,7 +4054,7 @@ out=$(env HOME="$OWORK/home" \
           ACSTACK_TW_CONFIG="$OWORK/home/.acstack/terminal-workspace.yaml" \
           ACSTACK_TW_OFFLINE=1 PATH="$NOCURL:$PATH" \
           bash "$SETUP" upgrade tuicr 2>&1); rc=$?
-cp "$ROOT/assets/terminal-workspace/config.example.yaml" \
+cp "$ROOT/plugin/installers/terminal-workspace/config.example.yaml" \
    "$OWORK/home/.acstack/terminal-workspace.yaml"
 if printf '%s' "$out" | grep -q 'fork' && ! printf '%s' "$out" | grep -q 'tuicr installed'; then
   ok "upgrade refuses to overwrite a tuicr built from a fork"
@@ -4007,7 +4088,7 @@ fi
 
 # version_table is a source list. Both directions of the check read it.
 # pi-setup keeps a table of its own and reuses the workspace's installers.
-PI_LIB="$ROOT/assets/pi-setup/lib"
+PI_LIB="$ROOT/plugin/installers/pi-setup/lib"
 TABLE_ROWS=$(sed -n '/^version_table()/,/^}/p' "$TW_LIB/versions.sh" "$PI_LIB/commands.sh" | sed -n '/<</,/^T$/p' | grep -F '	')
 
 # Every GitHub tool in the version table has to name the same repository and the
@@ -4123,9 +4204,7 @@ KMUSER
 # herdr one from the top of this file.
 run_keymap b "#" "$UWORK/home/.config/yazi/keymap.toml"
 
-# gh-dash reads YAML that python rewrites wholesale, so a comment marker never
-# survives a round trip. What identifies acstack's work there is the name on
-# each keybinding, which apply already uses to replace its own entries.
+# User-owned bindings, including name and action collisions, survive byte for byte.
 cat > "$UWORK/home/.config/gh-dash/config.yml" <<'GHUSER'
 prSections:
   - title: Mine
@@ -4135,20 +4214,28 @@ keybindings:
     - key: X
       name: my own thing
       command: "echo mine"
-    - key: D
-      name: review (tuicr)
-      command: "cd {{.RepoPath}} && tuicr pr {{.PrNumber}}\n"
-    - key: o
-      name: open in browser
-      command: "acstack-open \"https://github.com/{{.RepoName}}/pull/{{.PrNumber}}\"\n"
+    - {key: U, name: agent review, command: mine} # same name, different command
   universal:
     - key: ctrl+q
       builtin: quit
-    - key: pgup
-      builtin: pageUp
-    - key: pgdown
-      builtin: pageDown
+    - {key: ctrl+u, builtin: pageUp} # my page key
 GHUSER
+dash="$UWORK/home/.config/gh-dash/config.yml"
+cp "$dash" "$WORK/dash-original"
+if HOME="$UWORK/home" bash -c '. "$1"; turn_off gh_dash' _ "$SETUP" && cmp -s "$dash" "$WORK/dash-original"; then
+  ok "turning gh-dash off before apply leaves user bindings alone"
+else no "turning gh-dash off claimed user bindings"; fi
+write_dash() { ACSTACK_CFG="$WORK/gh-tw.yaml" python3 "$GHKB" "$dash" >/dev/null; }
+write_dash
+printf 'gh_dash: {page_keys: false, remote: {open_key: ""}}\n' > "$WORK/gh-tw.yaml"
+if write_dash && write_dash && ! grep -Eq 'pgup|pgdown|open in browser' "$dash" && grep -q 'review (tuicr)' "$dash"; then
+  ok "reapply removes disabled page and browser keys"
+else no "reapply left disabled gh-dash keys"; fi
+: > "$WORK/gh-tw.yaml"
+write_dash
+if grep -q pgup "$dash" && grep -q 'open in browser' "$dash"; then
+  ok "re-enabling adds page and browser keys"
+else no "gh-dash keys did not return"; fi
 
 # The herdr config is seeded through its own writer, so the regions under test
 # are exactly the ones apply leaves behind.
@@ -4232,7 +4319,7 @@ PYGH
 
 if ghq 'assert "review (tuicr)" not in names, names
 assert "open in browser" not in names, names
-assert "agent review" not in names, names' 2>/dev/null
+assert names.count("agent review") == 1, names' 2>/dev/null
 then ok "uninstall removes the gh-dash keybindings it wrote"
 else no "uninstall removes the gh-dash keybindings it wrote"; fi
 
@@ -4244,8 +4331,7 @@ else no "the user's own gh-dash keybindings and sections survive uninstall"; fi
 
 # page_keys is acstack's too. Leaving pgup and pgdown bound after uninstall
 # leaves the dashboard scrolling by a keymap nobody owns any more.
-if ghq 'assert "pageUp" not in builtins, builtins
-assert "pageDown" not in builtins, builtins' 2>/dev/null
+if cmp -s "$dash" "$WORK/dash-original" && ghq 'assert builtins == ["quit", "pageUp"], builtins' 2>/dev/null
 then ok "uninstall removes the gh-dash page keys it bound"
 else no "uninstall removes the gh-dash page keys it bound"; fi
 
@@ -4522,7 +4608,7 @@ echo "the config example only documents keys setup.sh reads"
 # makes the example config a place a user can change a number and see nothing
 # happen. The port belongs to acstack-md through $ACSTACK_MD_PORT, and the
 # dynamic repo section is gh-dash's own setting.
-CFGEX="$ROOT/assets/terminal-workspace/config.example.yaml"
+CFGEX="$ROOT/plugin/installers/terminal-workspace/config.example.yaml"
 if [ -f "$CFGEX" ]; then
   if ! grep -qE '^[[:space:]]*preview_port:' "$CFGEX"; then
     ok "config.example.yaml does not offer preview_port"

@@ -2,7 +2,7 @@
 
 *One command installs every tool and writes every config. This page also covers the same work done by hand, each tool's settings, and the herdr config file the command writes.*
 
-The `/acstack:terminal-workspace` skill runs `assets/terminal-workspace/setup.sh` for you, and that script takes six commands.
+The `/acstack:terminal-workspace` skill runs `assets/terminal-workspace/setup.sh` from the installed plugin. The script takes six commands.
 
 | Command | What it does |
 | --- | --- |
@@ -11,7 +11,7 @@ The `/acstack:terminal-workspace` skill runs `assets/terminal-workspace/setup.sh
 | `setup.sh outdated` | reports which tools are behind and which components are new, and changes nothing |
 | `setup.sh upgrade [tool...]` | reinstalls what `outdated` reported, and adds any new component's config block to your file |
 | `setup.sh disable <component>` | writes `<component>.enabled: false` to your config, then runs `apply` |
-| `setup.sh uninstall` | removes everything `apply` wrote, in every config it touched |
+| `setup.sh uninstall` | removes managed settings and helper scripts |
 
 What `outdated` answers in its exit code:
 
@@ -31,8 +31,9 @@ What the config holds:
 - The script reads `~/.acstack/terminal-workspace.yaml`, which the skill copies from `assets/terminal-workspace/config.example.yaml`. The comments there explain every key
 - Each component has its own `enabled` key. Turn a part off there and run `apply` again
 - Every setting has a default, so `apply` works with no config file and says so when it finds none. An empty string turns a key off; a heading with nothing under it falls back to the defaults
-- The script edits between its own marker comments, so hand-written config around it survives
-    - gh-dash is the exception. Python rewrites that config whole, so no comment survives the round trip, and the script tracks its own keybindings there by name
+- The script preserves hand-written config around its marker comments
+- In gh-dash, existing bindings win. Setup adds missing keys and keeps your sections, paths, and comments. Disabling or uninstalling removes only unchanged bindings marked by setup.
+- For Git, setup saves previous values on first apply. Later edits and deletions survive reapply and removal. Disabling or uninstalling restores the previous values only where the managed settings remain unchanged.
 
 ## What `apply` installs, and how to do it by hand
 

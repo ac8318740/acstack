@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { rank, importedNames, compareInstances, sourceFindings, addedLines, linkedCss, launchChrome, serve, newFindings } from '../skills/browser-verify/ui-check.mjs';
+import { rank, importedNames, compareInstances, sourceFindings, addedLines, linkedCss, launchChrome, serve, newFindings } from '../plugin/skills/browser-verify/ui-check.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 let pass = 0; let fail = 0; let skip = 0;
@@ -93,21 +93,21 @@ check('sourceFindings flags a literal font-family, not a token or its definition
   writeFileSync(join(repo, 'Spaced Card.tsx'), 'export const S = () => <p className="z-[7]">Hi</p>;\n');
   mkdirSync(join(repo, 'tests'));
   writeFileSync(join(repo, 'tests/card.mjs'), 'const html = \'<p style="font-size: 13px">\';\n');
-  const cli = (...a) => spawnSync(process.execPath, [join(root, 'skills/browser-verify/ui-check.mjs'), '--repo', repo, ...a], { encoding: 'utf8', timeout: 30000 });
+  const cli = (...a) => spawnSync(process.execPath, [join(root, 'plugin/skills/browser-verify/ui-check.mjs'), '--repo', repo, ...a], { encoding: 'utf8', timeout: 30000 });
   let out; try { out = JSON.parse(cli().stdout); } catch { out = {}; }
   check('the CLI returns source findings and a skip note when the browser layer cannot run',
     out.findings?.some((f) => f.rule === 'type-size') && out.skipped?.some((n) => /no esbuild/.test(n)), out);
   check('the CLI reads paths with spaces and skips test files', out.findings?.some((f) => f.selector === 'Spaced Card.tsx:1')
     && !out.findings?.some((f) => f.selector.startsWith('tests/')), out.findings);
   const link = mkdtempSync(join(tmpdir(), 'ui-check-link-'));
-  symlinkSync(join(root, 'skills'), join(link, 'skills'));
+  symlinkSync(join(root, 'plugin/skills'), join(link, 'skills'));
   const linked = spawnSync(process.execPath, [join(link, 'skills/browser-verify/ui-check.mjs'), '--repo', repo, '--no-browser'], { encoding: 'utf8', timeout: 30000 });
   check('the CLI runs when reached through a symlink', /type-size/.test(linked.stdout), linked.stdout);
   rmSync(link, { recursive: true, force: true });
 
   // The end-of-turn hook: it blocks once, only on a turn that changed the tree.
   const state = mkdtempSync(join(tmpdir(), 'ui-check-state-'));
-  const hook = (event, extra = {}, input) => spawnSync(process.execPath, [join(root, 'hooks/ui-check.mjs')], { encoding: 'utf8', timeout: 30000,
+  const hook = (event, extra = {}, input) => spawnSync(process.execPath, [join(root, 'plugin/hooks/ui-check.mjs')], { encoding: 'utf8', timeout: 30000,
     env: { ...process.env, TMPDIR: state }, input: input ?? JSON.stringify({ hook_event_name: event, session_id: 's1', cwd: repo, ...extra }) });
   const blocks = (r) => { try { return JSON.parse(r.stdout).decision === 'block'; } catch { return false; } };
   let r = hook('Stop');
@@ -171,7 +171,7 @@ if (spawnSync(process.env.CHROME || 'google-chrome', ['--version']).status !== 0
   const srv = await serve(join(root, 'tests/fixtures'), root);
   try {
     await tab.goto(`${srv.origin}/ui-check.html`);
-    await tab.evaluate(readFileSync(join(root, 'skills/browser-verify/measure.js'), 'utf8'));
+    await tab.evaluate(readFileSync(join(root, 'plugin/skills/browser-verify/measure.js'), 'utf8'));
     const rules = async (scope) => [...new Set((await tab.evaluate(`acstackMeasure.run({scope: '${scope}'})`)).violations.map((v) => v.rule))].sort().join(' ');
     let got = await rules('#clean');
     check('no font-size tokens and Tailwind v4 --spacing: clean region stays clean', got === '', got);

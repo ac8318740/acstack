@@ -38,7 +38,7 @@ A host declares its dev setup, and a project does not.
 
 **opener** – A small HTTP service on the user's laptop. It stores a page rendered on a development virtual machine and serves it on an address only the laptop can reach (the loopback interface). It hands that address to the user's default browser, so a person sees the page – see **bridge** for the agent's route instead.
 
-**opener token** – A shared secret that guards the **opener**. `register-tasks.ps1` generates it on the laptop and copies it to `~/.config/acstack/opener.token` on each development virtual machine. Every request the machine sends carries the token, and the opener answers HTTP 401 without it.
+**opener token** – A shared secret that guards the **opener**. `register-tasks.ps1` generates it on the laptop and copies it to `~/.acstack/opener.token` on each development virtual machine. Every request the machine sends carries the token, and the opener answers HTTP 401 without it.
 
 **orchestrator** – A tool that hosts agent terminal panes and git worktrees. Herdr is the only one ACStack supports.
 
@@ -50,10 +50,10 @@ A host declares its dev setup, and a project does not.
 
 **route** – The single named answer to "how does this machine reach a browser", decided in one place and printed by `acstack-open --why`. Every script asks for the route instead of working it out again.
 
-**shipped path** – A file that an installed copy of the plugin loads or runs, so a change to it must roll out to every machine. The inert list in CONTRIBUTING.md names every path that does not ship. Every other path ships.
+**shipped path** – A file that an installed copy of the plugin loads or runs, so a change to it must roll out to every machine. The version gate treats every path as shipped unless `scripts/version-gate.sh` lists it in `INERT_PATHS`.
 
 **Solo mode** – One agent writes all the code. It may launch read-only investigators and a clean-context reviewer, but no other writer.
 
 **stale acknowledgement** – A `<handoff-file>.ack` sidecar written before the round the watcher is watching, reported as `staleAck`. A handoff file outlives the round that produced it, so the previous target's answer is still lying beside it. The watcher never counts one, and always reports it, so nobody calls a handoff unacknowledged while an answer sits on disk.
 
-**Team mode** – Several agents each own an independent scope in separate files or worktrees, and a lead integrates their work. ACStack favors neither this nor **Solo mode**.
+**Team mode** – Each writer owns an independent scope in a separate checkout. A lead integrates their work. ACStack favors neither this nor **Solo mode**.

@@ -36,8 +36,8 @@
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-HOOK="${SCRIPT_DIR}/../hooks/context-pressure.mjs"
-HOOKS_JSON="${SCRIPT_DIR}/../hooks/hooks.json"
+HOOK="${SCRIPT_DIR}/../dist/package/hooks/context-pressure.mjs"
+HOOKS_JSON="${SCRIPT_DIR}/../dist/package/hooks/hooks.json"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -160,7 +160,7 @@ ladder_step() {
 }
 
 # The case repository's project folder under the test's ACSTACK_HOME.
-project_folder() { node "$SCRIPT_DIR/../cli/bin/acstack.js" project-data path; }
+project_folder() { node "$SCRIPT_DIR/../dist/package/cli/bin/acstack.js" project-data path; }
 
 # Write the project folder's project.yaml from stdin, for the cases whose
 # config is richer than mk_config's two thresholds.

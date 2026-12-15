@@ -1,0 +1,34 @@
+# Fullstack Python (backend) + Node/TS (frontend) profile for acstack
+# Used by /acstack:setup to generate project.yaml in the project folder
+
+commands:
+  test: "pytest tests/ --tb=short -x"
+  test_collect: |-
+    (
+      output=$(pytest tests/ --co -q --color=no) || {
+        rc=$?
+        if [ "$rc" = 5 ]; then echo 0; exit 0; fi
+        printf '%s\n' "$output" >&2
+        exit "$rc"
+      }
+      printf '%s\n' "$output" | awk -F'[ /]' 'END {
+        if (!/^[0-9]+(\/[0-9]+)? tests? collected /) exit 1
+        print $1
+      }'
+    )
+  build: null
+  lint: "ruff check --fix"
+  typecheck: null
+  format: "ruff format"
+
+venv:
+  activate: "source .venv/bin/activate"
+
+frontend:
+  directory: "frontend/"
+  dev_server_url: "http://localhost:3000"
+  dev_server_check: "curl -s -o /dev/null -w '%{http_code}' http://localhost:3000"
+  commands:
+    build: "npx tsc --noEmit"
+    lint: "npm run lint -- --fix"
+    test: "npm test"

@@ -35,7 +35,7 @@
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT="${SCRIPT_DIR}/.."
+ROOT="${SCRIPT_DIR}/../plugin"
 HANDOFF="${ROOT}/skills/handoff/SKILL.md"
 COMPACT="${ROOT}/skills/compact-and-continue/SKILL.md"
 LEADCHECK="${ROOT}/skills/handoff/lead-check.md"
@@ -392,6 +392,30 @@ for pair in $(every_check); do
   check "$label answers a pi lead without waiting"              '[ ! -s "$SLEEPS" ]'
 done
 PI_FILE=""
+
+echo "Case 13: Python profiles report one test count and preserve collection failures"
+printf '%s\n' '#!/bin/sh' 'echo "$SUMMARY"' 'exit "$STATUS"' > "$STUB/pytest"
+chmod +x "$STUB/pytest"
+run_collect() {
+  OUT=$(PATH="$STUB:$PATH" SUMMARY="$1" STATUS="$2" sh -c "$collect" 2>"$WORK/collect.err")
+  RC=$?
+}
+for profile in python fullstack-python; do
+  collect=$(cd "$ROOT/.." && node -e '
+    const source = require("node:fs").readFileSync(process.argv[1], "utf8");
+    console.log(require("yaml").parse(source).commands.test_collect);
+  ' "plugin/profiles/$profile.yaml") || exit 1
+  run_collect '42 tests collected in 0.38s' 0
+  check "$profile ignores timing digits" '[ "$RC" = 0 ] && [ "$OUT" = 42 ]'
+  run_collect '1 test collected in 0.01s' 0
+  check "$profile counts a single test" '[ "$RC" = 0 ] && [ "$OUT" = 1 ]'
+  run_collect '3/5 tests collected (2 deselected) in 0.02s' 0
+  check "$profile reports only selected tests" '[ "$RC" = 0 ] && [ "$OUT" = 3 ]'
+  run_collect 'no tests collected in 0.02s' 5
+  check "$profile reports zero for an empty suite" '[ "$RC" = 0 ] && [ "$OUT" = 0 ]'
+  run_collect '3 tests collected, 1 error in 0.01s' 2
+  check "$profile rejects partial collection" '[ "$RC" = 2 ] && [ -z "$OUT" ] && grep -q "1 error" "$WORK/collect.err"'
+done
 
 printf '\nResult: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

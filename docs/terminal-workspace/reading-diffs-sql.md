@@ -195,7 +195,7 @@ Four keys and a cursor move cover the loop.
 | The far end of the Playwriter bridge, with no opener | Hands the whole document down the Chrome DevTools Protocol (CDP) link, into the tab the extension is armed on |
 | Anywhere else, over SSH | Serves it and prints a clickable link |
 
-The [Playwriter bridge](../../skills/bridge/SKILL.md) is the setup that lets a program on the dev machine drive Chrome on your laptop.
+The [Playwriter bridge](../../plugin/skills/bridge/SKILL.md) is the setup that lets a program on the dev machine drive Chrome on your laptop.
 
 - It works one tab at a time
 - Arming means clicking the extension's icon on the tab you are willing to hand over
@@ -401,7 +401,7 @@ Error: signal: aborted (core dumped)
 ```
 
 - A committed build artifact is what does it
-    - ACStack's own `cli/dist/index.js.map` carries a single 982,428-character line
+    - An earlier ACStack build committed `cli/dist/index.js.map` with a single 982,428-character line
     - `alt+f` on `main` aborted in 1.7 seconds and showed none of the other 51 files
 
 So the file goes, and not the diff. The helper drops any file whose patch holds a line over 20,000 characters, and names it in the banner:

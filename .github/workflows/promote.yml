@@ -228,7 +228,7 @@ jobs:
           #
           # version-gate is on this list and it only ever runs on a PR into main. The
           # promotion PR is such a PR, so the check exists on this SHA. It is the check that
-          # proves dev raised .claude-plugin/plugin.json above main's version, which is what
+          # proves dev raised plugin/.claude-plugin/plugin.json above main's version, which is what
           # gives the dispatched tag-release.yml a new version to tag.
           #
           # promotion-gate is NOT on this list, and must never be. This workflow creates it.

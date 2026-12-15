@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -74,7 +74,7 @@ try {
     XDG_CONFIG_HOME: path.join(work, 'config'),
     XDG_DATA_HOME: path.join(work, 'share'),
   };
-  const manifest = json(path.join(root, '.claude-plugin/plugin.json'));
+  const manifest = json(path.join(root, 'plugin/.claude-plugin/plugin.json'));
   await check('shared native manifest identity and version match npm', () => {
     assert.equal(manifest.name, 'acstack');
     assert.equal(manifest.version, json(path.join(root, 'package.json')).version);
@@ -83,7 +83,7 @@ try {
   });
 
   const suppliedArchive = process.argv[2] && path.resolve(process.argv[2]);
-  const pack = suppliedArchive ? null : JSON.parse(run('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', work], { cwd: root, env }));
+  const pack = suppliedArchive ? null : JSON.parse(run('npm', ['pack', './dist/package', '--ignore-scripts', '--json', '--pack-destination', work], { cwd: root, env }));
   const archive = suppliedArchive ?? path.join(work, pack[0].filename);
   const unpack = path.join(work, 'unpack');
   mkdirSync(unpack);
@@ -114,7 +114,7 @@ try {
     const agents = path.join(home, '.codex/agents');
     mkdirSync(agents, { recursive: true });
     const userAgent = path.join(agents, 'reviewer.toml');
-    const custom = 'name = "reviewer"\ndescription = "My agent"\n';
+    const custom = 'name = "reviewer"\ndescription = "Inspired by scripts/gen-codex-agents.mjs"\n';
     writeFileSync(userAgent, custom);
     const context = [];
     for (const group of hooks.SessionStart) {
@@ -142,10 +142,34 @@ try {
     const retired = path.join(agents, 'task-executor.toml');
     const own = path.join(agents, 'my-agent.toml');
     writeFileSync(retired, '# by scripts/gen-codex-agents.mjs\nname = "task-executor"\n');
-    writeFileSync(own, custom);
+    const nearMiss = '# by scripts/gen-codex-agentsXmjs\nname = "my-agent"\n';
+    writeFileSync(own, nearMiss);
+    writeFileSync(userAgent, generated + '\nstale = true\n');
     run('bash', [path.join(plugin, 'hooks/session-start.sh')], { env: hookEnv });
     assert.equal(existsSync(retired), false);
-    assert.equal(readFileSync(own, 'utf8'), custom);
+    assert.equal(readFileSync(own, 'utf8'), nearMiss);
+    assert.equal(readFileSync(userAgent, 'utf8'), generated);
+  });
+
+  await check('Codex reconciliation leaves symlinked agents and directories alone', () => {
+    const codex = path.join(work, 'links');
+    const agents = path.join(codex, 'agents');
+    mkdirSync(agents, { recursive: true });
+    const target = path.join(work, 'target.toml');
+    const stale = '# by scripts/gen-codex-agents.mjs\nstale = true\n';
+    writeFileSync(target, stale);
+    symlinkSync(target, path.join(agents, 'reviewer.toml'));
+    symlinkSync(target, path.join(agents, 'retired.toml'));
+    const start = () => run('bash', [path.join(plugin, 'hooks/session-start.sh')], { env: { ...hookEnv, CODEX_HOME: codex } });
+    start();
+    assert.equal(readFileSync(target, 'utf8'), stale);
+    for (const file of ['reviewer.toml', 'retired.toml']) assert.equal(readlinkSync(path.join(agents, file)), target);
+    rmSync(agents, { recursive: true });
+    const elsewhere = path.join(work, 'elsewhere');
+    mkdirSync(elsewhere);
+    symlinkSync(elsewhere, agents, 'dir');
+    start();
+    assert.deepEqual(readdirSync(elsewhere), []);
   });
 
   await check('Codex agents honor custom CODEX_HOME without changing the default home', () => {

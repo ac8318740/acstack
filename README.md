@@ -13,7 +13,7 @@ ACStack is an agentic coding stack. It helps coding agents clarify requirements,
     - Straightforward work can stay with one agent, including investigation, tests, implementation, and verification
     - One verification owner gathers final completion evidence, reusing valid results instead of repeating checks at every handoff
     - Review depth follows the risks a change affects; adjacent cleanup is advisory unless you approve it
-    - `orchestrator/AGENTS.md` holds the shared policy every host loads
+    - The installed plugin's `orchestrator/AGENTS.md` holds the shared policy every host loads
 
 ## Install
 
@@ -68,7 +68,7 @@ When an ACStack skill or the ACStack orchestrator says to launch a subagent, you
 - Skills run under the same names as on Claude Code, e.g. `/acstack:map`; `/acstack map` does the same
     - ACStack's skills do not appear as `/skill:<name>`, so another package's `map` skill never collides with ACStack's
     - The extension lists the skills in the system prompt, so the model still reads one when the task matches
-- `pi/extension.ts` does what the Claude Code hooks do
+- The installed plugin's `pi/extension.ts` does what the Claude Code hooks do
     - It links the CLI at `~/.claude/acstack/bin/acstack`
     - It adds the orchestrator instructions in Git repositories and re-injects a handoff after a compaction
     - It suggests compacting or handing off as the context fills: first at 200k tokens or half the window, urgently at 500k tokens or 80% of the window, whichever is lower
@@ -87,7 +87,7 @@ Pick by what is in your way: nothing, a bug, or an unanswered question.
 - **Something already built stopped working**: run `/acstack:fix`; the agent finds the root cause before it edits anything
 - **The request still has open questions**: run `/acstack:map`; the agent interviews you in rounds, each question with a recommended answer, and keeps questions one conversation cannot settle as a map you work through across sessions
 
-Use `/acstack:design-doc` to review a map in the browser. Follow the [worked example](examples/design-doc/acstack/README.md) from the brief and goals through architecture, workflows, code, and the implementation plan. Answer questions on the map and send comments to the agent.
+Use `/acstack:design-doc` to review a map in the browser. Follow the [worked example](docs/examples/design-doc/acstack/README.md) from the brief and goals through architecture, workflows, code, and the implementation plan. Answer questions on the map and send comments to the agent.
 
 [docs/workflows.md](docs/workflows.md) shows the full route, which skill owns each step, and what a map holds.
 
@@ -112,6 +112,7 @@ The project states what to run. The machine states what it can do.
 | Page | What it covers |
 | --- | --- |
 | [docs/reference.md](docs/reference.md) | Every skill, agent, and CLI command, and the output style |
+| [docs/cli.md](docs/cli.md) | Running the bundled CLI and finding commands |
 | [docs/workflows.md](docs/workflows.md) | The map vocabulary and which skill owns each step |
 | [docs/config-reference.md](docs/config-reference.md) | Every `project.yaml` key, and where project data lives |
 | [docs/dev-setups.md](docs/dev-setups.md) | Describing a machine with the `host.*` settings |

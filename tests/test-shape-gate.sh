@@ -2,10 +2,10 @@
 # Tests the shape gate hook, hooks/shape-gate.mjs: a `git commit` is denied
 # while the change adds a table, endpoint, or package with no recorded ruling,
 # and everything else passes. What counts as a unit, and the ruling ledger, are
-# covered by cli/src/commands/shape.test.ts. The Pi handler is covered by
+# covered by src/cli/shape.test.ts. The Pi handler is covered by
 # tests/test-pi-extension.sh.
 #
-# Needs the built CLI (cd cli && npm run build).
+# Needs the built CLI (npm run build).
 #
 # Run it:  bash tests/test-shape-gate.sh
 # Exit code is 0 when every check passes, 1 otherwise.
@@ -13,7 +13,7 @@
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT="${SCRIPT_DIR}/.."
+ROOT="${SCRIPT_DIR}/../dist/package"
 HOOK="${ROOT}/hooks/shape-gate.mjs"
 CLI="${ROOT}/cli/bin/acstack.js"
 
@@ -47,6 +47,15 @@ check "the denial names the unit and how to record a ruling" '[[ "$out" == *"tab
 check "git -C <path> commit is recognised" '[[ "$(run_hook "git -C . commit -m x" "$REPO")" == *deny* ]]'
 check "a commit after another command is recognised" '[[ "$(run_hook "git add . && git commit -m x" "$REPO")" == *deny* ]]'
 check "git --no-pager commit is recognised" '[[ "$(run_hook "git --no-pager commit -m x" "$REPO")" == *deny* ]]'
+
+CLEAN="$WORK/clean"
+git clone -q "$REPO" "$CLEAN"
+check "git -C checks the unruled target from a clean checkout" '[[ "$(run_hook "git -C ../repo commit" "$CLEAN")" == *"table:db#notes"* ]]'
+check "git -C allows the clean target from an unruled checkout" '[ -z "$(run_hook "git -C $CLEAN commit" "$REPO")" ]'
+check "a later commit checks its own target" '[[ "$(run_hook "git -C ../clean commit && git -C ../repo commit" "$CLEAN")" == *deny* ]]'
+ln -s "$REPO" "$WORK/unruled repo"
+check "git -C accepts quoted paths with spaces" '[[ "$(run_hook "git -C \"../unruled repo\" commit" "$CLEAN")" == *deny* ]]'
+check "successive -C paths resolve relative to each other" '[[ "$(run_hook "git -C .. -c user.name=t -C repo commit" "$CLEAN")" == *deny* ]]'
 
 # A CLI that cannot load exits 1 too. That is a failure of the gate, so the commit passes.
 mkdir -p "$WORK/broken/hooks" "$WORK/broken/cli/bin"

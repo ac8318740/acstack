@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 // Both hosts ask the real CLI for the project folder, then read and write only there.
-const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist/package');
 const work = process.env.ACSTACK_TEST_WORK;
 const home = process.env.ACSTACK_HOME;
 const plugin = path.join(work, 'plugin');

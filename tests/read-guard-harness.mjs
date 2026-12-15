@@ -9,9 +9,9 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_MIN_BYTES, decide, envSaysNotMain, fileLedger, readGuardSettings, shellReadTarget, wholeReadTarget,
-} from '../hooks/lib/read-guard.mjs';
+} from '../dist/package/hooks/lib/read-guard.mjs';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist/package');
 const tmp = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'rg-'));
 
 function check(name, cond, detail = '') {

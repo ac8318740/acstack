@@ -52,7 +52,7 @@ It tries, in order:
 2. `xdg-open`, when this machine has a display after all
 3. `wslview` or `explorer.exe`, when the Windows half of the machine holds the browser
 4. The opener on your laptop, which puts the page in your default browser with nothing to click. See [the opener](#the-opener-a-page-in-your-own-browser-with-nothing-to-click)
-5. Chrome on your laptop through the [Playwriter bridge](../../skills/bridge/SKILL.md), but only after it proves the browser is really reachable that way. See [why the bridge and the opener must prove themselves](design-notes.md#why-the-bridge-and-the-opener-must-prove-themselves)
+5. Chrome on your laptop through the [Playwriter bridge](../../plugin/skills/bridge/SKILL.md), but only after it proves the browser is really reachable that way. See [why the bridge and the opener must prove themselves](design-notes.md#why-the-bridge-and-the-opener-must-prove-themselves)
 6. A clickable link. The terminal you are sitting at draws the URL as an OSC 8 hyperlink, so ctrl+click reaches your own browser. The URL goes on your clipboard too
 7. With no terminal to draw on either, the URL still goes on the clipboard, and the command reports failure
 

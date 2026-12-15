@@ -218,7 +218,7 @@ Then add the `require("acstack-worktree").setup{ ... }` line that `apply` printe
 
 The emulator on the machine you type at sees every chord first, on both attach paths. Run `cat -v` in any pane and press the key: an escape sequence such as `^[Z` means the problem is the remote config; nothing means the chord never left your machine.
 
-- [client-keybindings.md](../../assets/terminal-workspace/client-keybindings.md) lists every chord this setup uses and how to unbind it in the common emulators. Follow it yourself or hand it to an agent on that machine
+- [client-keybindings.md](../../plugin/installers/terminal-workspace/client-keybindings.md) lists every chord this setup uses and how to unbind it in the common emulators. Follow it yourself or hand it to an agent on that machine
 - Never edit a client-side emulator config from the dev machine, or paste your local config onto it
 
 ## When a full-screen app draws its rows one column further left each time
