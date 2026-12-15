@@ -1,24 +1,6 @@
 // Generated diagram blocks: the marker-wrapped mermaid that older map tooling
 // wrote into node bodies (ADR 0014). ACStack no longer draws them, but node
 // bodies and design docs may still hold them, so readers strip them here.
-import type { NodeKind, NodeMode, NodeStatus } from './nodes.js';
-
-/**
- * A node as a tracker backend hands it over. `url` is where the two backends
- * differ: an issue has one and a file on disk does not.
- */
-export interface DiagramNode {
-  id: string;
-  title: string;
-  status: NodeStatus;
-  mode: NodeMode;
-  kind: NodeKind;
-  label: string;
-  answers?: string;
-  blockedBy: string[];
-  pinned: boolean;
-  url?: string;
-}
 
 // The markers bound a generated block, so stripping it never touches prose a
 // human wrote around it.
