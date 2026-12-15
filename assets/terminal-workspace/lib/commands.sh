@@ -1,3 +1,127 @@
+apply_ghdash() {
+  if [ "${1:-}" = remove ]; then
+    [ -f "$GHDASH_CFG" ] || return 0
+  else
+    have gh || { say "gh not installed, skipping dashboard"; return 0; }
+    gh extension list 2>/dev/null | grep -q gh-dash || gh extension install dlvhdr/gh-dash >/dev/null 2>&1
+    mkdir -p "$(dirname "$GHDASH_CFG")"
+  fi
+  ACSTACK_GHDASH_MODE="${1:-apply}" ACSTACK_CFG="$CFG" py "$GHDASH_CFG" <<'PY' || exit 1
+import hashlib, json, os, pathlib, sys, yaml
+src, dst = pathlib.Path(os.environ['ACSTACK_CFG']), pathlib.Path(sys.argv[1])
+original = dst.read_text() if dst.exists() else ''
+yaml.safe_load(original)
+
+# Keep the user's YAML verbatim. A changed line or a legacy binding without
+# a marker belongs to the user, even if its key, command or name matches.
+marker = '  # >>> acstack terminal-workspace >>> '
+def marked(line):
+    return line + marker + hashlib.sha256(line.encode()).hexdigest()[:16] + '\n'
+
+lines = []
+child_indent = -1
+for line in reversed(original.splitlines(keepends=True)):
+    body = line.partition(marker)[0]
+    indent = len(body) - len(body.lstrip())
+    if marker in line and line == marked(body):
+        if not body.endswith(':') or child_indent <= indent:
+            continue
+        line = body + '\n'  # The user added children to a generated mapping.
+    if line.strip() and not line.lstrip().startswith('#'):
+        child_indent = indent
+    lines.append(line)
+text = ''.join(reversed(lines))
+config = yaml.safe_load(text) or {}
+
+# Insert before the first child of each existing mapping or sequence. JSON
+# is valid flow YAML, so even multiline commands fit one owned line.
+edits = []
+def reject_anchor(node):
+    if node and text[node.start_mark.index:node.start_mark.index+1] == '&':
+        sys.exit(f'{dst}: cannot safely edit shared gh-dash bindings; expand YAML anchors first')
+
+def insert(node, entries):
+    if not entries:
+        return
+    reject_anchor(node)
+    if node and node.flow_style:
+        pos = node.start_mark.index + 1
+        fragment = ''.join(marked('  ' + entry + ',') for entry in entries)
+        if text[pos:pos+1] == '\n':
+            pos += 1
+        else:
+            fragment = '\n' + fragment
+        edits.append((pos, fragment))
+    else:
+        indent = node.start_mark.column if node else 0
+        pos = node.start_mark.index - indent if node else len(text)
+        fragment = ''.join(marked(' ' * indent + entry) for entry in entries)
+        edits.append((pos, ('\n' if pos and text[pos-1] != '\n' else '') + fragment))
+
+def children(node):
+    reject_anchor(node)
+    if node and any(k.tag == 'tag:yaml.org,2002:merge' for k, _ in node.value):
+        sys.exit(f'{dst}: cannot safely edit inherited gh-dash bindings; expand YAML merges first')
+    return {k.value: v for k, v in node.value} if node else {}
+
+if os.environ.get('ACSTACK_GHDASH_MODE') != 'remove':
+    tw = ((yaml.safe_load(src.read_text()) or {}).get('gh_dash') or {}) if src.exists() else {}
+    kb = tw.get('keybindings') or {}
+    open_key = (tw.get('remote') or {}).get('open_key', 'o')
+    host = 'https://${GH_HOST:-github.com}/{{.RepoName}}'
+    desired = {'prs': [
+        {'key': kb.get('review', 'D'), 'name': 'review (tuicr)', 'command': 'cd {{.RepoPath}} && tuicr pr {{.PrNumber}}\n'},
+        {'key': kb.get('agent_review', 'S'), 'name': 'agent review', 'command': 'cd {{.RepoPath}} && claude "/code-review {{.PrNumber}}"\n'},
+        {'key': open_key, 'name': 'open in browser', 'command': 'acstack-open "' + host + '/pull/{{.PrNumber}}"\n'}],
+        'issues': [{'key': open_key, 'name': 'open in browser', 'command': 'acstack-open "' + host + '/issues/{{.IssueNumber}}"\n'}]}
+    if tw.get('page_keys', True):
+        desired['universal'] = [{'key': 'pgup', 'builtin': 'pageUp'}, {'key': 'pgdown', 'builtin': 'pageDown'}]
+    root = yaml.compose(text)
+    top = children(root)
+    bindings = top.get('keybindings')
+    scopes = children(bindings)
+    missing = {}
+    for scope, items in desired.items():
+        taken = {b['key'] for b in config.get('keybindings', {}).get(scope, [])}
+        add = []
+        for item in items:
+            if item['key'] and item['key'] not in taken:
+                add.append(item)
+                taken.add(item['key'])
+        if scope in scopes:
+            node = scopes[scope]
+            insert(node, [('' if node.flow_style else '- ') + json.dumps(b) for b in add])
+        elif add:
+            missing[scope] = add
+    extra = []
+    if missing:
+        if bindings and bindings.flow_style:
+            insert(bindings, [k + ': ' + json.dumps(v) for k, v in missing.items()])
+        elif not bindings and root and root.flow_style:
+            extra.append('keybindings: ' + json.dumps(missing))
+        else:
+            prefix = '' if bindings else '  '
+            entries = [] if bindings else ['keybindings:']
+            for scope, items in missing.items():
+                entries.append(prefix + scope + ':')
+                entries.extend(prefix + '  - ' + json.dumps(item) for item in items)
+            if bindings:
+                insert(bindings, entries)
+            else:
+                extra.extend(entries)
+    for key, option in [('prSections', 'sections'), ('repoPaths', 'repo_paths')]:
+        if key not in config and tw.get(option):
+            extra.append(key + ': ' + json.dumps(tw[option]))
+    insert(root, extra)
+for pos, fragment in sorted(edits, reverse=True):
+    text = text[:pos] + fragment + text[pos:]
+if text != original:
+    yaml.safe_load(text)
+    dst.write_text(text)
+    print('  gh-dash config updated')
+PY
+}
+
 turn_off() {  # turn_off <component> - undo what apply wrote for it; silent when nothing is there
   case "$1" in
     herdr)
@@ -7,51 +131,8 @@ turn_off() {  # turn_off <component> - undo what apply wrote for it; silent when
         herdr plugin unlink acstack.herdr-numbers >/dev/null 2>&1 && say "herdr: numbers plugin unlinked"
       fi
       rm -rf "$ACSTACK_ROOT/herdr-numbers" ;;
-    delta)
-      # Only a pager this script set, which apply_delta marks. One the user chose is theirs.
-      if [ "$(git config --global acstack.delta-pager 2>/dev/null)" = "true" ]; then
-        [ "$(git config --global core.pager 2>/dev/null)" = "delta" ] \
-          || git config --global --unset acstack.delta-pager
-      fi
-      if [ "$(git config --global acstack.delta-pager 2>/dev/null)" = "true" ]; then
-        for k in core.pager interactive.diffFilter delta.navigate delta.line-numbers acstack.delta-pager; do
-          git config --global --unset "$k" 2>/dev/null
-        done
-        say "delta unset as git pager"
-      fi ;;
-    gh_dash)
-      # gh-dash reads YAML that python rewrites whole, so a marker comment never
-      # survives the round trip. What identifies acstack's work there is the
-      # name on each keybinding, the same handle apply_ghdash uses to replace
-      # its own entries, plus the two page keys it binds. Sections, repo paths
-      # and every other keybinding belong to the user and stay.
-      [ -f "$GHDASH_CFG" ] && python3 -c 'import yaml' 2>/dev/null || return 0
-      py "$GHDASH_CFG" <<'PY' && say "gh-dash keybindings removed"
-import sys, yaml
-p = sys.argv[1]
-cfg = yaml.safe_load(open(p)) or {}
-MANAGED = ("review (tuicr)", "tree diff", "agent review", "open in browser")
-kbs = cfg.get("keybindings") or {}
-before = repr(kbs)
-for scope in ("prs", "issues"):
-    if scope in kbs:
-        kbs[scope] = [k for k in kbs[scope] or [] if k.get("name") not in MANAGED]
-        if not kbs[scope]:
-            del kbs[scope]
-if "universal" in kbs:
-    kbs["universal"] = [k for k in kbs["universal"] or []
-                        if k.get("builtin") not in ("pageUp", "pageDown")]
-    if not kbs["universal"]:
-        del kbs["universal"]
-if repr(kbs) == before:
-    sys.exit(1)
-if kbs:
-    cfg["keybindings"] = kbs
-else:
-    cfg.pop("keybindings", None)
-yaml.safe_dump(cfg, open(p, "w"), sort_keys=False, default_flow_style=False, width=200)
-PY
-      ;;
+    delta) apply_delta remove ;;
+    gh_dash) apply_ghdash remove ;;
     tuicr) strip_block "$BEGIN" "$END" "$HOME/.config/tuicr/config.toml" && say "tuicr: managed block removed" ;;
     # Left behind, the yazi regions keep routing markdown at acstack-md.
     yazi) strip_block "$BEGIN" "$END" "$HOME/.config/yazi/yazi.toml" "$HOME/.config/yazi/keymap.toml" \
@@ -158,7 +239,9 @@ acstack_tw_main() {
     # not an error. Say so anyway: the alternative is a run that looks like it
     # read your settings and did not.
     [ -f "$CFG" ] || say "no config at $CFG, so every setting takes its default"
-    [ "$(cfg_get enabled true)" = "true" ] \
+    local workspace_enabled
+    workspace_enabled=$(cfg_get enabled true) || exit 1
+    [ "$workspace_enabled" = true ] \
       || say "terminal workspace disabled in config, so every component is turned off"
     if on herdr && ! have herdr; then
       # herdr ships an installer that picks the right build and verifies a
@@ -172,7 +255,7 @@ acstack_tw_main() {
     on diffnav && install_binary fzf junegunn/fzf linux_amd64
     on lazygit && install_binary lazygit jesseduffield/lazygit linux_x86_64
     # The master switch off means nothing of the workspace stays, helpers included.
-    if [ "$(cfg_get enabled true)" = "true" ]; then write_helpers; else rm -f "$BIN"/acstack-*; fi
+    if [ "$workspace_enabled" = true ]; then write_helpers; else rm -f "$BIN"/acstack-*; fi
     # A component switched off loses what an earlier apply wrote for it, so
     # enabled: false plus apply is the one way to turn anything off.
     for c in $COMPONENTS; do on "$c" || turn_off "$c"; done
@@ -187,7 +270,7 @@ acstack_tw_main() {
     on gh_dash   && apply_ghdash
     on harlequin && apply_harlequin
     on rex       && apply_rex
-    if [ "$(cfg_get enabled true)" = "true" ]; then
+    if [ "$workspace_enabled" = true ]; then
       echo "done. open a herdr session and press prefix+? to see the keymap"
     else
       echo "done. enabled is false, so every component is off and the helpers are gone"
@@ -258,11 +341,13 @@ PY
       echo "$comp is not a component. usage: setup.sh disable <$(echo $COMPONENTS | tr ' ' '|')>" >&2
       exit 1 ;;
     esac
+    require_yaml
     cfg_set_disabled "$comp" || exit 1
     say "$comp.enabled: false written to $CFG"
     acstack_tw_main apply
     ;;
   uninstall)
+    require_yaml
     for c in $COMPONENTS; do turn_off "$c"; done
     # By prefix, which is why helpers are named acstack-*: anything this
     # script ever wrote goes, including helpers retired in an older version.

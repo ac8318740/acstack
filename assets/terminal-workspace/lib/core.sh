@@ -1,12 +1,49 @@
 have() { command -v "$1" >/dev/null 2>&1; }
 
 require_yaml() {
-  python3 -c 'import yaml' 2>/dev/null && return 0
-  echo "PyYAML is required to read $CFG" >&2
-  echo "Install it (pip install --user pyyaml) and run again. Refusing to" >&2
-  echo "continue, because without it every setting falls back to a default" >&2
-  echo "and your config is silently ignored." >&2
-  exit 1
+  python3 -c 'import yaml' 2>/dev/null || {
+    echo "PyYAML is required to read $CFG (pip install --user pyyaml)" >&2
+    exit 1
+  }
+  py "${1:-$CFG}" "$SCRIPT_DIR"/../{terminal-workspace,pi-setup}/config.example.yaml <<'PY' || exit 1
+import os, sys, yaml
+path, *examples = sys.argv[1:]
+if not os.path.lexists(path):
+    sys.exit(0)
+
+# A repeated switch is ambiguous even when the parser accepts it.
+class Config(yaml.SafeLoader):
+    def construct_mapping(self, node, deep=False):
+        keys = [k.value for k, _ in node.value]
+        if len(keys) != len(set(keys)):
+            sys.exit(f"{path}: duplicate mapping key at line {node.start_mark.line + 1}")
+        return super().construct_mapping(node, deep)
+
+try:
+    with open(path) as f:
+        config = yaml.load(f, Loader=Config)
+except (OSError, yaml.YAMLError, UnicodeError) as error:
+    sys.exit(f"Cannot read {path}: {error}")
+if config is None:
+    sys.exit(0)  # An empty file uses the defaults.
+# A misspelled switch can uninstall a package. The examples identify the
+# switches; pi.settings has its own validation and accepts bare `off`.
+def validate(section, defaults, prefix=''):
+    if not isinstance(section, dict):
+        sys.exit(f"{path}: expected a mapping for {prefix.rstrip('.') or 'the config'}")
+    for key, default in defaults.items():
+        if key not in section:
+            continue
+        value = section[key]
+        if isinstance(default, bool) and not isinstance(value, bool):
+            sys.exit(f"{path}: {prefix}{key} must be true or false")
+        if isinstance(default, dict) and value is not None and prefix + key != 'pi.settings':
+            validate(value, default, prefix + key + '.')
+
+for example in examples:
+    with open(example) as f:
+        validate(config, yaml.safe_load(f))
+PY
 }
 
 arch_supported() {
@@ -49,8 +86,9 @@ enabled_default() {  # enabled_default <component>
 COMPONENTS="herdr gh_dash diffnav delta tuicr lazygit harlequin neovim rex yazi markdown remote"
 
 on() {  # on <component> - true when the master switch and the component are both on
-  [ "$(cfg_get enabled true)" = "true" ] \
-    && [ "$(cfg_get "$1.enabled" "$(enabled_default "$1")")" = "true" ]
+  local active
+  active=$(cfg_get "$1.enabled" "$(enabled_default "$1")") || exit 1
+  [ "$workspace_enabled" = true ] && [ "$active" = true ]
 }
 
 strip_block() {  # strip_block <begin> <end> <file>... - true when a block was removed
@@ -74,12 +112,16 @@ PY
 cfg_set_disabled() {  # cfg_set_disabled <component>
   mkdir -p "$(dirname "$CFG")"
   py "$CFG" "$1" <<'PY'
-import os, re, sys
+import os, re, sys, yaml
 p, comp = sys.argv[1:]
 t = open(p).read() if os.path.isfile(p) else ""
+expected = yaml.safe_load(t) or {}
+present = comp in expected
+has_switch = 'enabled' in (expected.get(comp) or {})
+expected[comp] = {**(expected.get(comp) or {}), 'enabled': False}
 m = re.search(r"(?m)^%s:[ \t]*(#.*)?\n" % re.escape(comp), t)
 if not m:
-    if re.search(r"(?m)^%s:" % re.escape(comp), t):
+    if present:
         sys.exit("%s in %s is not a plain block; set %s.enabled: false by hand" % (comp, p, comp))
     t += ("" if t.endswith("\n") or not t else "\n") + "%s:\n  enabled: false\n" % comp
 else:
@@ -89,8 +131,12 @@ else:
     block, n = re.subn(r"(?m)^([ \t]+enabled:[ \t]*)[^#\n]*?([ \t]*(#.*)?)$",
                        r"\g<1>false\g<2>", t[m.end():end], count=1)
     if not n:
+        if has_switch:
+            sys.exit(f"Cannot safely edit {p}; set {comp}.enabled: false by hand")
         block = "  enabled: false\n" + block
     t = t[:m.end()] + block + t[end:]
+if yaml.safe_load(t) != expected:
+    sys.exit(f"Cannot safely edit {p}; set {comp}.enabled: false by hand")
 open(p, "w").write(t)
 PY
 }
@@ -235,7 +281,7 @@ write_helpers() {
   # Helpers this script used to write and no longer does. Upgrading otherwise
   # leaves them on PATH, shadowing nothing but confusing everything.
   rm -f "$BIN"/acstack-files "$BIN"/acstack-files-tab "$BIN"/acstack-bridge \
-        "$BIN"/acstack-yazi-tab "$BIN"/acstack-tab "$BIN"/acstack-renumber
+        "$BIN"/acstack-yazi-tab "$BIN"/acstack-tab "$BIN"/acstack-renumber "$BIN"/acstack-md-lib
 
   local src name written=()
   for src in "$SCRIPT_DIR"/helpers/acstack-*; do

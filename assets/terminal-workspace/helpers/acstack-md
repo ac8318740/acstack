@@ -15,29 +15,17 @@
 # While reading, b opens the page in that browser and # switches between the
 # rendered document and its source with line numbers. $ACSTACK_MD_BROWSER_KEY
 # and $ACSTACK_MD_LINE_NUMBERS_KEY move them.
-#
-# Text, not images, is deliberate: herdr emits the kitty graphics protocol and
-# no terminal reachable from Windows or Android renders that, and e-ink panels
-# render text far better than bitmaps anyway. Installed by acstack.
 set -uo pipefail
 
 PORT="${ACSTACK_MD_PORT:-6419}"
-# Named rather than inherited from an ambient $AGENT_BROWSER_CDP, for the
-# reason acstack-open gives at its own bridge branch: leaning on the ambient
-# one launches a headless Chrome nobody can see and calls it success.
+# An ambient AGENT_BROWSER_CDP can target an invisible headless browser.
 BRIDGE="${ACSTACK_BRIDGE_URL:-http://127.0.0.1:19988}"
 OPENER="${ACSTACK_OPENER_URL:-http://127.0.0.1:19989}"
-# The opener refuses anything without this, so its absence is the same as the
-# opener being down - which is exactly how the route probe treats it.
 OPENER_TOKEN="${ACSTACK_HOME:-$HOME/.acstack}/opener.token"
 SERVE=0; ONLY=0; PREVIEW=0; HTML=0; BROWSER=0; NUMBERED=0; TOGGLE=0
 usage() { echo "usage: acstack-md [--preview] [--numbered] [--toggle-line-numbers] [--diagram N] [--serve|--html|--browser] FILE.md" >&2; exit 1; }
-# The preview pane and the key that flips it are two processes that never meet,
-# so the choice between the rendered view and the source lives in a file both
-# of them can find. One name, defined once, is what keeps them agreeing.
+# The preview and toggle run in separate processes.
 LINE_NUMBER_FLAG="${XDG_STATE_HOME:-$HOME/.local/state}/acstack/md-line-numbers"
-# A loop rather than a fixed order, so --preview composes with --diagram and
-# a caller can pass them either way round.
 while [ $# -gt 0 ]; do
 case "$1" in
   --serve)   SERVE=1; shift ;;
@@ -52,51 +40,28 @@ case "$1" in
   *)         break ;;
 esac
 done
-# The toggle names no file: it changes what the next preview will draw and has
-# nothing to draw itself. So it answers here, before the file check below.
 if [ "$TOGGLE" = "1" ]; then
 if [ -e "$LINE_NUMBER_FLAG" ]; then
   rm -f "$LINE_NUMBER_FLAG"
   echo "acstack-md: markdown previews render again"
 else
-  # A machine that has never had a state directory is every machine the
-  # first time, so make it rather than fail on it.
   mkdir -p "$(dirname "$LINE_NUMBER_FLAG")" && : > "$LINE_NUMBER_FLAG" \
     || { echo "acstack-md: could not write $LINE_NUMBER_FLAG" >&2; exit 1; }
   echo "acstack-md: markdown previews show source with line numbers"
 fi
 exit 0
 fi
-# --preview, --serve and --html are three answers to the same question - where
-# does this end up - so at most one can be true. A preview pane is somewhere to
-# read, not somewhere to run a server or hand a document out of.
 if [ $((SERVE + PREVIEW + HTML + BROWSER)) -gt 1 ]; then
 echo "acstack-md: --preview, --serve, --html and --browser do different things - pick one" >&2
 exit 1
 fi
-# --numbered answers a different question - which of the two views - so it
-# composes with --preview and with nothing else. The others all want the
-# rendered document, and numbered source is not one.
 if [ "$NUMBERED" = "1" ] && [ $((SERVE + HTML + BROWSER)) -gt 0 ]; then
 echo "acstack-md: --numbered prints the source, so --serve, --html and --browser have nothing to render" >&2
 exit 1
 fi
-# The flag is what the file manager's key flips, and the pane is the only
-# place it applies: every other route was asked for a rendered document by
-# name, and the opener menu lists the numbered read as its own entry.
-#
-# --diagram is the exception the pane itself holds. It names one drawing to
-# show, which is a different question from which of the two views the pane is
-# on, and a reader who left the flag set and then asked for a diagram still
-# wants the diagram. So an explicit --diagram outranks the flag. An explicit
-# --numbered still wins over it, for the same reason in the other direction.
+# The toggle affects only previews. An explicit diagram request wins.
 if [ "$PREVIEW" = "1" ] && [ "$ONLY" = "0" ] && [ -e "$LINE_NUMBER_FLAG" ]; then NUMBERED=1; fi
-# Node labels set a diagram's width, so padding cannot rescue a wide one.
-# Tightening still buys roughly a third of the height back.
 PAD="${ACSTACK_MD_PAD:--x 2 -y 2}"
-# A caller that exports COLUMNS means it, so it wins outright. tput reads
-# COLUMNS too, ahead of terminfo, but that is a side effect worth naming
-# rather than resting on - it goes when TERM is unset and tput fails.
 case "${COLUMNS:-}" in
 ''|*[!0-9]*) COLS=$(tput cols 2>/dev/null || echo 80) ;;
 *)           COLS="$COLUMNS" ;;
@@ -104,53 +69,210 @@ esac
 [ "$COLS" -gt 0 ] 2>/dev/null || COLS=80
 FILE="${1:-}"
 [ -n "$FILE" ] && [ -f "$FILE" ] || usage
-# One place to clean up, so no exit path leaks a temp file.
-trap "rm -f /tmp/acstack-md.$$.md /tmp/acstack-md-out.$$.md /tmp/acstack-md-art.$$.* /tmp/acstack-md-keys.$$" EXIT
+# Browser and HTML routes exec Python and need no temporary files.
+if [ $((SERVE + HTML + BROWSER)) -eq 0 ]; then
+  work=$(mktemp -d) || exit 1
+  trap 'rm -rf -- "$work"' EXIT
+  KEYS="$work/keys"
+fi
 
-# Wanting a document in a browser happens while reading it, so the key belongs
-# in the pager rather than before or after one.
-#
-# less has no action that runs a fixed command, and its one shell escape
-# expands % to the file it was handed - which here is the rendered temp copy,
-# not the markdown someone asked for. So the key quits instead: lesskey's quit
-# action takes the first character of its extra string as the exit status, and
-# "A" is 65, a value less never returns of its own accord. Nothing has to be
-# passed through the binding, because this script already knows the file.
+# less knows only the rendered copy. Its quit action passes A or B as an
+# exit status so the shell can reopen the original Markdown file.
 BROWSE_STATUS=65
 BROWSE_KEY="${ACSTACK_MD_BROWSER_KEY:-b}"
-# The same trick a second time, for the other thing a reader wants mid-document.
-# Wanting a line number happens while reading too - that is the moment you are
-# about to quote one - and by then the file list with its own binding is not in
-# front of you. So the key means the same thing in both places.
 NUMBER_STATUS=66
 NUMBER_KEY="${ACSTACK_MD_LINE_NUMBERS_KEY:-#}"
-KEYS="/tmp/acstack-md-keys.$$"
 
-SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-. "$SCRIPT_DIR/acstack-md-lib"
+emit() {
+local f="$1" nk rc; shift
+if [ "$PREVIEW" = "1" ]; then cat "$f"; return; fi
+case "${1:-}" in
+  less|*/less)
+    # less 582+ reads LESSKEYIN. Escape only a leading # (a comment);
+    # escaping b would bind Backspace.
+    case "$NUMBER_KEY" in
+      '#'*) nk="\\$NUMBER_KEY" ;;
+      *)    nk="$NUMBER_KEY" ;;
+    esac
+    { printf '#command\n'
+      printf '%s quit A\n' "$BROWSE_KEY"
+      printf '%s quit B\n' "$nk"
+    } > "$KEYS"
+    LESSKEYIN="$KEYS" "$@" "$f"
+    rc=$?
+    if [ "$rc" = "$BROWSE_STATUS" ]; then
+      "$0" --browser "$FILE"
+      exit $?
+    fi
+    if [ "$rc" = "$NUMBER_STATUS" ]; then
+      if [ "$NUMBERED" = "1" ]; then "$0" "$FILE"; else "$0" --numbered "$FILE"; fi
+      exit $?
+    fi
+    ;;
+  *) "$@" "$f" ;;
+esac
+}
+
+# Restore wide diagrams after glow wraps the prose.
+splice() {
+ACSTACK_PREVIEW="$PREVIEW" python3 - "$1" <<'PY'
+import os, pathlib, re, sys
+f = pathlib.Path(sys.argv[1])
+preview = os.environ.get("ACSTACK_PREVIEW") == "1"
+lines = []
+for line in f.read_text().split("\n"):
+  m = re.search(r"\x00ACSTACKART(\d+)\x00", line)
+  if not m:
+      lines.append(line); continue
+  art = f.parent / f'art.{m.group(1)}'
+  lines.append(re.sub(r"\x00ACSTACKART\d+\x00", f"Diagram {m.group(1)}:", line))
+  if art.exists():
+      # Art too wide for the pane would spill past it, so a preview pane
+      # keeps the placeholder and leaves the drawing to a full-width read.
+      if not preview:
+          lines.extend("  " + l for l in art.read_text().splitlines())
+      art.unlink()
+f.write_text("\n".join(lines) + "\n")
+PY
+}
+
+numbered() {  # numbered <file> -> stdout
+local total width avail
+total=$(awk 'END { print NR }' "$1")
+width=${#total}
+[ "$width" -lt 3 ] && width=3
+if [ "$PREVIEW" = "1" ]; then
+  # A wrapped line makes the gutter lie about which source line you are
+  # looking at, and a pane has no arrow keys to pan with, so it chops.
+  avail=$((COLS - width - 2))
+  [ "$avail" -lt 1 ] && avail=1
+  awk -v w="$width" -v a="$avail" \
+    '{ printf "%" w "d  %s\n", NR, substr($0, 1, a) }' "$1"
+else
+  awk -v w="$width" '{ printf "%" w "d  %s\n", NR, $0 }' "$1"
+fi
+}
+
+
+serve_or_html() {
+if [ "$SERVE" = "1" ] || [ "$HTML" = "1" ]; then
+MODE=serve; NAME=acstack-md-serve
+if [ "$HTML" = "1" ]; then MODE=html; NAME=acstack-md-html; fi
+if [ "${ACSTACK_MD_OPENER:-0}" = "1" ] && [ "$HTML" = "1" ]; then MODE=opener; fi
+exec -a "$NAME" python3 - "$FILE" "$PORT" "$MODE" <<'PY'
+import html, http.server, os, pathlib, re, socketserver, sys
+try:
+  import markdown
+except ImportError:
+  sys.exit("acstack-md: needs the python markdown package: pip install --user markdown")
+
+src, port, MODE = pathlib.Path(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
+VENDOR = pathlib.Path(os.environ.get("ACSTACK_HOME") or pathlib.Path.home() / ".acstack") / "cache/mermaid.min.js"
+
+CSS = """*{box-sizing:border-box}body{max-width:54rem;margin:0 auto;padding:2rem 1.25rem;
+font:16px/1.65 -apple-system,Segoe UI,system-ui,sans-serif;color:#1a1a1a;background:#fff}
+h1,h2,h3{line-height:1.25;margin:2rem 0 .75rem}h1{font-size:1.9rem}h2{font-size:1.45rem}
+code{font:14px/1.5 ui-monospace,Consolas,monospace;background:#f2f2f2;padding:.15em .35em;border-radius:3px}
+pre{background:#f7f7f7;padding:1rem;border-radius:6px;overflow-x:auto}pre code{background:none;padding:0}
+pre.mermaid{background:none;text-align:center}table{border-collapse:collapse;width:100%}
+th,td{border:1px solid #ddd;padding:.4rem .6rem;text-align:left}
+blockquote{margin:1rem 0;padding:.1rem 1rem;border-left:3px solid #ccc;color:#555}
+img{max-width:100%}
+@media(prefers-color-scheme:dark){body{background:#151515;color:#e6e6e6}
+code{background:#242424}pre{background:#1d1d1d}th,td{border-color:#333}
+blockquote{border-color:#444;color:#aaa}}"""
+
+def render():
+  body = markdown.markdown(src.read_text(),
+      extensions=["fenced_code", "tables", "toc", "sane_lists"])
+  # mermaid.js wants <pre class="mermaid">, not a highlighted code block.
+  body = re.sub(r'<pre><code class="language-mermaid">(.*?)</code></pre>',
+                lambda m: '<pre class="mermaid">' + html.unescape(m.group(1)) + "</pre>",
+                body, flags=re.S)
+  # Standalone HTML needs a CDN. The opener serves or redirects /mermaid.js;
+  # --serve can answer that path only with a vendored copy.
+  js = ('<script src="/mermaid.js"></script>'
+        if MODE == "opener" or (MODE == "serve" and VENDOR.exists()) else
+        '<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>')
+  return f"""<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{html.escape(src.name)}</title><style>{CSS}</style></head><body>
+{body}
+{js}
+<script>mermaid.initialize({{startOnLoad:true,securityLevel:"loose",
+theme:matchMedia("(prefers-color-scheme:dark)").matches?"dark":"default"}});</script>
+</body></html>""".encode()
+
+if MODE in ("html", "opener"):
+  sys.stdout.buffer.write(render())
+  raise SystemExit
+
+class H(http.server.BaseHTTPRequestHandler):
+  def do_GET(self):
+      if self.path == "/mermaid.js" and VENDOR.exists():
+          body, ctype = VENDOR.read_bytes(), "application/javascript"
+      else:
+          body, ctype = render(), "text/html; charset=utf-8"   # re-read: edits show on reload
+      self.send_response(200)
+      self.send_header("Content-Type", ctype)
+      self.send_header("Content-Length", str(len(body)))
+      self.send_header("Cache-Control", "no-store")
+      self.end_headers()
+      self.wfile.write(body)
+  def log_message(self, *a): pass
+
+socketserver.TCPServer.allow_reuse_address = True
+def holder(port):
+  """pid and command line of whatever is listening, best effort."""
+  import subprocess
+  try:
+      out = subprocess.run(["ss", "-ltnpH", f"sport = :{port}"],
+                           capture_output=True, text=True, timeout=3).stdout
+      pid = re.search(r"pid=(\d+)", out)
+      if not pid:
+          return None, None
+      pid = pid.group(1)
+      cmd = pathlib.Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode()
+      return pid, cmd.strip()
+  except Exception:
+      return None, None
+
+try:
+  srv = socketserver.TCPServer(("127.0.0.1", port), H)
+except OSError as e:
+  pid, cmd = holder(port)
+  msg = [f"port {port} is busy: {e}"]
+  if pid:
+      mine = "acstack-md-serve" in cmd or "acstack-md" in cmd
+      msg.append(f"  held by pid {pid}: {cmd[:90]}")
+      msg.append(f"  stop it with:  kill {pid}" if mine else
+                 f"  not acstack-md. use another port:  ACSTACK_MD_PORT=<n> acstack-md --serve ...")
+  else:
+      msg.append("  could not identify the holder. try:  ss -ltnp | grep " + str(port))
+  sys.exit("\n".join(msg))
+url = f"http://localhost:{port}"
+# OSC 8 makes it ctrl+clickable; the bare URL below covers terminals without it.
+sys.stderr.write(f"\033]8;;{url}\033\\{src.name}\033]8;;\033\\  {url}\n")
+sys.stderr.write("  reload the page after editing. ctrl+C to stop.\n")
+if not VENDOR.exists():
+  sys.stderr.write("  note: mermaid.js not vendored, falling back to CDN\n")
+try: srv.serve_forever()
+except KeyboardInterrupt: pass
+PY
+fi
+
+}
 
 if [ "$NUMBERED" = "1" ]; then
-numbered "$FILE" > /tmp/acstack-md.$$.md
-# -S chops rather than wraps, so the arrow keys pan across a long line
-# instead of the gutter losing its column. emit sends a pane straight to
-# stdout and keeps the browser key working in the pager, both unchanged.
-emit /tmp/acstack-md.$$.md less -SR
+numbered "$FILE" > "$work/source.md"
+emit "$work/source.md" less -SR
 exit 0
 fi
 
-# --browser names a destination rather than a rendering: work out where the
-# browser actually is, then pick the delivery that reaches it. acstack-open
-# already answers that question for URLs, so ask it rather than deciding the
-# same thing twice and drifting from it later.
 if [ "$BROWSER" = "1" ]; then
 case "$(command -v acstack-open >/dev/null 2>&1 && acstack-open --why 2>/dev/null)" in
   opener)
-    # The opener stores the document on the laptop and serves it to the
-    # browser there, so the page still works once this machine stops
-    # answering - and a re-render of the same file updates the tab already
-    # showing it instead of stacking up a second one. That reuse is why the
-    # key has to be stable per file: it is the absolute path, hex-encoded
-    # because a path may hold anything a URL cannot.
+    # A stable URL-safe path lets the opener reuse the same tab.
     tok=$(cat "$OPENER_TOKEN" 2>/dev/null || true)
     if [ -z "$tok" ]; then
       echo "acstack-md: no opener token at $OPENER_TOKEN." >&2
@@ -162,21 +284,12 @@ case "$(command -v acstack-open >/dev/null 2>&1 && acstack-open --why 2>/dev/nul
     hex() { od -An -v -tx1 | tr -d ' \n'; }
     key=$(printf '%s' "$(cd "$(dirname "$FILE")" && pwd -P)/$(basename "$FILE")" | hex)
     name=$(basename "$FILE")
-    # Vendored mermaid, uploaded once so diagrams draw without reaching a
-    # CDN. Best effort throughout: the opener redirects to the CDN when it
-    # has no copy, so a failure here costs nothing but an outbound fetch.
     vendored="${ACSTACK_HOME:-$HOME/.acstack}/cache/mermaid.min.js"
-    # tr, because whitespace inside JSON carries no meaning and a match that
-    # depends on its absence is a match waiting to break. Same reasoning as
-    # acstack-open's /json/list check.
     if [ -s "$vendored" ] && ! curl -fsS -m 3 -H "X-ACStack-Token: $tok" \
          "$OPENER/health" 2>/dev/null | tr -d '[:space:]' | grep -q '"mermaid":true'; then
       curl -fsS -m 60 -X POST -H "X-ACStack-Token: $tok" \
         --data-binary "@$vendored" "$OPENER/asset/mermaid.js" >/dev/null 2>&1 || true
     fi
-    # The opener answers with what it did, and that answer is what success
-    # means - it says whether a tab was opened or a live one reused. An exit
-    # status of 0 is not a page that arrived.
     answer=$(ACSTACK_MD_OPENER=1 "$0" --html "$FILE" \
       | curl -fsS -m 60 -X POST -H "X-ACStack-Token: $tok" \
           -H 'Content-Type: text/html; charset=utf-8' --data-binary @- \
@@ -195,35 +308,11 @@ case "$(command -v acstack-open >/dev/null 2>&1 && acstack-open --why 2>/dev/nul
     exit 1
     ;;
   bridge)
-    # Under `herdr --remote` the tunnel runs laptop-to-here, so nothing over
-    # there can open a port on this machine and a link to localhost:6419
-    # names the wrong localhost. Hand the whole document down the CDP link
-    # that is already open instead, and let Chrome hold it. That is also why
-    # --html exists: a document travels, a port does not.
-    #
-    # $0 is the path bash resolved this script to - absolute when it came off
-    # PATH - so the page pushed is the one --html renders, not a second copy
-    # of the renderer that can disagree with it.
+    # Remote Chrome cannot reach this host's localhost. Send the whole page.
     html=$("$0" --html "$FILE") || exit 1
-    # base64 because the document is full of quotes and newlines and has to
-    # survive being a JavaScript string literal. tr rather than `base64 -w0`,
-    # which is GNU-only.
     payload=$(printf '%s' "$html" | base64 | tr -d '\n')
-    # A tab of its own, and never over a page that is already there. The
-    # extension attaches per tab through chrome.debugger, and rewriting a
-    # real document detaches it - measured: pushing over an https page left
-    # /json/list empty and the bridge unusable until it was armed again by
-    # hand. A fresh about:blank tab survives the same rewrite, because the
-    # document being replaced has the same origin. So the armed tab is left
-    # exactly as it was, and this writes into a new one.
-    #
-    # The default session deliberately, as acstack-open explains: the relay
-    # takes one CDP client at a time, so a session of our own could not
-    # connect while an agent holds it.
-    #
-    # The last expression is the page title, so the browser answers with
-    # what it is now holding. That answer is what success means here - a
-    # command that exited 0 is not a page that arrived.
+    # Rewriting an existing page detaches chrome.debugger. Use a new blank
+    # tab in the default session (one CDP client) and verify the page title.
     project_root="$PWD"
     while [ "$project_root" != / ] && [ ! -d "$project_root/.acstack" ]; do
       project_root=$(dirname "$project_root")
@@ -237,15 +326,7 @@ case "$(command -v acstack-open >/dev/null 2>&1 && acstack-open --why 2>/dev/nul
     landed=$(printf 'const b64="%s";const doc=new TextDecoder().decode(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)));document.open();document.write(doc);document.close();document.title;\n' \
                "$payload" \
                | timeout 60 agent-browser "${browser_args[@]}" --cdp "$BRIDGE" eval --stdin 2>/dev/null)
-    # Writing into the tab is only half of it. A tab created over CDP is
-    # created in the background, so it has to be brought forward or the page
-    # is real, correct, and never seen - which is exactly how this first went
-    # wrong. agent-browser carries Page.bringToFront on its tab switch, so
-    # switch to the tab just written into, which is the one it already has
-    # selected. Best effort: a page in a background tab still beats an error.
-    # The arrow marks the active tab, which is the one just written into.
-    # Taking the first line instead would raise whatever sits at index 0 -
-    # somebody else's tab, and the page still unseen.
+    # CDP creates background tabs. Switch to the arrow-marked tab to raise it.
     idx=$(timeout 20 agent-browser "${browser_args[@]}" --cdp "$BRIDGE" tab list 2>/dev/null \
             | grep -m1 -- "$(printf '\342\206\222')" \
             | sed -n 's/.*\[\([0-9][0-9]*\)\].*/\1/p')
@@ -272,9 +353,9 @@ serve_or_html
 
 
 # Terminal render: swap each mermaid fence for its text drawing, then page it.
-ACSTACK_COLS="$COLS" ACSTACK_PAD="$PAD" ACSTACK_ONLY="$ONLY" ACSTACK_RUN="$$" \
+ACSTACK_COLS="$COLS" ACSTACK_PAD="$PAD" ACSTACK_ONLY="$ONLY" TMPDIR="$work" \
 ACSTACK_PREVIEW="$PREVIEW" \
-python3 - "$FILE" <<'PY' > /tmp/acstack-md.$$.md 2>/dev/null
+python3 - "$FILE" <<'PY' > "$work/source.md" 2>/dev/null
 import os, pathlib, re, shlex, shutil, subprocess, sys, tempfile
 text = pathlib.Path(sys.argv[1]).read_text()
 # "$HOME/..." rather than the absolute path: shorter, and unlike ~'/x y'
@@ -345,10 +426,7 @@ def repl(m):
       # glow wraps whatever it renders, and wrapped box-drawing art is
       # noise. Emit a marker instead and splice the raw art back in after
       # glow has run, so prose wraps to the pane and the diagram does not.
-      run = os.environ.get("ACSTACK_RUN") or str(os.getpid())
-      # /tmp, not gettempdir(): the shell trap and the splicer both look
-      # there, and a stray $TMPDIR would hide the art from either.
-      art_path = pathlib.Path(f"/tmp/acstack-md-art.{run}.{n}")
+      art_path = pathlib.Path(os.environ['TMPDIR']) / f'art.{n}'
       art_path.write_text(art + "\n")
       # The arrow keys belong to the pager. A preview pane has none, and
       # opening the file is what draws the diagram there.
@@ -366,12 +444,12 @@ PY
 
 if [ "$ONLY" != "0" ]; then
 # -S chops instead of wrapping: arrow keys scroll sideways.
-emit /tmp/acstack-md.$$.md less -SR
+emit "$work/source.md" less -SR
 elif command -v glow >/dev/null 2>&1; then
 # glow drops all styling when stdout is not a terminal, and its output has
 # to be captured to splice the diagrams into, so it runs under a pty.
 ACSTACK_COLS="$COLS" ACSTACK_STYLE="${ACSTACK_MD_STYLE:-}" \
-  python3 - /tmp/acstack-md.$$.md /tmp/acstack-md-out.$$.md <<'PY'
+  python3 - "$work/source.md" "$work/out.md" <<'PY'
 import fcntl, os, pathlib, pty, re, struct, subprocess, sys, termios
 src, dst = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 cols = int(os.environ.get("ACSTACK_COLS") or 80)
@@ -403,9 +481,9 @@ text = re.sub(r"\x1b\][01][01];\?(\x07|\x1b\\)", "", text)
 text = re.sub(r"\x1b\[6n", "", text)
 dst.write_text(text)
 PY
-splice /tmp/acstack-md-out.$$.md
-emit /tmp/acstack-md-out.$$.md ${PAGER:-less -SR}
+splice "$work/out.md"
+emit "$work/out.md" ${PAGER:-less -SR}
 else
-splice /tmp/acstack-md.$$.md
-emit /tmp/acstack-md.$$.md ${PAGER:-less -R}
+splice "$work/source.md"
+emit "$work/source.md" ${PAGER:-less -R}
 fi

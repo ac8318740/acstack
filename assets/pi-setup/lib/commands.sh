@@ -96,25 +96,33 @@ upgrade_one() {  # upgrade_one <name>
   esac
 }
 
-pi_on() { [ "$(cfg_get pi.enabled true)" = "true" ]; }
+pi_on() {
+  local active
+  active=$(cfg_get pi.enabled true) || exit 1
+  [ "$active" = true ]
+}
 
 # pi used to be a terminal-workspace component. Move its settings and its
 # record of what it changed, once, so nothing apply did before is forgotten.
 # A block switched off there moves too, so it stays off here; the old example
 # shipped one with enabled: false, and the old component treated a missing key as off.
 migrate_from_tw() {
-  if [ ! -e "$CFG" ] && grep -q '^pi:' "$TW_CFG" 2>/dev/null; then
-    mkdir -p "$(dirname "$CFG")"
-    py "$TW_CFG" "$CFG" <<'PY'
-import re, sys
-m = re.search(r"(?ms)^pi:.*?(?=^\S+:|\Z)", open(sys.argv[1]).read())
-block = m.group(0).rstrip() + "\n"
-# The old component started off, so a block with no enabled key meant off.
-if not re.search(r"(?m)^[ \t]+enabled:", block):
-    block = block.replace("pi:", "pi:\n  enabled: false", 1)
-open(sys.argv[2], "w").write("# Moved from terminal-workspace.yaml by pi-setup.\n" + block)
+  if [ ! -e "$CFG" ] && [ -e "$TW_CFG" ]; then
+    require_yaml "$TW_CFG"
+    py "$TW_CFG" "$CFG" <<'PY' || exit 1
+import pathlib, sys, yaml
+src, dst = map(pathlib.Path, sys.argv[1:])
+old = yaml.safe_load(src.read_text()) or {}
+if 'pi' in old:
+    config = {'pi': {'enabled': False, **(old['pi'] or {})}}
+    block = yaml.safe_dump(config, sort_keys=False)
+    if yaml.safe_load(block) != config:
+        sys.exit(f"Could not migrate pi settings from {src}")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    with dst.open('x') as f:
+        f.write('# Moved from terminal-workspace.yaml by pi-setup.\n' + block)
+    print(f"  pi settings moved from {src} to {dst}; delete the pi block there")
 PY
-    say "pi settings moved from $TW_CFG to $CFG; delete the pi block there"
   fi
   if [ ! -e "$PI_OWNED" ] && [ -e "$TW_OWNED" ]; then
     mkdir -p "$(dirname "$PI_OWNED")"
@@ -127,7 +135,7 @@ acstack_pi_main() {
   # status and outdated only read, so they read the old record where it still sits.
   case "$ACTION" in
     status|outdated) [ -e "$PI_OWNED" ] || [ ! -e "$TW_OWNED" ] || PI_OWNED="$TW_OWNED" ;;
-    *) migrate_from_tw ;;
+    apply|upgrade|disable|uninstall) require_yaml; migrate_from_tw ;;
   esac
   case "$ACTION" in
   status)
@@ -156,7 +164,6 @@ acstack_pi_main() {
       || say "pi login: not logged in - run pi, then /login"
     ;;
   apply)
-    require_yaml
     arch_supported || exit 1
     [ -f "$CFG" ] || say "no config at $CFG, so every setting takes its default"
     if pi_on; then
@@ -177,7 +184,6 @@ acstack_pi_main() {
     exit 0
     ;;
   upgrade)
-    require_yaml
     shift
     names="$*"
     [ -n "$names" ] || names=$(outdated_report | awk -F'\t' '$1=="stale"{print $2}')

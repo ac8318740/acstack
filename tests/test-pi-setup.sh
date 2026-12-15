@@ -860,11 +860,29 @@ PYBRIDGE
     no "question bridge honors PI_CODING_AGENT_DIR and cleans up there"
   fi
   rm -f "$bridge"
+  echo "invalid config cannot remove packages or move the ownership record"
+  IHOME="$IWORK/invalid-home"
+  mkdir -p "$IHOME/.acstack" "$IHOME/.pi/agent"
+  ICFG="$IHOME/.acstack/pi-setup.yaml"
+  old="$IHOME/.acstack/terminal-workspace.yaml"
+  record="$IHOME/.acstack/terminal-workspace.pi.json"
+  printf '{"files": []}\n' > "$record"
+  for path in "$ICFG" "$old"; do
+    for bad in 'pi: [' 'pi: {enabled: typo}' 'pi: {web_access: typo}' '[]'; do
+      echo "$bad" > "$path"
+      if ! iw apply >/dev/null && [ -f "$record" ] && [ ! -e "$IHOME/pi.log" ] \
+         && [ ! -e "$IHOME/npm.log" ] && [ "$(cat "$path")" = "$bad" ] \
+         && { [ "$path" = "$ICFG" ] || [ ! -e "$ICFG" ]; }; then
+        ok "invalid ${path##*/} leaves pi alone ($bad)"
+      else no "invalid ${path##*/} changed pi ($bad)"; fi
+      rm -f "$path"
+    done
+  done
   echo "an install from the terminal workspace moves over once"
   IHOME="$IWORK/migrate-home"
   mkdir -p "$IHOME/.acstack" "$IHOME/.pi/agent"
   printf '{}\n' > "$IHOME/.pi/agent/settings.json"
-  printf 'herdr:\n  enabled: true\npi:\n  enabled: true\n  lens: true\nneovim:\n  enabled: false\n' \
+  printf 'herdr:\n  enabled: true\npi: {enabled: true, lens: true}\nneovim:\n  enabled: false\n' \
     > "$IHOME/.acstack/terminal-workspace.yaml"
   printf '{"files": []}\n' > "$IHOME/.acstack/terminal-workspace.pi.json"
   out=$(env HOME="$IHOME" PATH="$ISTUB:/usr/bin:/bin" ACSTACK_TW_BIN="$IHOME/.local/bin" \
@@ -877,7 +895,7 @@ PYBRIDGE
     no "apply moves the pi block and the ownership record out of the terminal workspace (said: $(flat "$out"))"
   fi
   # The old example shipped pi off, and a block with no enabled key was off.
-  for block in 'pi:\n  enabled: false\n  lens: true\n' 'pi:\n  lens: true\n'; do
+  for block in 'pi:\n  enabled: false\n  lens: true\n' 'pi:\n  lens: true\n' 'pi: {lens: true}\n'; do
     IHOME="$IWORK/migrate-off-home"; rm -rf "$IHOME"
     mkdir -p "$IHOME/.acstack" "$IHOME/.pi/agent"
     printf "herdr:\n  enabled: true\n$block" > "$IHOME/.acstack/terminal-workspace.yaml"

@@ -55,7 +55,6 @@ PI_DIR="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
 . "$SCRIPT_DIR/lib/apply-tuicr.sh"
 . "$SCRIPT_DIR/lib/apply-yazi.sh"
 . "$SCRIPT_DIR/lib/apply-tools.sh"
-. "$SCRIPT_DIR/lib/apply-ghdash.sh"
 . "$SCRIPT_DIR/lib/versions.sh"
 . "$SCRIPT_DIR/lib/commands.sh"
 
