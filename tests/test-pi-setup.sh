@@ -9,8 +9,8 @@ set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${SCRIPT_DIR}/.."
-PI_EXAMPLE="${ROOT}/assets/pi-setup/config.example.yaml"
-SETUP="${ROOT}/assets/pi-setup/setup.sh"
+PI_EXAMPLE="${ROOT}/plugin/installers/pi-setup/config.example.yaml"
+SETUP="${ROOT}/plugin/installers/pi-setup/setup.sh"
 DOC_FILES=("${ROOT}/docs/pi-setup.md")
 
 for f in "$SETUP" "${DOC_FILES[@]}"; do
@@ -52,7 +52,7 @@ IBILLION="$IHOME/.config/billion-context/billion-context.json"
 ILENS="$IHOME/.pi-lens/config.json"
 ICFG="$IHOME/.acstack/pi-setup.yaml"
 IVER=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' \
-  "$ROOT/.claude-plugin/plugin.json")
+  "$ROOT/plugin/.claude-plugin/plugin.json")
 mkdir -p "$ISTUB" "$INPM/bin" "$IHOME/.acstack" "$IAGENT"
 
 cat > "$ISTUB/pi.installed" <<'PISTUB'
@@ -741,7 +741,7 @@ PY
   iw apply >/dev/null
   # The bridge ships in the ACStack pi package. The harness loads every
   # extension under <dir>/extensions, so give it the packaged file alone.
-  packaged_bridge="$ROOT/pi/acstack-question-blocked.ts"
+  packaged_bridge="$ROOT/plugin/pi/acstack-question-blocked.ts"
   mkdir -p "$IWORK/bridge-package/extensions"
   cp "$packaged_bridge" "$IWORK/bridge-package/extensions/"
   bridge_harness="$SCRIPT_DIR/question-blocked-bridge.mjs"
@@ -860,11 +860,29 @@ PYBRIDGE
     no "question bridge honors PI_CODING_AGENT_DIR and cleans up there"
   fi
   rm -f "$bridge"
+  echo "invalid config cannot remove packages or move the ownership record"
+  IHOME="$IWORK/invalid-home"
+  mkdir -p "$IHOME/.acstack" "$IHOME/.pi/agent"
+  ICFG="$IHOME/.acstack/pi-setup.yaml"
+  old="$IHOME/.acstack/terminal-workspace.yaml"
+  record="$IHOME/.acstack/terminal-workspace.pi.json"
+  printf '{"files": []}\n' > "$record"
+  for path in "$ICFG" "$old"; do
+    for bad in 'pi: [' 'pi: {enabled: typo}' 'pi: {web_access: typo}' '[]'; do
+      echo "$bad" > "$path"
+      if ! iw apply >/dev/null && [ -f "$record" ] && [ ! -e "$IHOME/pi.log" ] \
+         && [ ! -e "$IHOME/npm.log" ] && [ "$(cat "$path")" = "$bad" ] \
+         && { [ "$path" = "$ICFG" ] || [ ! -e "$ICFG" ]; }; then
+        ok "invalid ${path##*/} leaves pi alone ($bad)"
+      else no "invalid ${path##*/} changed pi ($bad)"; fi
+      rm -f "$path"
+    done
+  done
   echo "an install from the terminal workspace moves over once"
   IHOME="$IWORK/migrate-home"
   mkdir -p "$IHOME/.acstack" "$IHOME/.pi/agent"
   printf '{}\n' > "$IHOME/.pi/agent/settings.json"
-  printf 'herdr:\n  enabled: true\npi:\n  enabled: true\n  lens: true\nneovim:\n  enabled: false\n' \
+  printf 'herdr:\n  enabled: true\npi: {enabled: true, lens: true}\nneovim:\n  enabled: false\n' \
     > "$IHOME/.acstack/terminal-workspace.yaml"
   printf '{"files": []}\n' > "$IHOME/.acstack/terminal-workspace.pi.json"
   out=$(env HOME="$IHOME" PATH="$ISTUB:/usr/bin:/bin" ACSTACK_TW_BIN="$IHOME/.local/bin" \
@@ -877,7 +895,7 @@ PYBRIDGE
     no "apply moves the pi block and the ownership record out of the terminal workspace (said: $(flat "$out"))"
   fi
   # The old example shipped pi off, and a block with no enabled key was off.
-  for block in 'pi:\n  enabled: false\n  lens: true\n' 'pi:\n  lens: true\n'; do
+  for block in 'pi:\n  enabled: false\n  lens: true\n' 'pi:\n  lens: true\n' 'pi: {lens: true}\n'; do
     IHOME="$IWORK/migrate-off-home"; rm -rf "$IHOME"
     mkdir -p "$IHOME/.acstack" "$IHOME/.pi/agent"
     printf "herdr:\n  enabled: true\n$block" > "$IHOME/.acstack/terminal-workspace.yaml"
@@ -897,8 +915,8 @@ else
 fi
 
 # pi left the terminal workspace: its apply must never touch pi again.
-if ! grep -q '^pi:' "$ROOT/assets/terminal-workspace/config.example.yaml" \
-   && ! grep -Rqw 'apply_pi\|remove_pi' "$ROOT/assets/terminal-workspace/lib"; then
+if ! grep -q '^pi:' "$ROOT/plugin/installers/terminal-workspace/config.example.yaml" \
+   && ! grep -Rqw 'apply_pi\|remove_pi' "$ROOT/plugin/installers/terminal-workspace/lib"; then
   ok "the terminal workspace no longer sets up pi"
 else
   no "the terminal workspace no longer sets up pi"

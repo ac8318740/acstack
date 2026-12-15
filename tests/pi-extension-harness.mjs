@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist/package');
 const work = process.env.ACSTACK_TEST_WORK;
 const home = process.env.HOME;
 const ext = await import(path.join(root, 'pi', 'extension.ts'));
@@ -103,7 +103,7 @@ const humanLink = path.join(home, '.local', 'bin', 'acstack');
 {
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   const packaged = await Promise.all(manifest.pi.extensions.map(file => import(path.join(root, file))));
-  const legacy = await import(path.join(root, 'tests/fixtures/pi-question-blocked-legacy.ts'));
+  const legacy = await import(path.join(root, '../../tests/fixtures/pi-question-blocked-legacy.ts'));
   for (const [name, extensions] of [
     ['package only', packaged],
     ['legacy first', [legacy, ...packaged]],

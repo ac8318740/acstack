@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - .claude-plugin/plugin.json
+      - plugin/.claude-plugin/plugin.json
   # A promotion pushes main with GITHUB_TOKEN, and a push made with that token creates no
   # workflow runs. So .github/workflows/promote.yml dispatches this workflow by hand after
   # it moves the ref. The push trigger above stays for any other route onto main.
@@ -34,18 +34,18 @@ jobs:
       - name: Install npm with staged publish support
         run: npm install -g npm@11.19.0
 
-      - run: npm --prefix cli ci
+      - run: npm ci
 
       - name: Check and pack the release
         run: |
           set -euo pipefail
-          npm --prefix cli run typecheck
-          npm --prefix cli run lint
-          npm pack --pack-destination "$RUNNER_TEMP"
-          npm --prefix cli test
+          npm run typecheck
+          npm run lint
+          npm run pack -- --pack-destination "$RUNNER_TEMP"
+          npm test
           tarball="$RUNNER_TEMP/acstack-$(jq -r '.version' package.json).tgz"
           bash tests/test-npm-package.sh "$tarball"
-          git diff --exit-code -- package.json agents/codex pi/agents
+          git diff --exit-code -- package.json plugin/agents/codex plugin/pi/agents
           echo "NPM_TARBALL=$tarball" >> "$GITHUB_ENV"
 
       # Tag whatever version main holds, unless that tag is already there. Re-running the
@@ -62,9 +62,9 @@ jobs:
         if: github.ref == 'refs/heads/main'
         run: |
           set -euo pipefail
-          new="$(jq -r '.version // empty' .claude-plugin/plugin.json)"
+          new="$(jq -r '.version // empty' plugin/.claude-plugin/plugin.json)"
           if [ -z "$new" ]; then
-            echo "tag-release: no version in .claude-plugin/plugin.json at HEAD" >&2
+            echo "tag-release: no version in plugin/.claude-plugin/plugin.json at HEAD" >&2
             exit 1
           fi
           tag="v${new}"

@@ -24,21 +24,13 @@ jobs:
       - name: Install shell test prerequisites
         run: sudo apt-get update && sudo apt-get install -y python3-markdown
 
-      # `npm ci` needs a lockfile; otherwise use `npm install`.
-      - name: Install the CLI dependencies
-        run: |
-          set -euo pipefail
-          if [ -f cli/package-lock.json ]; then
-            npm --prefix cli ci
-          else
-            npm --prefix cli install
-          fi
+      - run: npm ci
 
       - name: Build the source checkout CLI
-        run: npm --prefix cli run build
+        run: npm run build
 
       - name: Run the shell suites
         run: bash tests/run-all.sh
 
       - name: Run the CLI tests
-        run: npm --prefix cli test
+        run: npm test

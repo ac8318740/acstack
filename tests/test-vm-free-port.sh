@@ -18,7 +18,7 @@ set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${SCRIPT_DIR}/.."
-FREE="${ROOT}/assets/playwriter-bridge/vm-free-port.sh"
+FREE="${ROOT}/plugin/installers/playwriter-bridge/vm-free-port.sh"
 
 [ -f "$FREE" ] || { echo "FATAL: missing $FREE" >&2; exit 1; }
 

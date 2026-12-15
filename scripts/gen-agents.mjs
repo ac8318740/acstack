@@ -56,9 +56,9 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readCommunicationStandard } from '../hooks/lib/communication-standard.mjs';
+import { readCommunicationStandard } from '../plugin/hooks/lib/communication-standard.mjs';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin');
 const piTools = 'read, grep, find, ls, bash, edit, write';
 
 // The ACStack skills each pi agent reads. browser-verify covers the

@@ -202,7 +202,7 @@ These commands report configuration without changing settings.
 - `acstack config unset` removes only the key and prunes nothing; an emptied block reads as the default
 - `acstack config list` prints every stated key in file order and marks keys no schema knows `(unknown key)`
 
-`cli/src/commands/config.test.ts` pins routing, refusals, and exit codes; `cli/src/lib/project-config.test.ts` pins how writes preserve the file.
+In the repository, `src/cli/config.test.ts` checks routing, refusals, and exit codes. `src/config/project-config.test.ts` checks how writes preserve the file.
 
 ## profile
 
@@ -261,7 +261,7 @@ How a boolean reads:
 *The guard stops a main agent's first whole read of a large file once, and points it to a cheaper way to read.*
 
 - The guard runs on Claude Code and Codex as a `PreToolUse` hook (`hooks/read-guard.mjs`), and on pi in the extension's `tool_call` handler
-    - Both share one policy, `hooks/lib/read-guard.mjs`
+    - The pi extension uses the same guard as the hook
 - It stops a whole-file read of a file of at least `workflow.read_guard_bytes` bytes
     - A whole-file read is the read tool with no offset or limit, or a single-file `cat`, `less`, `more`, `nl`, or `bat` with no pipe, redirect, or variable
     - The block message suggests a ranged read, a search, or a read-only subagent
@@ -346,7 +346,7 @@ A **map** is a graph of question nodes and work nodes. A **tracker** is the back
 
 Keep these fields on the map, outside `project.yaml`. Run `design-doc <map> --check` to validate links before review. A valid map can still have open decisions.
 
-See the [authoring guide](../skills/design-doc/SKILL.md) and [worked example](../examples/design-doc/acstack/README.md).
+See the [authoring guide](../plugin/skills/design-doc/SKILL.md) and [worked example](examples/design-doc/acstack/README.md).
 
 ## workflow.handoff: launching and acknowledging
 

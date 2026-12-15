@@ -24,7 +24,7 @@ CHECKS=172
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-echo "Testing: ${SCRIPT_DIR}/../pi/extension.ts"
+echo "Testing: ${SCRIPT_DIR}/../dist/package/pi/extension.ts"
 echo "Workdir: $WORK"
 echo ""
 

@@ -15,11 +15,11 @@ set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${SCRIPT_DIR}/.."
-TUNNEL="${ROOT}/assets/playwriter-bridge/tunnel.ps1"
-DOCTOR="${ROOT}/assets/playwriter-bridge/doctor.ps1"
-SYNC="${ROOT}/assets/playwriter-bridge/sync.ps1"
-REGISTER="${ROOT}/assets/playwriter-bridge/register-tasks.ps1"
-STOP="${ROOT}/assets/playwriter-bridge/stop.ps1"
+TUNNEL="${ROOT}/plugin/installers/playwriter-bridge/tunnel.ps1"
+DOCTOR="${ROOT}/plugin/installers/playwriter-bridge/doctor.ps1"
+SYNC="${ROOT}/plugin/installers/playwriter-bridge/sync.ps1"
+REGISTER="${ROOT}/plugin/installers/playwriter-bridge/register-tasks.ps1"
+STOP="${ROOT}/plugin/installers/playwriter-bridge/stop.ps1"
 
 for f in "$TUNNEL" "$DOCTOR" "$SYNC" "$REGISTER"; do
   [ -f "$f" ] || { echo "FATAL: missing $f" >&2; exit 1; }
