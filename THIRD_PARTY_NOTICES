@@ -14,7 +14,7 @@ https://github.com/mattpocock/skills
 License: MIT (https://opensource.org/licenses/MIT)
 
 The ACStack CLI inlines the following libraries into every alignment pack it
-generates (cli/src/lib/alignment-viewer.generated.ts). They are unmodified.
+generates (src/design-doc/alignment-viewer.generated.ts). They are unmodified.
 
 IBM Plex Sans, variable Latin subset (@fontsource-variable/ibm-plex-sans 5.3.1)
 Copyright 2019 IBM Corp. All rights reserved.

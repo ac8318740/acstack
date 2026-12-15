@@ -14,7 +14,7 @@
 flowchart LR
     H["SessionStart hook<br/>(hooks/hooks.json)"] --> A["Agent path<br/>(~/.claude/acstack/bin/acstack)"]
     H --> U["Human path<br/>(~/.local/bin/acstack)"]
-    A --> C["The bundled CLI<br/>(cli/dist/index.js in the plugin cache)"]
+    A --> C["The bundled CLI<br/>(cli/dist/index.mjs in the plugin cache)"]
     U --> C
     H --> O["Orchestrator instructions<br/>(orchestrator/AGENTS.md)"]
 ```
@@ -23,7 +23,7 @@ Each symptom below maps to one broken link:
 
 - Agent path: [Agents report no such file](#agents-report-claudeacstackbinacstack-no-such-file-or-directory) and [Stale symlink](#stale-symlink-pointing-at-an-old-version)
 - Human path: [`acstack: command not found`](#acstack-command-not-found-human-typed-it-at-a-terminal)
-- The bundled CLI: [`ERR_MODULE_NOT_FOUND`](#error-err_module_not_found-cannot-find-module-clidistindexjs)
+- The bundled CLI: [`ERR_MODULE_NOT_FOUND`](#error-err_module_not_found-cannot-find-module-clidistindexmjs)
 - SessionStart hook: [The SessionStart hook did not run](#the-sessionstart-hook-did-not-run)
 - Orchestrator instructions: [`python3 not found`](#python3-not-found-warning-at-session-start)
 
@@ -37,7 +37,7 @@ Where the plugin lives, and what points at it:
 - `~/.local/bin/acstack` is the **human convenience** symlink
     - It is useful only when `~/.local/bin` is on `PATH`
     - No plugin functionality rests on it
-- Both symlinks refresh on every SessionStart and point at the current plugin cache version
+- SessionStart refreshes the agent link and any human link it manages
 - The hook leaves an existing `acstack` on `PATH` alone when it is not the hook's own symlink, and says where that one came from
     - Two managers pointing one command name at different copies would race on `PATH` order, so the hook stays out of it
     - Agents keep working: they always call the absolute path
@@ -89,7 +89,7 @@ echo "PATH=$PATH" | tr ':' '\n' | grep -F "$HOME/.local/bin" || echo "MISSING"
 
 - **Symlink missing**: the SessionStart hook never ran, or ran and could not write
     - Fix: ask the user to restart Claude Code
-    - The hook recreates the human symlink on every session start
+    - The hook creates the human symlink unless another `acstack` owns the command on `PATH`
 - **PATH missing** (the symlink exists but `MISSING` printed): `~/.local/bin` is not on `$PATH`
     - Fix: add this line to the user's shell rc, then ask them to restart their shell:
         ```bash
@@ -101,18 +101,18 @@ echo "PATH=$PATH" | tr ':' '\n' | grep -F "$HOME/.local/bin" || echo "MISSING"
         - bash on macOS: `~/.bash_profile`
         - fish: `~/.config/fish/config.fish`, and use `set -gx PATH $HOME/.local/bin $PATH`
 
-## `Error [ERR_MODULE_NOT_FOUND]: Cannot find module '.../cli/dist/index.js'`
+## `Error [ERR_MODULE_NOT_FOUND]: Cannot find module '.../cli/dist/index.mjs'`
 
-**Symptom**: the CLI runs but Node throws `ERR_MODULE_NOT_FOUND` for `dist/index.js`.
+**Symptom**: the CLI runs but Node throws `ERR_MODULE_NOT_FOUND` for `dist/index.mjs`.
 
 **Diagnose**:
 
 ```bash
 ACSTACK_VERSION=$(ls ~/.claude/plugins/cache/ac-agentic-coding/acstack/ | sort -V | tail -1)
-ls ~/.claude/plugins/cache/ac-agentic-coding/acstack/$ACSTACK_VERSION/cli/dist/index.js 2>&1
+ls ~/.claude/plugins/cache/ac-agentic-coding/acstack/$ACSTACK_VERSION/cli/dist/index.mjs 2>&1
 ```
 
-**Cause**: an incomplete package, stale cache, or a Git-based install of a source-only revision. Release npm tarballs include `cli/dist/index.js`; source checkouts no longer do.
+**Cause**: an incomplete package, stale cache, or a Git-based install of a source-only revision. Release npm tarballs include `cli/dist/index.mjs`. Git ignores the bundle.
 
 **Fix**:
 
@@ -121,8 +121,9 @@ ls ~/.claude/plugins/cache/ac-agentic-coding/acstack/$ACSTACK_VERSION/cli/dist/i
     - Do not try to build an installed npm package: it intentionally excludes CLI source and build dependencies
 - For an intentional development checkout, build from the repository root:
     ```bash
-    npm --prefix cli ci
-    npm --prefix cli run build
+    npm ci
+    npm run build
+    node bin/acstack.js --version
     ```
 - If a fresh npm-backed install still lacks the bundle, report the package version and missing path. Release packaging tests should reject that artifact.
 
@@ -147,7 +148,6 @@ ls ~/.claude/plugins/cache/ac-agentic-coding/acstack/
     ```bash
     NEW=$(ls ~/.claude/plugins/cache/ac-agentic-coding/acstack/ | sort -V | tail -1)
     ln -sfn ~/.claude/plugins/cache/ac-agentic-coding/acstack/$NEW/cli/bin/acstack.js ~/.claude/acstack/bin/acstack
-    ln -sfn ~/.claude/plugins/cache/ac-agentic-coding/acstack/$NEW/cli/bin/acstack.js ~/.local/bin/acstack
     ```
 
 ## The SessionStart hook did not run
@@ -186,4 +186,4 @@ node ~/.claude/plugins/cache/ac-agentic-coding/acstack/$ACSTACK_VERSION/cli/bin/
 ```
 
 - If that prints help, the CLI is fine and the issue is the symlink
-- If that errors, the issue is the cache contents (see [`ERR_MODULE_NOT_FOUND`](#error-err_module_not_found-cannot-find-module-clidistindexjs))
+- If that errors, the issue is the cache contents (see [`ERR_MODULE_NOT_FOUND`](#error-err_module_not_found-cannot-find-module-clidistindexmjs))

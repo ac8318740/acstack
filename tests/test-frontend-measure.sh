@@ -11,7 +11,7 @@ set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-MEASURE="${ROOT}/skills/browser-verify/measure.js"
+MEASURE="${ROOT}/plugin/skills/browser-verify/measure.js"
 FIXTURE="${ROOT}/tests/fixtures/frontend-measure.html"
 CHECKS=17
 

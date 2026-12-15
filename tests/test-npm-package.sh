@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Verify the exact release artifact without runtime builds or registry access.
-# With no argument, prepack builds a new artifact; CI/release can supply one.
+# With no argument, npm run pack builds a new artifact; CI/release can supply one.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$(mktemp -d)"
@@ -9,7 +9,7 @@ trap 'rm -rf "$WORK"' EXIT
 if [ "$#" -gt 0 ]; then
   TARBALL="$(realpath "$1")"
 else
-  (cd "$ROOT" && npm pack --pack-destination "$WORK")
+  (cd "$ROOT" && npm run pack -- --pack-destination "$WORK")
   TARBALL="$(find "$WORK" -maxdepth 1 -name '*.tgz')"
 fi
 mkdir -p "$WORK/home" "$WORK/install"
@@ -26,10 +26,24 @@ const root = process.argv[2];
 const json = p => JSON.parse(readFileSync(join(root, p), 'utf8'));
 const pkg = json('package.json');
 assert.equal(pkg.name, 'acstack');
+assert.equal(pkg.private, false);
+assert.equal(pkg.devDependencies, undefined);
+assert.equal(pkg.scripts, undefined);
+assert.ok(!existsSync(join(root, 'src')));
+assert.ok(!existsSync(join(root, 'assets/terminal-workspace/helpers/__pycache__')), 'local test caches must not ship');
+for (const [file, link] of [
+  ['README.md', 'examples/design-doc/acstack/README.md'],
+  ['docs/reference.md', '../skills/learn/SKILL.md'],
+  ['skills/terminal-workspace/SKILL.md', '../../assets/terminal-workspace/client-keybindings.md'],
+]) {
+  assert.ok(readFileSync(join(root, file), 'utf8').includes(`](${link})`), `${file} must link to ${link}`);
+  assert.ok(existsSync(join(root, file, '..', link)), `missing link target: ${link}`);
+}
 assert.equal(json('.claude-plugin/plugin.json').version, pkg.version, '.claude-plugin/plugin.json version must match npm');
 for (const path of [
-  'cli/dist/index.js', 'cli/bin/acstack.js', 'hooks/hooks.json',
+  'cli/dist/index.mjs', 'cli/bin/acstack.js', 'hooks/hooks.json',
   'hooks/session-start.sh', 'orchestrator/AGENTS.md', 'skills/implement/SKILL.md',
+  'assets/terminal-workspace/setup.sh', 'assets/pi-setup/setup.sh', 'examples/design-doc/acstack/README.md',
   'agents/codex/reviewer.toml', 'pi/agents/reviewer.md', 'skills/learn/SKILL.md',
   ...pkg.pi.extensions,
 ]) assert.ok(existsSync(join(root, path)), `missing package asset: ${path}`);

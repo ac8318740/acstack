@@ -2,7 +2,7 @@
 # Local test harness for scripts/version-gate.sh.
 #
 # version-gate.sh is a PR gate: it refuses a change to shipped plugin files
-# unless .claude-plugin/plugin.json's version was bumped above the base
+# unless plugin/.claude-plugin/plugin.json's version was bumped above the base
 # branch's version. This suite builds throwaway git repos per scenario,
 # commits a base state on `main`, branches, makes changes, and asserts the
 # gate's exit code and messages.
@@ -33,7 +33,7 @@ OUT="$WORK/.stdout"
 ERR="$WORK/.stderr"
 OUTALL=""
 
-# Build a base repo at $1 with .claude-plugin/plugin.json version $2 (default
+# Build a base repo at $1 with plugin/.claude-plugin/plugin.json version $2 (default
 # 0.15.3), committed on `main`. Covers every inert category plus a couple of
 # shipped files so scenarios can pick and choose what to touch.
 make_base_repo() {
@@ -45,8 +45,8 @@ make_base_repo() {
     git init -q -b main
     git config user.email "test@example.com"
     git config user.name "Test"
-    mkdir -p .claude-plugin .acstack/decisions skills/foo .github/workflows .claude tests
-    printf '{\n  "version": "%s"\n}\n' "$ver" > .claude-plugin/plugin.json
+    mkdir -p plugin/.claude-plugin .acstack/decisions skills/foo .github/workflows .claude tests
+    printf '{\n  "version": "%s"\n}\n' "$ver" > plugin/.claude-plugin/plugin.json
     echo "readme"    > README.md
     echo "contrib"   > CONTRIBUTING.md
     echo "context"   > .acstack/CONTEXT.md
@@ -82,7 +82,7 @@ run_gate() {
 # Set version $2 in repo $1's currently checked-out plugin.json.
 set_version() {
   local repo="$1" ver="$2"
-  printf '{\n  "version": "%s"\n}\n' "$ver" > "$repo/.claude-plugin/plugin.json"
+  printf '{\n  "version": "%s"\n}\n' "$ver" > "$repo/plugin/.claude-plugin/plugin.json"
 }
 
 echo "Testing: $SCRIPT"
@@ -126,17 +126,20 @@ run_gate "$REPO" main feature
 CODE=$?
 check "exits 1"                              '[ "$CODE" -eq 1 ]'
 check "stderr mentions the changed file"     'grep -q "skills/foo/SKILL.md" "$ERR"'
-check "stderr tells you to bump the version" 'grep -q "bump .claude-plugin/plugin.json" "$ERR"'
+check "stderr tells you to bump the version" 'grep -q "bump plugin/.claude-plugin/plugin.json" "$ERR"'
 check "stderr mentions the no-bump escape"   'grep -q "no-bump" "$ERR"'
 
 # --- Case 4: shipped file changed, version bumped 0.15.3 -> 0.15.4 -----------
 echo "Case 4: skills/foo/SKILL.md changed, version bumped to 0.15.4"
 REPO="$WORK/case4"
 make_base_repo "$REPO"
+# An upgrade can span the move from the old repository layout.
+(cd "$REPO" && git mv plugin/.claude-plugin .claude-plugin && git commit -q -m 'old layout')
 new_branch "$REPO" feature
+(cd "$REPO" && mkdir -p plugin && git mv .claude-plugin plugin/.claude-plugin)
 (cd "$REPO" && echo "skill v2" > skills/foo/SKILL.md && git add skills/foo/SKILL.md && git commit -q -m "skill update")
 set_version "$REPO" "0.15.4"
-(cd "$REPO" && git add .claude-plugin/plugin.json && git commit -q -m "bump version")
+(cd "$REPO" && git add plugin/.claude-plugin/plugin.json && git commit -q -m "bump version")
 run_gate "$REPO" main feature
 CODE=$?
 check "exits 0"                              '[ "$CODE" -eq 0 ]'
@@ -154,7 +157,7 @@ for bump in "0.15.3:0.16.0" "0.15.3:1.0.0" "0.15.9:0.15.10"; do
   new_branch "$REPO" feature
   (cd "$REPO" && echo "skill v2" > skills/foo/SKILL.md && git add skills/foo/SKILL.md && git commit -q -m "skill update")
   set_version "$REPO" "$head_ver"
-  (cd "$REPO" && git add .claude-plugin/plugin.json && git commit -q -m "bump version")
+  (cd "$REPO" && git add plugin/.claude-plugin/plugin.json && git commit -q -m "bump version")
   run_gate "$REPO" main feature
   CODE=$?
   check "exits 0 for ${base_ver} -> ${head_ver}" '[ "$CODE" -eq 0 ]'
@@ -190,7 +193,7 @@ make_base_repo "$REPO"
 new_branch "$REPO" feature
 (cd "$REPO" && echo "skill v2" > skills/foo/SKILL.md && git add skills/foo/SKILL.md && git commit -q -m "skill update")
 set_version "$REPO" "0.15.2"
-(cd "$REPO" && git add .claude-plugin/plugin.json && git commit -q -m "downgrade version")
+(cd "$REPO" && git add plugin/.claude-plugin/plugin.json && git commit -q -m "downgrade version")
 NO_BUMP=1 run_gate "$REPO" main feature
 CODE=$?
 check "exits 1 even with NO_BUMP=1"          '[ "$CODE" -eq 1 ]'
@@ -202,7 +205,7 @@ REPO="$WORK/case9"
 make_base_repo "$REPO"
 new_branch "$REPO" feature
 (cd "$REPO" && echo "skill v2" > skills/foo/SKILL.md && git add skills/foo/SKILL.md && git commit -q -m "skill update")
-(cd "$REPO" && printf '{}\n' > .claude-plugin/plugin.json && git add .claude-plugin/plugin.json && git commit -q -m "strip version")
+(cd "$REPO" && printf '{}\n' > plugin/.claude-plugin/plugin.json && git add plugin/.claude-plugin/plugin.json && git commit -q -m "strip version")
 run_gate "$REPO" main feature
 CODE=$?
 check "exits 1 on malformed/missing head version" '[ "$CODE" -eq 1 ]'
@@ -274,11 +277,11 @@ make_base_repo "$REPO"
 new_branch "$REPO" feature
 (cd "$REPO" && echo "skill v2" > skills/foo/SKILL.md && git add skills/foo/SKILL.md && git commit -q -m "skill update")
 set_version "$REPO" "0.15.4"
-(cd "$REPO" && git add .claude-plugin/plugin.json && git commit -q -m "bump plugin only")
+(cd "$REPO" && git add plugin/.claude-plugin/plugin.json && git commit -q -m "bump plugin only")
 run_gate "$REPO" main feature
 CODE=$?
 check "exits 1"                                     '[ "$CODE" -eq 1 ]'
-check "stderr names both manifests"                 'grep -q "package.json and .claude-plugin/plugin.json disagree" "$ERR"'
+check "stderr names both manifests"                 'grep -q "package.json and plugin/.claude-plugin/plugin.json disagree" "$ERR"'
 
 # --- Case 16: a mismatch fails even under the no-bump label -------------------
 echo "Case 16: package.json added at 9.9.9 against plugin 0.15.3, NO_BUMP=1"
@@ -288,7 +291,7 @@ new_branch "$REPO" feature
 (cd "$REPO" && printf '{\n  "version": "9.9.9"\n}\n' > package.json && git add package.json && git commit -q -m "bad pi manifest")
 NO_BUMP=1 run_gate "$REPO" main feature
 CODE=$?
-check "exits 1"                                     '[ "$CODE" -eq 1 ]'
+check "exits 1"                                     "[ $CODE -eq 1 ]"
 check "stderr reports the mismatched version"       'grep -q "9.9.9" "$ERR"'
 
 echo ""

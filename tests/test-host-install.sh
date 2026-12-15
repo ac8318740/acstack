@@ -22,7 +22,7 @@
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SCRIPT_HERDR="${SCRIPT_DIR}/../skills/host/install-herdr-block.sh"
+SCRIPT_HERDR="${SCRIPT_DIR}/../plugin/skills/host/install-herdr-block.sh"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

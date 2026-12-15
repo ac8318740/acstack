@@ -13,7 +13,7 @@ set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${SCRIPT_DIR}/.."
-TW_DIR="${ROOT}/assets/terminal-workspace"
+TW_DIR="${ROOT}/plugin/installers/terminal-workspace"
 SETUP="${TW_DIR}/setup.sh"
 TW_LIB="${TW_DIR}/lib"
 TW_HELPERS="${TW_DIR}/helpers"
@@ -93,7 +93,7 @@ while IFS= read -r file; do
   lines=$(wc -l < "$file" | tr -d ' ')
   [ "$lines" -le 500 ] || long_tw_files="$long_tw_files ${file#$ROOT/}:$lines"
 # spaces-fold is a copy of a Herdr App mod; keeping it whole keeps re-copying it simple.
-done < <(find "$ROOT/assets/terminal-workspace" -type f ! -path "*/herdr-app/mods/spaces-fold/*" | sort)
+done < <(find "$ROOT/plugin/installers/terminal-workspace" -type f ! -path "*/herdr-app/mods/spaces-fold/*" | sort)
 if [ -z "$long_tw_files" ]; then ok "terminal-workspace files are at most 500 lines"
 else no "terminal-workspace files over 500 lines:$long_tw_files"; fi
 
@@ -2948,7 +2948,7 @@ obare() { env -i PATH="$OWORK/bin:/usr/bin:/bin" HOME="$OWORK/home" "$@"; }
 
 # The token lives in ACStack's root: $ACSTACK_HOME when set, ~/.acstack when it
 # is unset or empty. The old ~/.config/acstack copy is never read, only named.
-cp "$ROOT/skills/bridge/acstack-bridge" "$OWORK/bin/acstack-bridge"
+cp "$ROOT/plugin/skills/bridge/acstack-bridge" "$OWORK/bin/acstack-bridge"
 chmod +x "$OWORK/bin/acstack-bridge"
 rstat() { obare env ACSTACK_BRIDGE_URL=http://127.0.0.1:1 ACSTACK_OPENER_URL=http://127.0.0.1:1 "$@" acstack-bridge status 2>&1; }
 root_out=$(rstat ACSTACK_HOME="$OWORK/alt")
@@ -3199,7 +3199,7 @@ FREEPORT="$(dirname "$SETUP")/../playwriter-bridge/vm-free-port.sh"
 # is not reachable either, the paste-ready handoff block is the answer - and it
 # has to survive being written, because it is pasted verbatim into a shell on
 # the other machine.
-cp "$ROOT/skills/bridge/acstack-bridge" "$OWORK/bin/acstack-bridge"
+cp "$ROOT/plugin/skills/bridge/acstack-bridge" "$OWORK/bin/acstack-bridge"
 chmod +x "$OWORK/bin/acstack-bridge"
 opener_up
 
@@ -3432,7 +3432,7 @@ echo "the opener's bridge restart"
 # This drives the real opener.js. It shells out to powershell.exe by name, so a
 # recording stand-in first on PATH shows which task patterns it asked for, on a
 # machine that has no PowerShell at all.
-OPENER_JS="$ROOT/assets/playwriter-bridge/opener.js"
+OPENER_JS="$ROOT/plugin/installers/playwriter-bridge/opener.js"
 if ! command -v node >/dev/null 2>&1; then
   skip "the opener restarts both tunnel tasks for what=tunnel"
   skip "the opener restarts only the relay for what=relay"
@@ -3822,7 +3822,7 @@ tw() {
       bash "$SETUP" "$@" 2>&1
 }
 
-cp "$ROOT/assets/terminal-workspace/config.example.yaml" \
+cp "$ROOT/plugin/installers/terminal-workspace/config.example.yaml" \
    "$UWORK/home/.acstack/terminal-workspace.yaml"
 
 twcfg="$UWORK/home/.acstack/terminal-workspace.yaml"
@@ -3843,7 +3843,7 @@ for quoted in '"yazi":\n  enabled: true' 'yazi:\n  "enabled": false'; do
     ok "disable refuses to duplicate a quoted YAML key ($quoted)"
   else no "disable changed a quoted YAML key ($quoted)"; fi
 done
-cp "$ROOT/assets/terminal-workspace/config.example.yaml" "$twcfg"
+cp "$ROOT/plugin/installers/terminal-workspace/config.example.yaml" "$twcfg"
 
 # Every component turns off the same way: disable writes enabled: false into
 # the config, then apply removes what that component wrote.
@@ -3862,7 +3862,7 @@ done
 [ ! -e "$UWORK/home/.acstack/cache/mermaid.min.js" ] \
   && ok "disabling markdown removes the vendored mermaid.js" \
   || no "disabling markdown removes the vendored mermaid.js"
-cp "$ROOT/assets/terminal-workspace/config.example.yaml" \
+cp "$ROOT/plugin/installers/terminal-workspace/config.example.yaml" \
    "$UWORK/home/.acstack/terminal-workspace.yaml"
 
 # The top-level switch turns every component off through the same path.
@@ -3897,7 +3897,7 @@ if [ -z "$(ugit core.pager)" ] && [ -z "$(ugit acstack.delta-pager)" ]; then
 else
   no "turning delta off unsets the pager apply set"
 fi
-cp "$ROOT/assets/terminal-workspace/config.example.yaml" \
+cp "$ROOT/plugin/installers/terminal-workspace/config.example.yaml" \
    "$UWORK/home/.acstack/terminal-workspace.yaml"
 
 # Use the real global Git file, with delta stubbed so this needs no download.
@@ -3970,7 +3970,7 @@ otw() {
       ACSTACK_TW_OFFLINE=1 \
       bash "$SETUP" "$@" 2>&1
 }
-cp "$ROOT/assets/terminal-workspace/config.example.yaml" \
+cp "$ROOT/plugin/installers/terminal-workspace/config.example.yaml" \
    "$OWORK/home/.acstack/terminal-workspace.yaml"
 STAMPF="$OWORK/home/.acstack/terminal-workspace.applied"
 OHERDR="$OWORK/home/.config/herdr/config.toml"
@@ -3997,7 +3997,7 @@ fi
 
 # A stamp from a version that predates harlequin. That is the finding the whole
 # feature exists for.
-python3 - "$ROOT/assets/terminal-workspace/config.example.yaml" "$STAMPF" <<'PYSTAMP'
+python3 - "$ROOT/plugin/installers/terminal-workspace/config.example.yaml" "$STAMPF" <<'PYSTAMP'
 import sys
 import yaml
 keys = [k for k in (yaml.safe_load(open(sys.argv[1])) or {}) if k != "harlequin"]
@@ -4021,12 +4021,12 @@ if [ "$rc" = "1" ] && printf '%s' "$out" | grep -q '^new	harlequin	new component
 else
   no "outdated still says harlequin is not in the config (rc=$rc, said: $(flat "$out"))"
 fi
-cp "$ROOT/assets/terminal-workspace/config.example.yaml" \
+cp "$ROOT/plugin/installers/terminal-workspace/config.example.yaml" \
    "$OWORK/home/.acstack/terminal-workspace.yaml"
 
 # A stamp that names every shipped component. Nothing is new, nothing is
 # reachable offline, so there is nothing to say.
-python3 - "$ROOT/assets/terminal-workspace/config.example.yaml" "$STAMPF" <<'PYSTAMP'
+python3 - "$ROOT/plugin/installers/terminal-workspace/config.example.yaml" "$STAMPF" <<'PYSTAMP'
 import sys
 import yaml
 open(sys.argv[2], "w").write(
@@ -4054,7 +4054,7 @@ out=$(env HOME="$OWORK/home" \
           ACSTACK_TW_CONFIG="$OWORK/home/.acstack/terminal-workspace.yaml" \
           ACSTACK_TW_OFFLINE=1 PATH="$NOCURL:$PATH" \
           bash "$SETUP" upgrade tuicr 2>&1); rc=$?
-cp "$ROOT/assets/terminal-workspace/config.example.yaml" \
+cp "$ROOT/plugin/installers/terminal-workspace/config.example.yaml" \
    "$OWORK/home/.acstack/terminal-workspace.yaml"
 if printf '%s' "$out" | grep -q 'fork' && ! printf '%s' "$out" | grep -q 'tuicr installed'; then
   ok "upgrade refuses to overwrite a tuicr built from a fork"
@@ -4088,7 +4088,7 @@ fi
 
 # version_table is a source list. Both directions of the check read it.
 # pi-setup keeps a table of its own and reuses the workspace's installers.
-PI_LIB="$ROOT/assets/pi-setup/lib"
+PI_LIB="$ROOT/plugin/installers/pi-setup/lib"
 TABLE_ROWS=$(sed -n '/^version_table()/,/^}/p' "$TW_LIB/versions.sh" "$PI_LIB/commands.sh" | sed -n '/<</,/^T$/p' | grep -F '	')
 
 # Every GitHub tool in the version table has to name the same repository and the
@@ -4608,7 +4608,7 @@ echo "the config example only documents keys setup.sh reads"
 # makes the example config a place a user can change a number and see nothing
 # happen. The port belongs to acstack-md through $ACSTACK_MD_PORT, and the
 # dynamic repo section is gh-dash's own setting.
-CFGEX="$ROOT/assets/terminal-workspace/config.example.yaml"
+CFGEX="$ROOT/plugin/installers/terminal-workspace/config.example.yaml"
 if [ -f "$CFGEX" ]; then
   if ! grep -qE '^[[:space:]]*preview_port:' "$CFGEX"; then
     ok "config.example.yaml does not offer preview_port"
