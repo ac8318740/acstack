@@ -5,11 +5,10 @@
  * Claude Code and Codex never load this file, and nothing in hooks/ depends on it.
  *
  *   session_start        symlink the CLI, warn once if delegation is
- *                        unavailable, and print the setup reminder outside a
- *                        acstack project            (hooks/session-start.sh)
- *   before_agent_start   list ACStack's skills in the system prompt in every
- *                        session, and add orchestrator/AGENTS.md in a
- *                        acstack project            (hooks/session-start.sh)
+ *                        unavailable                (hooks/session-start.sh)
+ *   before_agent_start   list ACStack's skills in every session and add
+ *                        orchestrator/AGENTS.md when the Git project resolves
+ *                                                   (hooks/session-start.sh)
  *                        add the writing style and its per-turn reminder
  *                        from the SSOT style file   (hooks/communication-standard.mjs)
  *   agent_before_settle  nudge with a continuity-versus-freshness checkpoint
