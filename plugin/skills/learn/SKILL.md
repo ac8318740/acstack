@@ -1,6 +1,6 @@
 ---
 name: learn
-description: Review how agents work, investigate a recurring problem or discover one from approved session history, test guidance changes, and manage private improvements. Start only on an explicit request.
+description: Only on explicit request, investigate recurring agent problems, review approved session history, and test private guidance improvements.
 argument-hint: "[problem to investigate, or leave blank for an open review]"
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: browser-verify
-description: The frontend skill. Before a UI edit it loads design context and the generic UI rules; after the edit it runs quick checks (static commands and the bundled measure.js) and, by default, hands the running page to the user with a short list of what to check. Full verification (behavior in headless Chrome through agent-browser, the frontend-verifier, and a judge when hierarchy changed) runs only when the user is away or asks the agent to finish alone. Use whenever frontend files change, before running agent-browser commands, when choosing between headless Chrome and the Playwriter bridge, and when reading or updating verification memory.
+description: Use before frontend edits or agent-browser commands, to verify UI changes, choose headless Chrome or Playwriter, or access verification memory. Default to user checks. Run full verification only when the user is away or asks you to finish alone.
 ---
 
 # Frontend verification

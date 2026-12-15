@@ -1,6 +1,6 @@
 ---
 name: cleanup
-description: "Audit an existing directory of a repository against ACStack's Implementation discipline, propose a target shape with fewer units, and implement it once the user approves. Use when the user asks to clean up, consolidate, or simplify existing code, says an area has sprawled or is messy, or wants a repository brought in line with ACStack's principles. The audit changes nothing, and anything that would lose behavior or data is the user's decision. For an uncommitted change, use pre-commit-review instead."
+description: Audit existing code for cleanup, consolidation, or ACStack compliance. Ask before edits or any loss of behavior or data. Use pre-commit-review for uncommitted changes.
 argument-hint: "[directory to clean up]"
 ---
 

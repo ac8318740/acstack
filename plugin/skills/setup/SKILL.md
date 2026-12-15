@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Set up ACStack in a project, and change how an already configured project is set up. With no project.yaml in the project folder it detects the project type, writes the config and offers browser verification. With one already there it leads with the health check, then offers to fix each row that failed. Both paths end in the same check, so it is safe to run on the first day and on any day after.
+description: Set up ACStack for a project, change project settings, enable browser verification, or diagnose configuration problems.
 argument-hint: "[what to set up or change]"
 disable-model-invocation: true
 ---

@@ -29,6 +29,15 @@ jobs:
       - name: Build the source checkout CLI
         run: npm run build
 
+      - name: Check that a passing summary cannot hide a failed suite
+        run: |
+          fixture=$(mktemp -d)
+          cp tests/run-all.sh "$fixture/"
+          echo 'echo "Result: 1 passed, 0 failed"' > "$fixture/test-example.sh"
+          bash "$fixture/run-all.sh"
+          echo 'exit 42' >> "$fixture/test-example.sh"
+          if bash "$fixture/run-all.sh"; then exit 1; fi
+
       - name: Run the shell suites
         run: bash tests/run-all.sh
 

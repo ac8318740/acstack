@@ -1,6 +1,6 @@
 ---
 name: zoom-out
-description: "The user cannot see how the pieces fit. Go up a layer and map the area: a Mermaid diagram, then a short walk through each piece."
+description: Show how the pieces fit together with a Mermaid diagram and a short walkthrough.
 argument-hint: "[the area or question to map]"
 disable-model-invocation: true
 ---

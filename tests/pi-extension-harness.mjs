@@ -5,7 +5,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
 
@@ -222,7 +222,7 @@ const humanLink = path.join(home, '.local', 'bin', 'acstack');
   fs.rmSync(humanLink);
 }
 
-// --- session_start: delegation tools and the setup reminder ------------------
+// --- session_start: delegation tools and optional setup ----------------------
 
 {
   const reg = load({ tools: ['read', 'bash'] });
@@ -262,7 +262,7 @@ const humanLink = path.join(home, '.local', 'bin', 'acstack');
   await fire(workflowReg, 'session_start', { reason: 'startup' }, workflowCtx);
   check('a workflow tool alone does not suppress the missing-agent warning',
     workflowCtx.notes.some((n) => n.level === 'warning' && n.msg.includes('acstack:')));
-  check('no setup reminder inside an acstack project', !ctx2.notes.some((n) => n.msg.includes('no project config')));
+  check('no missing-config warning in a configured repository', !ctx2.notes.some((n) => n.msg.includes('no project config')));
 
   const ctx3 = makeCtx(newProject('plain', { acstack: false }));
   await fire(reg2, 'session_start', { reason: 'startup' }, ctx3);
@@ -270,7 +270,7 @@ const humanLink = path.join(home, '.local', 'bin', 'acstack');
 
   const ctx4 = makeCtx(newProject('plain-new', { acstack: false }));
   await fire(reg2, 'session_start', { reason: 'new' }, ctx4);
-  check('setup reminder only on startup', !ctx4.notes.some((n) => n.msg.includes('no project config')));
+  check('a new session in an unconfigured repository gets no missing-config warning', !ctx4.notes.some((n) => n.msg.includes('no project config')));
 }
 
 // --- before_agent_start: orchestrator ------------------------------------------
@@ -599,10 +599,18 @@ for (const delegated of [false, true]) {
   // The waiter starts Pi in the same pane once the old process is gone.
   const gone = execFileSync('sh', ['-c', 'echo $$']).toString().trim();
   fs.rmSync(herdrLog, { force: true });
-  execFileSync(process.execPath, [path.join(root, 'pi', 'restart-session.mjs'), gone, 'w:p1', 'worker-x', sessionFile]);
+  const options = ['--api-key', 'synthetic-key', '--system-prompt', 'synthetic-prompt'];
+  const waiter = [path.join(root, 'pi', 'restart-session.mjs'), gone, 'w:p1', 'worker-x', sessionFile, ...options];
+  const started = spawnSync(process.execPath, waiter, { encoding: 'utf8' });
+  fs.writeFileSync(herdrStub, '#!/bin/sh\necho "stdout-marker $@"\necho "stderr-marker $@" >&2\nexit 7\n');
+  const failed = spawnSync(process.execPath, waiter, { encoding: 'utf8' });
   delete process.env.HERDR_BIN_PATH;
-  check('the waiter starts Pi on the same session in the same pane',
-    fs.readFileSync(herdrLog, 'utf-8').startsWith(`agent start worker-x --kind pi --pane w:p1 --timeout 60000 -- --session ${sessionFile} acstack restarted`));
+  const diagnostics = failed.stdout + failed.stderr;
+  check('the waiter forwards launch options in the same pane and keeps them out of restart diagnostics',
+    started.status === 0 && fs.readFileSync(herdrLog, 'utf-8').startsWith(
+      `agent start worker-x --kind pi --pane w:p1 --timeout 60000 -- ${options.join(' ')} --session ${sessionFile} acstack restarted`)
+    && failed.status === 1 && diagnostics.includes('exit 7') && failed.stderr.includes(sessionFile)
+    && ![...options, 'stdout-marker', 'stderr-marker'].some((value) => diagnostics.includes(value)));
 }
 
 // --- context pressure: parity with the Claude hook ------------------------------

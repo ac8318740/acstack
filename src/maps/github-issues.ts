@@ -1,10 +1,4 @@
-// The github backend: `gh issue list --json number,title,body,state,stateReason,labels,url`
-// in, the nodes the renderer draws out.
-//
-// This lives apart from the renderer on purpose. Renderer purity is the
-// load-bearing property – see docs/adr/0013-the-diagram-renderer-is-pure.md –
-// and a module boundary states it structurally, where a comment inside one file
-// only asks. diagram.ts imports nothing from here.
+// The GitHub backend reads `gh issue list --json number,title,body,state,stateReason,labels,url`.
 //
 // Everything arriving here is a JSON payload from a subprocess, so every field
 // is checked before it is read. A raw TypeError names neither the issue nor the
@@ -16,10 +10,10 @@ import {
   bareId,
   labelCapProblem,
   validateEstimate,
+  type GraphNode,
   type NodeKind,
   type NodeStatus,
 } from './nodes.js';
-import type { DiagramNode } from './diagram.js';
 
 const HEADER_SEPARATOR = '·';
 const KIND_LABEL_PREFIX = 'kind:';
@@ -134,11 +128,7 @@ function issueStatus(state: string, stateReason: string, labels: Set<string>): N
   return 'open';
 }
 
-/**
- * The one kind label an issue carries. Two of them is a map that would draw
- * differently depending on which label gh happened to list first, so it is
- * refused rather than resolved.
- */
+/** Require exactly one kind so label order cannot change the node's meaning. */
 function issueKind(named: string, labels: Set<string>): NodeKind {
   const kinds = [...labels].filter(label => label.startsWith(KIND_LABEL_PREFIX));
   if (kinds.length > 1) {
@@ -157,11 +147,7 @@ function issueKind(named: string, labels: Set<string>): NodeKind {
   return value as NodeKind;
 }
 
-/**
- * The label a node draws, held to the same caps the files backend enforces. The
- * rule itself lives in nodes.ts, so a header that would be refused as a file is
- * refused as an issue in the same words.
- */
+/** Apply the same label caps as the files backend. */
 function issueLabel(named: string, header: Map<string, string>): string {
   const trimmed = (header.get('label') ?? '').trim();
   const problem = labelCapProblem(trimmed);
@@ -190,14 +176,8 @@ function proseBody(body: string): string {
     .replace(/\n+$/, '');
 }
 
-/**
- * One issue as a node: every field the renderer draws, plus the issue body the
- * walk prints. GitHub keeps no copy of the body anywhere else, so the node
- * carries it rather than the reader going back for it.
- */
-export interface IssueNode extends DiagramNode {
-  body: string;
-  estimate?: number;
+export interface IssueNode extends GraphNode {
+  body: string; // issue prose after the map header
 }
 
 /** The header's optional `estimate: <hours>`, held to the files backend's rule. */
@@ -256,7 +236,7 @@ function nodeFromIssue(entry: unknown, at: number): IssueNode {
 // Two issues sharing a number is one node overwriting another wherever the map
 // is keyed by id, which is everywhere. The files backend refuses it on load and
 // so does this.
-function refuseDuplicateNumbers(nodes: DiagramNode[]): void {
+function refuseDuplicateNumbers(nodes: IssueNode[]): void {
   const seen = new Set<string>();
   for (const node of nodes) {
     if (seen.has(node.id)) {
@@ -269,7 +249,7 @@ function refuseDuplicateNumbers(nodes: DiagramNode[]): void {
   }
 }
 
-function refuseUnknownBlockers(nodes: DiagramNode[]): void {
+function refuseUnknownBlockers(nodes: IssueNode[]): void {
   const known = new Set(nodes.map(n => n.id));
   for (const node of nodes) {
     for (const blocker of node.blockedBy) {
@@ -287,7 +267,7 @@ function refuseUnknownBlockers(nodes: DiagramNode[]): void {
 // silently, since the frontier only ever sees unresolved blockers. `updateNode`
 // refuses one on the files backend; a hand-edited issue header can write one
 // just as easily.
-function refuseBlockedByCycles(nodes: DiagramNode[]): void {
+function refuseBlockedByCycles(nodes: IssueNode[]): void {
   const byId = new Map(nodes.map(n => [n.id, n]));
   const acyclic = new Set<string>();
   const walk = (id: string, trail: Set<string>): void => {
@@ -306,7 +286,7 @@ function refuseBlockedByCycles(nodes: DiagramNode[]): void {
   for (const node of nodes) walk(node.id, new Set());
 }
 
-/** Turns `gh issue list --json ...` output into the nodes the renderer draws. */
+/** Parse and validate map nodes from `gh issue list --json ...` output. */
 export function nodesFromIssues(json: string, map?: string): IssueNode[] {
   let raw: unknown;
   try {

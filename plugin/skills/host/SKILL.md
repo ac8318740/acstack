@@ -1,6 +1,6 @@
 ---
 name: host
-description: Declare the dev setup of the machine you are on – which agent orchestrators are installed to host terminal panes and git worktrees, which browser-verification modes work here, and the optional extras. Interviews you for every axis and writes the answers to the ACStack CLI's global config under host.*. Run it once per machine.
+description: Configure this machine's agent orchestrators, browser verification modes, and optional tools in ACStack's global settings.
 disable-model-invocation: true
 allowed-tools: AskUserQuestion, Read, Bash, Glob, Grep
 ---

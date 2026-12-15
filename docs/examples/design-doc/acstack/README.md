@@ -1,4 +1,4 @@
-# ACStack design review
+# ACStack design review<a name="001"></a>
 
 Review designs in a local browser instead of posting copies on GitHub. Answers go straight into the plan, but the review server must stay on. Decide how reviewers should check a saved answer.
 
@@ -30,11 +30,11 @@ While the team decides how to group [tasks in the Plan](#017), developers can [p
 
 ## Scope of this example
 
-This example compares a team's hypothetical GitHub publishing process with ACStack's local review. The old export and publishing modules illustrate that starting point. The proposed paths show where ACStack handles review today. The team can still export a reading copy; it no longer uses that copy to collect decisions.
+This example compares a team's hypothetical GitHub publishing process with ACStack's local review. The file layout is illustrative. In this repository, the command lives in `src/cli/design-doc.ts` and the review code in `src/design-doc/`. The team can still export a reading copy; it no longer uses that copy to collect decisions.
 
 ### Goals
 
-#### Review before building
+#### Review before building<a name="011"></a>
 
 *A developer approves the design before any code is written.*
 
@@ -49,7 +49,7 @@ Agents waste less work when a person checks the plan before the code exists.
 - Every feature built through ACStack has an approved design first
 - The agent refuses to start building while approval is missing
 
-#### Understood at a glance
+#### Understood at a glance<a name="012"></a>
 
 *Someone new to the project can follow the design in ten minutes.*
 
@@ -64,7 +64,7 @@ A reviewer approves faster and with fewer mistakes when the design starts with a
 
 - A first-time reviewer can explain the design back after one read
 
-#### Approval stays honest
+#### Approval stays honest<a name="013"></a>
 
 *Approval always matches exactly what the reviewer saw.*
 
@@ -99,7 +99,7 @@ flowchart TD
     element_007 <-->|"Exchanges review data with (added)"| element_008
 ```
 
-### Project developer
+### Project developer<a name="002"></a>
 
 *Asks the agent for a review, answers questions, and decides whether to approve the design.*
 
@@ -107,7 +107,7 @@ flowchart TD
 - State: awaiting approval
 - Channels: none
 
-### ACStack plugin
+### ACStack plugin<a name="003"></a>
 
 *Provides the agent's instructions and the tools to run a private design review.*
 
@@ -116,7 +116,7 @@ flowchart TD
 - Channels: none
 - Technology: npm
 
-### Agent skills
+### Agent skills<a name="004"></a>
 
 *Guide the agent through writing the design, opening the review, and accounting for each comment.*
 
@@ -134,7 +134,7 @@ flowchart TD
 - Design response: The browser requests approval for the version on screen. The server rejects stale requests. The agent checks the recorded approval before relying on it.
 - Applies to: Agent skills, Review command and server, Browser review interface
 
-### Agent session setup
+### Agent session setup<a name="005"></a>
 
 *Makes ACStack's commands and project rules available when the agent starts.*
 
@@ -143,7 +143,7 @@ flowchart TD
 - Channels: agent
 - Tech: Claude Code plugin hooks, Codex, pi extensions
 
-### CLI package
+### CLI package<a name="006"></a>
 
 *Bundles the review command, local server, and browser interface so reviewers need no separate web installation.*
 
@@ -154,7 +154,7 @@ flowchart TD
 - Technology: Node.js 22, TypeScript, commander
 - Previous summary: Bundle the commands to export and publish the design.
 
-### Review command and server
+### Review command and server<a name="007"></a>
 
 *Checks and serves the design, records review decisions, and refuses writes from an outdated page.*
 
@@ -192,7 +192,7 @@ A failed request does not confirm a save. Check the question on the map before t
 - Design response: The browser requests approval for the version on screen. The server rejects stale requests. The agent checks the recorded approval before relying on it.
 - Applies to: Agent skills, Review command and server, Browser review interface
 
-### Browser review interface
+### Browser review interface<a name="008"></a>
 
 *Shows the design and sends feedback to the server. The team must decide how reviewers check a saved answer.*
 
@@ -223,7 +223,7 @@ The sample order summary demonstrates two layouts a reviewer can compare. Choosi
 - Design response: The browser requests approval for the version on screen. The server rejects stale requests. The agent checks the recorded approval before relying on it.
 - Applies to: Agent skills, Review command and server, Browser review interface
 
-### Map nodes
+### Map nodes<a name="009"></a>
 
 *Keep the design and its questions together. Each answer stays with its question, including earlier answers after a correction.*
 
@@ -267,7 +267,7 @@ The blocked-by list in a node's front matter, one row per entry.
 | node | string | primary |  | nodes.id |  |
 | blocked\_by | string | primary |  | nodes.id | Must be settled before the node can start |
 
-### GitHub
+### GitHub<a name="010"></a>
 
 *Hosted a published copy and collected comments that the author had to transfer to the plan.*
 
@@ -285,80 +285,80 @@ The team is retiring the pull request it used for design feedback. This change l
 
 The agent opens a checked design. The reviewer answers in the browser and gets the saved result back. If the plan changed, the reviewer must check it again.
 
-### Reviewing a design before building it
+### Reviewing a design before building it<a name="review"></a>
 
 Sam wants a team page on his site. Before anyone builds it, he reviews the design, answers a question, and approves it.
 
-1. **Sam asks the agent for a design** (Elements: Project developer, Agent skills)
+1. <a name="review.1"></a>**Sam asks the agent for a design** (Elements: Project developer, Agent skills)
 
     Sam describes the team page. The agent follows the ACStack skills to plan it.
 
-    1. **Session setup makes the skills available** (Elements: Agent session setup, Agent skills)
-2. **The agent writes the design on the map** (Elements: Agent skills, Map nodes; Data: One element note per part, one question note per open choice)
+    1. <a name="review.1.1"></a>**Session setup makes the skills available** (Elements: Agent session setup, Agent skills)
+2. <a name="review.2"></a>**The agent writes the design on the map** (Elements: Agent skills, Map nodes; Data: One element note per part, one question note per open choice)
 
     Each part of the page becomes one note on the [map](#009). The agent asks whether to show email addresses.
 
-3. **ACStack opens the review in Sam's browser** (Elements: Review command and server, Map nodes, Browser review interface)
-    1. **Read the notes from the map** (Elements: Review command and server, Map nodes; Data: Element notes and the questions that target them)
-    2. **Serve the page and keep it in sync** (Elements: Review command and server, Browser review interface)
-4. **Sam answers the question and leaves comments** (Elements: Project developer, Browser review interface, Review command and server)
-    1. **Answer the question** (Elements: Browser review interface, Review command and server, Map nodes; Data: An Answer section on the question note)
+3. <a name="review.3"></a>**ACStack opens the review in Sam's browser** (Elements: Review command and server, Map nodes, Browser review interface)
+    1. <a name="review.3.1"></a>**Read the notes from the map** (Elements: Review command and server, Map nodes; Data: Element notes and the questions that target them)
+    2. <a name="review.3.2"></a>**Serve the page and keep it in sync** (Elements: Review command and server, Browser review interface)
+4. <a name="review.4"></a>**Sam answers the question and leaves comments** (Elements: Project developer, Browser review interface, Review command and server)
+    1. <a name="review.4.1"></a>**Answer the question** (Elements: Browser review interface, Review command and server, Map nodes; Data: An Answer section on the question note)
 
         Sam chooses to hide email addresses. The agent sees the answer on the map.
 
-    2. **Leave a comment and send it to the agent** (Elements: Browser review interface, Review command and server; Data: Saved comments in review.json)
-5. **The agent revises the design** (Elements: Agent skills, Map nodes)
+    2. <a name="review.4.2"></a>**Leave a comment and send it to the agent** (Elements: Browser review interface, Review command and server; Data: Saved comments in review.json)
+5. <a name="review.5"></a>**The agent revises the design** (Elements: Agent skills, Map nodes)
 
     The agent works through every comment and records what it did with each one.
 
-6. **Sam approves, and building can start** (Elements: Project developer, Browser review interface, Review command and server)
-    1. **Record approval of exactly what Sam saw** (Elements: Review command and server, Map nodes)
-    2. **Optionally export a reading copy** (Elements: Project developer, Review command and server; Data: The Markdown companion)
+6. <a name="review.6"></a>**Sam approves, and building can start** (Elements: Project developer, Browser review interface, Review command and server)
+    1. <a name="review.6.1"></a>**Record approval of exactly what Sam saw** (Elements: Review command and server, Map nodes)
+    2. <a name="review.6.2"></a>**Optionally export a reading copy** (Elements: Project developer, Review command and server; Data: The Markdown companion)
 
-### Open a design (added)
+### Open a design (added)<a name="open"></a>
 
 The agent starts a local server. It checks the map and sends the design to the browser only if the links are valid.
 
-1. **Start the review** (`start`, 004 to 007 via design-doc): The skill tells the agent to check the named map and keep the review command running while the reviewer works.
-2. **Read the map** (`read`, 007 to 009 via Files tracker): The server reads the local records and checks their links. An unknown element stops the build and identifies what the agent must fix.
-3. **Display the design** (`display`, 007 to 008 via Local review page): The server sends the checked design and browser controls together. The reviewer can read the brief and open a question without a public link.
+1. <a name="start"></a>**Start the review** (`start`, 004 to 007 via design-doc): The skill tells the agent to check the named map and keep the review command running while the reviewer works.
+2. <a name="read"></a>**Read the map** (`read`, 007 to 009 via Files tracker): The server reads the local records and checks their links. An unknown element stops the build and identifies what the agent must fix.
+3. <a name="display"></a>**Display the design** (`display`, 007 to 008 via Local review page): The server sends the checked design and browser controls together. The reviewer can read the brief and open a question without a public link.
 
-### Answer a question (added)
+### Answer a question (added)<a name="answer"></a>
 
 The server records the reviewer's answer on the map and returns the saved result. A stale request cannot overwrite a newer decision.
 
 Sam chooses to hide email addresses on the team page. If a colleague has already answered, Sam must check that answer first.
 
-1. **Submit the answer** (`submit`, 008 to 007 via POST /api/design-review): The browser sends the answer, question ID, and version on screen. If the version has changed, the reviewer must check the current decision before resubmitting.
-2. **Resolve the question** (`resolve` under `submit`, 007 to 009 via Files tracker): The server checks the answer against the available choices and resolves the question with that answer. A correction appends a dated entry.
-3. **Show the saved answer** (`confirm`, 007 to 008 via POST /api/design-review): The server returns the updated review status. The browser shows the recorded answer. The team must decide how long it stays in view.
+1. <a name="submit"></a>**Submit the answer** (`submit`, 008 to 007 via POST /api/design-review): The browser sends the answer, question ID, and version on screen. If the version has changed, the reviewer must check the current decision before resubmitting.
+2. <a name="resolve"></a>**Resolve the question** (`resolve` under `submit`, 007 to 009 via Files tracker): The server checks the answer against the available choices and resolves the question with that answer. A correction appends a dated entry.
+3. <a name="confirm"></a>**Show the saved answer** (`confirm`, 007 to 008 via POST /api/design-review): The server returns the updated review status. The browser shows the recorded answer. The team must decide how long it stays in view.
 
-### Review a published copy (removed)
+### Review a published copy (removed)<a name="published"></a>
 
 The developer used to publish a copy on GitHub and transfer decisions by hand. A later edit could leave the copy out of date.
 
-1. **Share the copy** (`publish`, 002 to 010 via Pull request): The developer opened a pull request with an exported design. Reviewers needed access to the repository.
-2. **Collect comments** (`comment`, 002 to 010 via Pull request): Developers left comments on the copy. The author had to match each answer to the right question on the map.
+1. <a name="publish"></a>**Share the copy** (`publish`, 002 to 010 via Pull request): The developer opened a pull request with an exported design. Reviewers needed access to the repository.
+2. <a name="comment"></a>**Collect comments** (`comment`, 002 to 010 via Pull request): Developers left comments on the copy. The author had to match each answer to the right question on the map.
 
 ## Code structure
 
 The command starts a local server instead of a publishing script. Separate modules check decisions and write them to the plan, so the browser handles only the review screen.
 
-### cli/ (changed)
+### cli/ (changed)<a name="cli"></a>
 
 - Package: Run a private review and save decisions on the map while keeping Markdown export available.
 - Elements: 003, 006
 - Previous responsibility: Export a document for review on GitHub.
 
-### cli/src/
+### cli/src/<a name="src"></a>
 
 - Directory: Keep command entry points separate from review rules and presentation.
 
-### cli/src/commands/
+### cli/src/commands/<a name="commands"></a>
 
 - Directory: Handle the commands developers run from a terminal.
 
-### cli/src/commands/design-doc.ts (changed)
+### cli/src/commands/design-doc.ts (changed)<a name="command"></a>
 
 - Module: Start the server, serve the checked design, and send answer requests to the review rules.
 - Elements: 007
@@ -368,17 +368,17 @@ The command starts a local server instead of a publishing script. Separate modul
 - Previous name: export.ts
 - Previous responsibility: Write the Markdown copy for publication.
 
-### cli/src/commands/publish.ts (removed)
+### cli/src/commands/publish.ts (removed)<a name="publisher"></a>
 
 - Module: Open a GitHub pull request for the reviewer to comment on.
 - Elements: 010
 - Steps: publish, comment
 
-### cli/src/lib/
+### cli/src/lib/<a name="lib"></a>
 
 - Directory: Check the map and enforce the rules for changing it independently of the browser.
 
-### cli/src/lib/design-doc.ts (changed)
+### cli/src/lib/design-doc.ts (changed)<a name="parser"></a>
 
 - Module: Validate map references and build the design for both the browser and the Markdown copy.
 - Elements: 007, 009
@@ -386,25 +386,25 @@ The command starts a local server instead of a publishing script. Separate modul
 - Previous Steps: publish
 - Previous responsibility: Build only the Markdown copy from the map.
 
-### cli/src/lib/design-lifecycle.ts (added)
+### cli/src/lib/design-lifecycle.ts (added)<a name="lifecycle"></a>
 
 - Module: Check the submitted version, validate the answer, and return the current review status after saving.
 - Elements: 007
 - Steps: submit, resolve, confirm
 - Constraint: Only the server may authorize a write. Reject stale requests before changing the map.
 
-### cli/src/lib/design-map.ts (added)
+### cli/src/lib/design-map.ts (added)<a name="tracker"></a>
 
 - Module: Write the answer and resolve the question through the selected tracker. Keep previous answers when the reviewer makes a correction.
 - Elements: 007, 009
 - Steps: resolve
 
-### cli/src/viewer/ (added)
+### cli/src/viewer/ (added)<a name="viewer"></a>
 
 - Directory: Present the design and collect feedback without giving the browser direct access to project files.
 - Elements: 008
 
-### cli/src/viewer/design-questions.tsx (added)
+### cli/src/viewer/design-questions.tsx (added)<a name="questions"></a>
 
 - Module: Show the question form and the answer the server recorded. The confirmation choice affects this screen.
 - Elements: 008
@@ -412,17 +412,17 @@ The command starts a local server instead of a publishing script. Separate modul
 
 ## Plan
 
-1. **Validate store tables** (014): done, 2 h estimate
-2. **Derive flow steps from the map** (015): in-progress, 3 h estimate, critical path, waits on Validate store tables
-3. **Render the Workflow view** (016): blocked, 5 h estimate, critical path, waits on Derive flow steps from the map
-4. **Cover flows in approval** (018): done, 1 h estimate
-5. **Should the plan group tasks by goal?** (019): todo
-6. **Show the plan as a task map** (017): blocked, 4 h estimate, waits on Should the plan group tasks by goal?
-7. **Check both views together** (021): blocked, 1 h estimate, critical path, waits on Render the Workflow view, Show the plan as a task map
+1. <a name="014"></a>**Validate store tables** (014): done, 2 h estimate
+2. <a name="015"></a>**Derive flow steps from the map** (015): in-progress, 3 h estimate, critical path, waits on Validate store tables
+3. <a name="016"></a>**Render the Workflow view** (016): blocked, 5 h estimate, critical path, waits on Derive flow steps from the map
+4. <a name="018"></a>**Cover flows in approval** (018): done, 1 h estimate
+5. <a name="019"></a>**Should the plan group tasks by goal?** (019): todo
+6. <a name="017"></a>**Show the plan as a task map** (017): blocked, 4 h estimate, waits on Should the plan group tasks by goal?
+7. <a name="021"></a>**Check both views together** (021): blocked, 1 h estimate, critical path, waits on Render the Workflow view, Show the plan as a task map
 
 ## Questions
 
-### What should reviewers see after saving an answer?
+### What should reviewers see after saving an answer?<a name="020"></a>
 
 - About: Browser review interface
 - Answer format: Choose one

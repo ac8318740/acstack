@@ -16,10 +16,6 @@
 #
 # Both symlinks point at ${CLAUDE_PLUGIN_ROOT}/cli/bin/acstack.js, which is a
 # tiny node wrapper that loads ../dist/index.mjs.
-#
-# When a project is initialized (its project folder holds project.yaml), the hook also
-# injects the plugin's orchestrator instructions as additionalContext so installs
-# stay version-agnostic. Otherwise prints a one-line reminder.
 
 set -u
 

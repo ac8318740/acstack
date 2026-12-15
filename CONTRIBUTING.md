@@ -1,6 +1,15 @@
 # Contributing to ACStack
 
-ACStack publishes one npm package containing the CLI, skills, agents, and host integrations. Claude Code and Codex install it through the `ac-agentic-coding` marketplace. pi installs `npm:acstack`.
+Claude Code and Codex install ACStack through the `ac-agentic-coding` marketplace. pi installs `npm:acstack`. One npm package keeps each host's instructions, skills, agents, and prebuilt CLI on the same version. Users can run the commands a skill expects without building or upgrading a separate CLI.
+
+## Follow a request through the source
+
+1. **Host:** Claude Code and Codex run `plugin/hooks/session-start.sh`. pi loads `plugin/pi/extension.ts`.
+2. **Instructions:** Both paths load `plugin/orchestrator/AGENTS.md` in Git repositories. Edit it to change how every host plans and verifies work.
+3. **Skills and agents:** `plugin/skills/` describes each workflow. For example, `map` guides the user through open decisions. `plugin/agents/` defines roles for delegated work, such as independent review.
+4. **CLI and storage:** `src/cli/` handles commands such as `node frontier`. `src/maps/` determines which work is ready. `src/config/` locates shared project data. The [map tracker](docs/reference.md#how-the-cli-stores-a-map) keeps nodes in files or GitHub issues.
+
+## Build and check a checkout
 
 Use Node.js 22 or newer. Run all commands from the repository root:
 
@@ -76,17 +85,27 @@ The root manifest is private. The build prepares a public manifest with the same
 
 ### Testing a setup.sh change
 
-Use a fake home, never your own:
+Run manual installs only in a disposable VM with no host directories mounted. Changing `HOME` alone can still let the installer patch your real Herdr reporter through `PI_CODING_AGENT_DIR`.
+
+In the VM, run all three commands with the same isolated settings:
 
 ```bash
-export FAKE=$(mktemp -d)
-mkdir -p "$FAKE/.acstack"
-cp plugin/installers/terminal-workspace/config.example.yaml "$FAKE/.acstack/tw.yaml"
-HOME=$FAKE ACSTACK_TW_CONFIG=$FAKE/.acstack/tw.yaml ACSTACK_TW_BIN=$FAKE/bin \
-  bash plugin/installers/terminal-workspace/setup.sh apply
+(
+  set -eu
+  home=$(mktemp -d)
+  export HOME="$home" PI_CODING_AGENT_DIR="$home/.pi/agent"
+  export ACSTACK_HOME="$home/.acstack" ACSTACK_TW_BIN="$home/bin"
+  export ACSTACK_TW_CONFIG="$ACSTACK_HOME/tw.yaml"
+  mkdir -p "$ACSTACK_HOME"
+  installer=plugin/installers/terminal-workspace
+  cp "$installer/config.example.yaml" "$ACSTACK_TW_CONFIG"
+  bash "$installer/setup.sh" apply
+  bash "$installer/setup.sh" apply
+  bash "$installer/setup.sh" uninstall
+)
 ```
 
-Check that the generated config parses, a second `apply` adds no duplicate blocks, and `uninstall` removes only what the installer owns.
+Check the config before uninstalling: it should parse after each `apply`, with no duplicate blocks. Check that `uninstall` removes only what the installer owns.
 
 - `bash tests/test-terminal-workspace.sh` runs offline without herdr. Allow at least five minutes. It checks helper names, bound commands, default keys in the terminal workspace docs, and a merge into hand-written TOML. Update the docs when changing a helper or a default key.
 - `bash tests/test-pi-setup.sh` checks the pi installer.

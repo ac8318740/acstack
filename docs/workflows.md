@@ -1,8 +1,8 @@
 # ACStack workflows
 
-*Every request ends with a verified commit. What changes is how many questions you settle first.*
+*The agent verifies each change. It commits only on request.*
 
-ACStack routes a request by what stands in its way: nothing, a bug, or open decisions. Each box below links to the file that owns its rules.
+ACStack routes a request by what stands in its way: nothing, a bug, or open decisions. The table below the diagram links each step to its rules.
 
 ```mermaid
 flowchart TD
@@ -12,9 +12,10 @@ flowchart TD
     Q -->|"open decisions"| M["Map<br/>(chart, then work the frontier)"]
     M -->|"work nodes"| I
     I --> T["Verify the change<br/>(Implementation discipline)"]
-    F --> T
-    T --> C["Commit<br/>(commit)"]
-    M -->|"every question answered"| A["Archive<br/>(check the decisions landed,<br/>then delete the nodes)"]
+    F -->|clear fix| I
+    F -->|open decisions| M
+    T -->|on request| C["Review and commit<br/>(commit)"]
+    M -->|"all questions and work settled"| A["Archive<br/>(check the decisions landed,<br/>then apply the retention setting)"]
     A --> L[("Tests, ADRs, glossary")]
 ```
 
@@ -24,7 +25,7 @@ flowchart TD
 | Implement | [`skills/implement`](../plugin/skills/implement/SKILL.md) |
 | Root-cause fix | [`skills/fix`](../plugin/skills/fix/SKILL.md) |
 | Verify the change | Implementation discipline, Review before commit, and Build verification in [`orchestrator/AGENTS.md`](../plugin/orchestrator/AGENTS.md) |
-| Commit | [`skills/commit`](../plugin/skills/commit/SKILL.md) |
+| Review and commit | [`skills/commit`](../plugin/skills/commit/SKILL.md) |
 | Archive | [`skills/archive`](../plugin/skills/archive/SKILL.md) |
 
 Project records live in the project folder; [config-reference.md](config-reference.md) explains where. Parallel work follows [concurrent-work.md](concurrent-work.md).

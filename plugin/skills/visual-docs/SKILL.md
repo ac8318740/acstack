@@ -1,6 +1,6 @@
 ---
 name: visual-docs
-description: Structure documentation around the reader's questions and the relationships being explained. Use for documentation, architecture, workflows, and explanations that need more than a short direct answer. Add diagrams when they clarify those relationships.
+description: Structure documentation and longer explanations of architecture or workflows. Diagram relationships when helpful.
 ---
 
 # Visual docs

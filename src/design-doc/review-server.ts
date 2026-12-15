@@ -3,6 +3,7 @@ import { createServer, type Server, type ServerResponse } from 'node:http';
 import { hostname } from 'node:os';
 import { ANNOTATIONS_PATH, DESIGN_REVIEW_PATH, EVENTS_PATH, MOCKS_PATH, REVIEW_HANDOFF_ID, REVIEW_MODE_META, REVIEW_TOKEN_HEADER, REVIEW_TOKEN_META } from './review-protocol.js';
 import { embeddedJson } from './pack-renderer.js';
+import type { LiveEvent } from './viewer/pack.js';
 
 export const REVIEW_PORT = 19990;
 const MAX_REVIEW_BYTES = 1_000_000;
@@ -18,14 +19,21 @@ export class ReviewHttpError extends Error {
  */
 export function createEventHub() {
   const clients = new Set<ServerResponse>();
+  // Reconnects need the last good rebuild even when a later edit failed.
+  let design = '', error = '';
   return {
     attach(res: ServerResponse) {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
-      res.write(': connected\n\n');
+      res.write(': connected\n\n' + design + error);
       clients.add(res);
       res.on('close', () => clients.delete(res));
     },
-    send(event: unknown) { for (const res of clients) res.write(`data: ${JSON.stringify(event)}\n\n`); },
+    send(event: LiveEvent) {
+      const frame = `data: ${JSON.stringify(event)}\n\n`;
+      if (event.type === 'design') { design = frame; error = ''; }
+      else error = frame;
+      for (const res of clients) res.write(frame);
+    },
     close() { for (const res of clients) res.end(); clients.clear(); },
   };
 }

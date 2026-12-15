@@ -485,6 +485,24 @@ describe('list', () => {
     expect(() => deriveDepths(loadNodes(root, 'demo'))).toThrow(/does not exist/);
   });
 
+  it('rejects writes into a hand-edited parent cycle without changing files and allows repair', () => {
+    createNode(root, 'demo', { title: 'Root', kind: 'destination', label: 'Root' });
+    const a = createNode(root, 'demo', { title: 'A', kind: 'notes', label: 'A', answers: '001' });
+    createNode(root, 'demo', { title: 'B', kind: 'notes', label: 'B', answers: '002' });
+    createNode(root, 'demo', { title: 'C', kind: 'notes', label: 'C', answers: '001' });
+    const dir = mapDir(root, 'demo');
+    const file = join(dir, a.file);
+    writeFileSync(file, readFileSync(file, 'utf8').replace('answers: "001"', 'answers: "003"'));
+    const files = () => loadNodes(root, 'demo').map(n => readFileSync(join(dir, n.file), 'utf8'));
+    const before = files();
+    expect(() => createNode(root, 'demo', { title: 'D', kind: 'work', label: 'D', answers: '002' })).toThrow(/cycle/);
+    expect(() => updateNode(root, 'demo', '004', { answers: '002' })).toThrow(/cycle/);
+    expect(() => updateNode(root, 'demo', '002', { blockedBy: ['004'] })).toThrow(/cycle/);
+    expect(files()).toEqual(before);
+    updateNode(root, 'demo', '002', { answers: '001' });
+    expect(deriveDepths(loadNodes(root, 'demo')).get('003')).toBe(2);
+  });
+
   it('round-trips a serialized file byte-for-byte through parse and write', () => {
     createNode(root, 'demo', {
       title: 'Root',
@@ -725,6 +743,14 @@ describe('frontier', () => {
     // 003 heads the longest chain (005 waits on it), so it beats the shallower 004.
     expect(settled).toEqual(['003', '004']);
     expect(unsettled).toEqual(settled);
+  });
+
+  it('falls back to depth and id across multiple roots while criticalPath refuses them', () => {
+    const first = createNode(root, 'demo', { title: 'Root', kind: 'destination', label: 'Root' });
+    const child = createNode(root, 'demo', { title: 'A', kind: 'work', label: 'A', answers: '001' });
+    const nodes = [first, child, { ...first, id: '003' }, { ...child, id: '004', answers: '003', estimate: 5 }];
+    expect(frontier(nodes).map(n => n.id)).toEqual(['002', '004']);
+    expect(() => criticalPath(nodes)).toThrow(/2 roots/);
   });
 
   it('holds a goal back until nothing beneath it is live, then offers it', () => {
