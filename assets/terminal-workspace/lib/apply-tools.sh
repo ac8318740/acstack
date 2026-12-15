@@ -198,16 +198,51 @@ H
 }
 
 apply_delta() {
-  have delta || { say "delta not installed, skipping git pager"; return 0; }
-  [ "$(cfg_get delta.set_git_pager true)" = "true" ] || { say "delta: git pager left alone"; return 0; }
-  git config --global core.pager delta
-  git config --global interactive.diffFilter "delta --color-only"
-  git config --global delta.navigate true
-  git config --global delta.line-numbers true
-  git config --global merge.conflictstyle zdiff3
-  # Marks the pager as ours, so turning delta off never unsets one the user set.
-  git config --global acstack.delta-pager true
-  say "delta set as git pager"
+  local mode="${1:-apply}"
+  if [ "$mode" = apply ]; then
+    have delta || { say "delta not installed, skipping git pager"; return 0; }
+    [ "$(cfg_get delta.set_git_pager true)" = true ] || mode=remove
+  fi
+  have git || return 0
+  py "$mode" <<'PY' || exit 1
+import subprocess, sys
+
+def git(*args):
+    return subprocess.run(['git', 'config', '--global', *args], stdout=subprocess.PIPE, check=True).stdout
+
+def get(key):
+    try:
+        return git('-z', '--get-all', key).decode().split('\0')[:-1]
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 1:
+            raise
+        return []
+
+for key, value in [('core.pager', 'delta'), ('interactive.diffFilter', 'delta --color-only'),
+                   ('delta.navigate', 'true'), ('delta.line-numbers', 'true'),
+                   ('merge.conflictstyle', 'zdiff3')]:
+    marker = 'acstack.delta-' + key.split('.')[1]
+    saved = get(marker)
+    current = get(key)
+    if sys.argv[1] == 'apply':
+        # Once claimed, even a deletion is a user edit. Never claim a multi-value key.
+        # --get-all cannot distinguish a bare boolean (true) from key = (false).
+        if not saved and len(current) <= 1 and current != ['']:
+            git(marker, 'value:' + current[0] if current else 'absent')
+            git(key, value)
+    elif len(saved) == 1:
+        prior = saved[0]
+        if prior == 'true' and key == 'core.pager':  # Legacy pager marker only.
+            prior = 'absent'
+        if prior != 'absent' and not prior.startswith('value:'):
+            continue
+        if current == [value]:
+            if prior == 'absent':
+                git('--unset', key)
+            else:
+                git(key, prior[len('value:'):])
+        git('--unset', marker)
+PY
 }
 
 apply_remote() {
