@@ -1,6 +1,24 @@
 # Host tools
 
-ACStack runs on Claude Code, Codex, and pi. Skills name each capability once, in host-neutral words. This file maps those words to each host's tool.
+Claude Code and Codex use a SessionStart hook, while pi loads `pi/extension.ts`. In Git repositories, all three load `orchestrator/AGENTS.md` even without project setup. Your `CLAUDE.md` stays available for project instructions.
+
+## Codex agent roles
+
+If the Codex home exists, startup refreshes ACStack's generated roles in `$CODEX_HOME/agents/` (default `~/.codex/agents/`). It leaves your own roles with the same names alone. Codex discovers roles before the hook runs, so start another session after the first install.
+
+## pi sessions
+
+- The extension links the CLI at `~/.claude/acstack/bin/acstack`. It lists skills in the system prompt so the agent can choose one by task. ACStack registers its own commands to avoid collisions with other packages' `/skill:<name>` commands.
+- `@tintinweb/pi-subagents` and `pi-subagents` find agents through `pi.subagents` in `package.json` and use the subagent package's default model. With `ac-teams`, include the role in the brief.
+- ACStack warns at startup if none of `team_agent`, `Agent`, or `subagent` is available. For `pi-subagents`, set `"toolActivation": "eager"` in `~/.pi/agent/extensions/subagent/config.json` and restart pi.
+- With `@juicesharp/rpiv-ask-user-question` and Herdr's pi integration installed, Herdr shows a blocked session while pi waits for your answer.
+- As context fills, the extension suggests compacting or handing off. After compaction, it reloads any saved handoff. The default warnings use the lower threshold in each pair:
+    - First warning: 200,000 tokens or half the context window
+    - Urgent warning: 500,000 tokens or 80% of the context window
+
+## Tools by capability
+
+Skills name each capability once, in host-neutral words. Use the matching tool on your host.
 
 - **Launch a subagent**: start a child agent with its own context, by its ACStack name (`investigator`, `reviewer`, `scope-worker`, `frontend-verifier`)
     - Claude Code: the Agent tool, with `subagent_type` set to that name
