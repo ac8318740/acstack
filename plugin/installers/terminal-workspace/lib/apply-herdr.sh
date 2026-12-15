@@ -46,7 +46,7 @@ apply_herdr() {
   [ "$(cfg_get lazygit.enabled true)" = "true" ] || { gitkey=""; gittabkey=""; }
   [ "$(cfg_get harlequin.enabled true)" = "true" ] || { dbkey=""; dbtabkey=""; }
 
-  ACSTACK_ARGS="$mod|$wt|$diffkey|$dashkey|$filekey|$filetabkey|$difftabkey|$dashtabkey|$pickkey|$picktabkey|$gitkey|$gittabkey|$dbkey|$dbtabkey|$scrollbars|$theme|$themeauto|$themelight|$toast|$labels|$panelsort|$BEGIN|$END" ACSTACK_BIN="$BIN" py "$HERDR_CFG" <<'PY'
+  ACSTACK_ARGS="$mod|$wt|$diffkey|$dashkey|$filekey|$filetabkey|$difftabkey|$dashtabkey|$pickkey|$picktabkey|$gitkey|$gittabkey|$dbkey|$dbtabkey|$scrollbars|$theme|$themeauto|$themelight|$toast|$labels|$panelsort|$BEGIN|$END" ACSTACK_BIN="$BIN" py "$HERDR_CFG" <<'PY' || return 1
 import os, re, sys
 path = sys.argv[1]
 # herdr runs a popup with its server's PATH, which can lack $BIN. Each popup
@@ -177,18 +177,25 @@ def names(lines):
     return {k.split("=", 1)[0].strip() for k in lines if "=" in k}
 
 
-managed = names(keys)
-# One set per table. An empty set strips nothing, so a table this run writes
-# no value into leaves whatever the user wrote in it exactly as it was.
-MANAGED_BY_TABLE = {"[keys]": managed, "[ui]": names(ui),
-                    "[theme]": names(themelines), "[ui.toast]": names(toastlines)}
+pending = {"[keys]": keys, "[ui]": ui, "[theme]": themelines,
+           "[ui.toast]": toastlines, "[worktrees]": [f'directory = "{wt}"']}
+managed = {header: names(lines) for header, lines in pending.items()}
 # A theme is one setting spelled across four keys, so it is claimed whole or
 # not at all. Claiming only what gets written leaves a hand-written
 # `auto_switch` and `light_name` beside the new `name`, and a light client then
 # keeps the theme the user is replacing.
 if themelines:
-    MANAGED_BY_TABLE["[theme]"] = {"name", "auto_switch", "dark_name", "light_name"}
+    managed["[theme]"] = {"name", "auto_switch", "dark_name", "light_name"}
 claimed = {key for key, *_ in CUSTOM if key}
+
+
+def array_depth(line, depth):
+    # Brackets in a binding ("alt+[") or an inline comment are not array delimiters.
+    line = re.sub(r'''"(?:\\.|[^"\\])*"|'[^']*'|#.*''', '', line)
+    value = line if depth else line.partition("=")[2]
+    if not depth and not value.lstrip().startswith("["):
+        return 0
+    return max(0, depth + value.count("[") - value.count("]"))
 
 
 def strip_managed(table, names):
@@ -197,15 +204,14 @@ def strip_managed(table, names):
     # user is left with a run of bare headings describing settings that are no
     # longer there, which reads as a broken config.
     #
-    # A value can run over several lines, because every key here holds an array
-    # and TOML lets one span as many lines as it likes. Dropping the first line
+    # A key binding can be a multiline array. Dropping the first line
     # alone strands the rest as bare list items, which is invalid TOML - and
     # herdr answers that by rejecting the whole file, so one hand-written
     # binding written that way would cost the user every binding.
     out, pending, depth = [], [], 0
     for ln in table:
         if depth > 0:
-            depth += ln.count("[") - ln.count("]")
+            depth = array_depth(ln, depth)
             continue
         stripped = ln.strip()
         if stripped.startswith("#") or not stripped:
@@ -213,12 +219,13 @@ def strip_managed(table, names):
             continue
         if "=" in ln and ln.split("=", 1)[0].strip() in names:
             pending = []
-            value = ln.split("=", 1)[1]
-            depth = value.count("[") - value.count("]")
+            depth = array_depth(ln, 0)
             continue
         out.extend(pending)
         pending = []
         out.append(ln)
+    if depth:
+        sys.exit(f"herdr: cannot find the end of a key binding, leaving {path} unchanged")
     out.extend(pending)
     return out
 
@@ -226,73 +233,74 @@ def strip_managed(table, names):
 # A table header on its own line, and nothing else. `line.startswith("[")` is
 # not enough: a value spanning several lines puts its own list items at the
 # start of a line, and `  [1, 2],` would then read as a new table.
-HEADER = re.compile(r"^\s*\[\[?[^\[\]]*\]\]?\s*(?:#.*)?$")
+HEADER = re.compile(r"^\s*(\[\[?[^\[\]]*\]\]?)\s*(?:#.*)?$")
 
 
 def tables(lines):
-    current, depth = [], 0
+    header, current, depth = None, [], 0
     for line in lines:
-        if depth <= 0 and HEADER.match(line) and current:
-            yield current
-            current = []
-        # Only outside a multi-line value, for the same reason.
-        if not HEADER.match(line):
-            depth += line.count("[") - line.count("]")
-            depth = max(depth, 0)
+        match = HEADER.match(line)
+        if not depth and match:
+            if current:
+                yield header, current
+            header, current = match.group(1), []
+        elif not match:
+            depth = array_depth(line, depth)
         current.append(line)
     if current:
-        yield current
+        yield header, current
+
+
+# Keep each multiline string on one logical line. Its contents can look like
+# table headers or bindings, but belong to the user's command.
+def logical_lines(text):
+    tokens = re.compile(r'''
+        \#.*                             # comment
+      | "{3}(?:\\[\s\S]|[^"\\]|"(?!""))*"{3,5}  # multiline basic string
+      | '{3}[\s\S]*?'{3,5}               # multiline literal string
+      | "(?:\\.|[^"\\\n])*" | '[^'\n]*'  # single-line strings
+      | \n
+    ''', re.VERBOSE)
+    start = 0
+    for token in tokens.finditer(text):
+        if token[0] == "\n":
+            yield text[start:token.start()]
+            start = token.end()
+    if start < len(text):
+        yield text[start:]
 
 
 kept = []
-for table in tables(text.splitlines()):
-    header = table[0].strip()
-    # The managed block re-declares [worktrees] in full, and TOML forbids
-    # declaring a table twice.
-    if header == "[worktrees]":
-        continue
+for header, table in tables(logical_lines(text)):
     if header == "[[keys.command]]":
-        bound = re.search(r'(?m)^\s*key\s*=\s*"([^"]+)"', "\n".join(table))
+        bound = re.search(r'(?m)^\s*key\s*=\s*"([^"]+)"', "\n".join(line.split("\n", 1)[0] for line in table))
         if bound and bound.group(1) in claimed:
             continue
-    if header in MANAGED_BY_TABLE:
-        table = strip_managed(table, MANAGED_BY_TABLE[header])
+    lines = pending.pop(header, None)
+    if lines:
+        kept.extend([table[0], begin, *lines, end])
+        table = strip_managed(table[1:], managed[header])
     kept.extend(table)
-text = "\n".join(kept)
-if text and not text.endswith("\n"):
-    text += "\n"
 
-def merge(text, header, lines):
-    # Merge into a table the user already declared rather than declaring a
-    # second one, because TOML forbids declaring the same table twice. Returns
-    # the text and whether the merge happened.
-    # re.escape, because a sub-table header carries a dot: an unescaped
-    # "ui.toast" matches "[ui-toast]" too.
-    head = r"^\[" + re.escape(header) + r"\][ \t]*\n"
-    if not re.search(head, text, flags=re.M):
-        return text, False
-    region = begin + "\n" + "\n".join(lines) + "\n" + end
-    return re.sub(head, f"[{header}]\n" + region + "\n",
-                  text, count=1, flags=re.M), True
-
-
+# Only tables the user didn't declare need a new header.
 block = []
-for header, lines in (("keys", keys), ("ui", ui),
-                      ("theme", themelines), ("ui.toast", toastlines)):
-    if not lines:
-        continue
-    text, merged = merge(text, header, lines)
-    if merged:
-        continue
-    if block:
-        block.append("")
-    block += [f"[{header}]"] + lines
+for header, lines in pending.items():
+    if lines:
+        if block:
+            block.append("")
+        block += [header] + lines
+block += custom_blocks()
+text = "\n".join(kept).rstrip("\n") + "\n\n" + "\n".join([begin] + block + [end]) + "\n"
 
-# [[keys.command]] and [worktrees] are top-level, so they can never sit inside
-# a merged region and always land in a block of their own at the end.
-block += custom_blocks() + ["", "[worktrees]", f'directory = "{wt}"']
-text = text.rstrip("\n") + "\n\n" + "\n".join([begin] + block + [end]) + "\n"
-
+try:
+    import tomllib
+except ImportError:  # Python before 3.11 relies on herdr config check.
+    pass
+else:
+    try:
+        tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        sys.exit(f"herdr: invalid merged TOML, leaving {path} unchanged: {error}")
 open(path, "w").write(text)
 PY
   if herdr config check 2>&1 | grep -q "^config: ok"; then

@@ -1,6 +1,6 @@
 ---
 name: terminal-workspace
-description: "Install and configure the optional terminal workspace, which runs several coding agents side by side in one terminal. It installs five tools the user drives – herdr, gh-dash, diffnav, lazygit and harlequin – plus five that support them, and two helpers of ACStack's own. One YAML file holds every config. Use when the user asks to set up parallel agents in the terminal, or mentions herdr, gh-dash, diffnav, yazi or harlequin. Use it too when the user wants agents that keep running after they close the terminal, or asks to turn any of these on or off. Every component toggles on its own, and every change is reversible."
+description: Install, configure, upgrade, or remove the optional terminal workspace and its tools (herdr, gh-dash, diffnav, lazygit, yazi, and harlequin). Use for running agents side by side or keeping them running after the terminal closes.
 argument-hint: "[status | apply | outdated | upgrade [tool...] | disable <component> | uninstall]"
 disable-model-invocation: true
 ---
@@ -61,7 +61,9 @@ On a machine that already has the workspace, run `bash "$SETUP" outdated` first.
 ### What `apply` never overwrites
 
 - Every edit sits between `# >>> acstack terminal-workspace >>>` and `# <<< acstack terminal-workspace <<<` markers. Hand-written config around them survives, and re-applying replaces only the managed region
-- The herdr config carries up to five managed regions, one each inside `[keys]`, `[ui]`, `[theme]` and `[ui.toast]`, plus one at the end for `[[keys.command]]` and `[worktrees]`
+- In herdr, `apply` adds a managed region inside each existing table it updates: `[keys]`, `[ui]`, `[theme]`, `[ui.toast]`, or `[worktrees]`
+    - `apply` adds missing tables and `[[keys.command]]` entries in one region at the end
+    - In `[worktrees]`, `apply` replaces only `directory`. Other settings and the table header survive uninstall
     - A key inside a marked region is acstack's, whatever table it sits in
     - A table gets a region only when the config names a value for it, so a user who asks for no theme keeps the one they wrote
 - `apply` replaces a value the user set by hand on a key it manages, rather than joining it
