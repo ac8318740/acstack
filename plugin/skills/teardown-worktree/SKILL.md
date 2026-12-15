@@ -1,6 +1,6 @@
 ---
 name: teardown-worktree
-description: "Retire finished git worktrees – move the orchestrator's pane back to the main repo workspace, remove the checkouts, delete the merged local and remote branches, and offer to clean rebuildable build outputs in worktrees that stay. Scans the whole repo, not just the current worktree. Use whenever the user says \"tear down the worktree\", \"clean up worktrees\", \"remove this worktree\", \"delete the worktree and branch\", \"clean up stale worktrees\", \"free disk space from old sessions\", or otherwise wants finished worktrees and their branches gone."
+description: Clean up finished or stale Git worktrees, merged local and remote branches, or rebuildable outputs from old sessions. Ask before deletion.
 argument-hint: "[worktree name, or nothing to scan the whole repo]"
 ---
 

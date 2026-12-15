@@ -1,6 +1,6 @@
 ---
 name: map
-description: The entry point for planned work. A map is a graph of question and work nodes. Charts one if none exists – an opening grill, meaning a round of interview questions, that fixes the destination and surfaces the fog, meaning what cannot yet be stated precisely – and works the frontier, the nodes ready to be worked now, if one does. No tiers and no routing – the graph is however big the fog made it, and nothing declares which. Invoke whenever decisions need settling before work can start, the request is foggy or underspecified, or a map already exists and has open nodes. Use implement instead when the way is already clear.
+description: The entry point for planned work. Use for unclear requirements, decisions that block work, or continuing an open map. Use implement for clear requests.
 argument-hint: "[map name, or the request to chart]"
 ---
 
@@ -146,30 +146,11 @@ the list, marked `skip: <reason>`.
 3. **Route by `mode` – the only field the machine routes on** (`kind` describes
    the node, never its route; the one exception is `element`,
    which never reaches the frontier because only the user locks it):
-    - `hitl` nodes: run grilling rounds over them. A round is the whole hitl
-     frontier.
-    - `afk` nodes: claim and run without the user. Choose direct work or useful delegation
-     under the shared Implementation discipline in `orchestrator/AGENTS.md`.
+    - `hitl`: ask the whole human frontier in one grilling round. Resolve each
+      answered node without claiming it. Append `## Answer` with the decision and why.
+    - `afk`: invoke `/acstack:implement` to claim, verify, and resolve the work.
 
-     Implementation work follows `/acstack:implement`'s procedure – it owns
-     the claim-execute-resolve flow and adaptive verification. Do not restate that flow here. Invoke it.
-
-4. **Claim, then resolve** – `afk` nodes only. A `hitl` resolution happens
-   inside the grilling round, with no claim step. Both are compositions over
-   `update`:
-
-   ```bash
-   ~/.claude/acstack/bin/acstack node update <id> --map <name> --status claimed
-   ~/.claude/acstack/bin/acstack node update <id> --map <name> --status resolved \
-     --append-body "## Answer
-
-   <what was decided or done, and why>"
-   ```
-
-   Work stays inside the claim, with no per-phase bookkeeping. If the work stalls or fails, release the claim
-   (`--status open`) and the node is plainly open again.
-
-5. **After every resolution**, in order:
+4. **After every resolution**, in order:
     - Invoke `record-context`
     - Create nodes for anything the resolution surfaced
     - Classify new fog by whether it changes the design
@@ -189,7 +170,7 @@ the list, marked `skip: <reason>`.
     `out-of-scope`, along with every unsettled node beneath it; otherwise that
     work stays on the frontier and holds up the goal above.
 
-6. **Graduate fog as it sharpens.** When you can state a fog node precisely,
+5. **Graduate fog as it sharpens.** When you can state a fog node precisely,
    run `update <id> --status open` – one field, one write. Rewrite the title
    and body to the sharp statement if they drifted.
 
@@ -199,7 +180,7 @@ no question above it.
 
 ## Done
 
-The map clears when the frontier is empty and no fog remains. Deferred fog can
+The map clears when the frontier is empty and no fog or claims remain. Deferred fog can
 let implementation start, but archive still needs an answer or an out-of-scope
 resolution.
 

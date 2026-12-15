@@ -1,6 +1,6 @@
 ---
 name: record-context
-description: Write durable records when a decision lands – an architecture decision record (ADR), a short file stating one decision and why, if the decision is hard to reverse and surprising and a real trade-off; a glossary entry if a term got settled; both, or neither. Invoke after a map node resolves or after an equivalent decision is settled in conversation. Neither is the common case; silence is a valid outcome.
+description: After resolving a map node or settling a decision in conversation, check whether it warrants an architecture decision record, glossary entry, both, or neither.
 ---
 
 # Record durable context

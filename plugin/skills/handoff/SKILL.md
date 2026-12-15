@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: Hand the current work to a visible agent – a new one running in its own pane, or one already running. Writes only what nothing on disk holds – the next action, decisions already made, blockers, file ownership – and references everything else. Invoke when the user asks to hand work over or to spin the work out to another agent, or when context pressure makes continuing in this session unwise. Keeping the work in this session across a context compaction is the compact-and-continue skill's job.
+description: Transfer work to a new or running visible agent on request or when context runs low. Use compact-and-continue to stay in this session.
 argument-hint: "[focus note – what the receiving agent must not lose]"
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: pre-commit-review
-description: "Clean-context review of uncommitted changes before commit. Collects the diff and the requirements, launches a `reviewer` agent that sees only those, then the author filters its findings against what the user asked and fixes the ones that stand. /acstack:commit invokes it for nontrivial changes not yet reviewed; it can also run on its own. Use --auto-fix when working autonomously; otherwise it consults the user."
+description: Review uncommitted changes in a clean context, on request or before a nontrivial commit. Auto-fix never authorizes a commit.
 argument-hint: "[--auto-fix] [scope description]"
 ---
 
@@ -16,8 +16,8 @@ $ARGUMENTS
 
 ## Mode
 
-- **Auto-fix**: the arguments contain `--auto-fix` or ask to fix everything, or you are working autonomously and decided to commit yourself. The user is likely away, so do not block on questions
-- **Interactive** (default): the user invoked this skill or `/acstack:commit`. When in doubt, use interactive
+- **Auto-fix**: use for `--auto-fix`, an explicit fix-all request, or autonomous work within the user's authorization. Auto-fix never grants permission to commit or expand scope
+- **Interactive** (default): consult the user in all other cases, including when in doubt
 
 ## Step 1: Collect the review surface
 
@@ -29,7 +29,7 @@ git status --short
 
 Include untracked files the change adds. Gather the requirements: the user's request, the map node or task acceptance criteria, and any brief you worked from.
 
-If the change is trivial (typos, formatting, other nonbehavioral edits), say so and stop. A change that adds a table, endpoint, or package is never trivial.
+Check the mandatory review cases in Review before commit first. If none apply and the change is trivial (typos, formatting, other nonbehavioral edits), say so and stop.
 
 ## Step 2: Launch the reviewer
 
@@ -41,8 +41,11 @@ Launch the `reviewer` agent (see `docs/host-tools.md` in the plugin root). Give 
 - Known risks and any check results you already have, with the command and revision
 
 Do not send your plan, your reasoning, or the conversation; a clean context is the point.
-If no subagent can launch, review the change yourself against `agents/reviewer.md`, and report that the review was not clean-context.
-For a change that `orchestrator/AGENTS.md` says always needs this review (security boundaries, money, irreversible data), a self-review does not count: report the block.
+
+If no reviewer can launch:
+
+- For any mandatory case in Review before commit, report the block. Self-review cannot clear it
+- Otherwise use `agents/reviewer.md` yourself and disclose that the review lacked a clean context
 
 ## Step 3: Filter the findings
 
@@ -55,8 +58,10 @@ You know what the user asked; the reviewer does not. For each finding:
 A REJECT ruling on an added table, endpoint, or package is not yours to decline. Move the behavior into the unit the reviewer named, or ask the user. Record each unit the reviewer or the user accepted, with the reason they gave:
 
 ```bash
-~/.claude/acstack/bin/acstack shape accept "<unit>" --by reviewer|user --reason "<their reason>"
+~/.claude/acstack/bin/acstack shape accept "<unit>" --by reviewer --reason "<their reason>"
 ```
+
+For a user ruling, replace `--by reviewer` with `--by user`.
 
 Adjacent cleanup stays advisory and needs the user's approval before any edit, in both modes.
 
@@ -66,7 +71,7 @@ Fix kept findings under the shared Implementation discipline in `orchestrator/AG
 
 ### Auto-fix mode
 
-Work through the kept findings, MUST first, then SHOULD, then CONSIDER. Auto-fix is not approval to expand scope. If a fix breaks something, revert only your own conflicting change and try another approach.
+Work through the kept findings, MUST first, then SHOULD, then CONSIDER. If a fix breaks something, revert only your own conflicting change and try another approach.
 
 ### Interactive mode (the default)
 

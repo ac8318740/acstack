@@ -1,6 +1,6 @@
 ---
 name: fix
-description: "Find the root cause of something broken, then route the fix. Use when something is broken, behaves wrongly, or the user reports a bug. It reads the integration points before touching code, names the root cause rather than the symptom, and pauses when the fix spreads. Size is not implied: the fix then runs through implement, or through grilling or a map when it raises decisions. Not for new features; use implement."
+description: Diagnose a bug or broken behavior before changing code. Pause if the fix spreads. Use implement for new features.
 argument-hint: "<description of what's broken>"
 ---
 
