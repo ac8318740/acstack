@@ -3,7 +3,7 @@ import { request as httpRequest, type Server } from 'node:http';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { stripVTControlCharacters } from 'node:util';
 import { createServer } from 'node:net';
@@ -12,7 +12,7 @@ import { createReviewServer } from '../design-doc/review-server.js';
 import { REVIEW_HANDOFF_ID } from '../design-doc/review-protocol.js';
 import { createNode, updateNode } from '../maps/nodes.js';
 import { CLI_BIN, EXAMPLE_MAP, EXAMPLE_ROOT, gitBinary, gitOnlyDir, trackProject } from '../test-project.js';
-import { designChangeListeners, type DesignChange } from '../design-doc/watch.js';
+import { watchDesign } from '../design-doc/watch.js';
 import type { ReviewAnnotation } from '../design-doc/packs.js';
 
 const context = vi.hoisted(() => ({ root: '', server: undefined as Server | undefined }));
@@ -138,12 +138,35 @@ describe('design-doc review page and handoff prompt', () => {
   });
 });
 
+async function stream(url: string, token: string) {
+  type Event = { type: 'design'; pack: { packVersion: string; graph: { nodes: Array<{ id: string; summary: string }> } }; handoffPrompt: string } | { type: 'error'; message: string };
+  const abort = new AbortController();
+  onTestFinished(() => abort.abort());
+  const response = await fetch(new URL('/api/events', url), { headers: { 'x-review-token': token }, signal: abort.signal });
+  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  const next = async (): Promise<Event> => {
+    for (;;) {
+      const end = buffer.indexOf('\n\n');
+      if (end !== -1) {
+        const frame = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        if (frame.startsWith('data: ')) return JSON.parse(frame.slice(6)) as Event;
+        continue;
+      }
+      const { value, done } = await reader.read();
+      if (done) throw new Error('Event stream closed');
+      buffer += value;
+    }
+  };
+  return { next, response, disconnect: () => abort.abort() };
+}
+
 describe('design-doc live event stream', () => {
   // The CLI tests run the shipped command: rebuild dist before running them.
   const cleanups: Array<() => void> = [];
   afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); });
 
-  type Event = { type: 'design'; pack: { packVersion: string; graph: { nodes: Array<{ id: string; summary: string }> } }; handoffPrompt: string } | { type: 'error'; message: string };
   async function start() {
     const checkout = mkdtempSync(join(tmpdir(), 'design-live-'));
     mkdirSync(join(checkout, '.acstack'));
@@ -159,26 +182,9 @@ describe('design-doc live event stream', () => {
     if (!address || typeof address === 'string') throw new Error('No address');
     const url = `http://127.0.0.1:${address.port}`;
     const token = /name="acstack-review-token" content="([^"]+)"/.exec(await (await fetch(url)).text())![1];
-    const abort = new AbortController();
-    const response = await fetch(`${url}/api/events`, { headers: { 'x-review-token': token }, signal: abort.signal });
-    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
-    let buffer = '';
-    const next = async (): Promise<Event> => {
-      for (;;) {
-        const end = buffer.indexOf('\n\n');
-        if (end !== -1) {
-          const frame = buffer.slice(0, end);
-          buffer = buffer.slice(end + 2);
-          if (frame.startsWith('data: ')) return JSON.parse(frame.slice(6)) as Event;
-          continue;
-        }
-        const { value, done } = await reader.read();
-        if (done) throw new Error('Event stream closed');
-        buffer += value;
-      }
-    };
-    cleanups.push(() => { abort.abort(); live.stop(); rmSync(checkout, { recursive: true, force: true }); });
-    return { checkout, root, live, url, token, next, response };
+    cleanups.push(() => { live.stop(); rmSync(checkout, { recursive: true, force: true }); });
+    const connect = () => stream(url, token);
+    return { checkout, root, live, url, token, connect, ...await connect() };
   }
   const cli = (cwd: string, args: string[]) => spawnSync(process.execPath, [bin, ...args], { cwd, encoding: 'utf8', timeout: 10_000, env: { ...process.env, NO_COLOR: '1' } });
 
@@ -201,6 +207,29 @@ describe('design-doc live event stream', () => {
     expect((await next()).type).toBe('design');
   });
 
+  it('replays the latest design and only outstanding errors when a viewer reconnects', async () => {
+    const { root, connect, disconnect, live } = await start();
+    const observer = await connect();
+    disconnect();
+    updateNode(root, 'demo', '002', { summary: 'Runs every command' });
+    const design = await observer.next();
+    expect(design.type === 'design' && design.handoffPrompt).toContain(live.lifecycle().review.reviewPath);
+    updateNode(root, 'demo', '003', { body: element('kind: database') });
+    const error = await observer.next();
+    expect(error.type).toBe('error');
+    const viewer = await connect();
+    expect(await viewer.next()).toEqual(design);
+    expect(await viewer.next()).toEqual(error);
+    viewer.disconnect();
+    updateNode(root, 'demo', '003', { body: element('kind: store'), summary: 'Recovered' });
+    const recovered = await observer.next();
+    expect(recovered.type).toBe('design');
+    const reconnected = await connect();
+    expect(await reconnected.next()).toEqual(recovered);
+    live.reload();
+    expect((await reconnected.next()).type).toBe('design');
+  });
+
   it('pushes after a CLI node write and after design-review refresh', async () => {
     const { checkout, next } = await start();
     const write = cli(checkout, ['node', 'update', '003', '--map', 'demo', '--summary', 'Keeps every record']);
@@ -213,16 +242,17 @@ describe('design-doc live event stream', () => {
     expect((await next()).type).toBe('design');
   });
 
-  it('reports element folder edits, such as fixtures, to change listeners before pushing', async () => {
+  it('reports fixture edits with their element IDs and pushes a rebuilt design', async () => {
     const { root, next } = await start();
-    const seen: DesignChange[][] = [];
-    const listener = (changes: DesignChange[]) => { seen.push(changes); };
-    designChangeListeners.add(listener);
-    cleanups.push(() => designChangeListeners.delete(listener));
+    const reported = new Promise<void>(resolve => {
+      cleanups.push(watchDesign(root, 'demo', changes => {
+        if (changes.some(change => change.elementId === '003' && change.file.endsWith('records.json'))) resolve();
+      }));
+    });
     mkdirSync(join(root, 'maps/demo/elements/003'), { recursive: true });
     writeFileSync(join(root, 'maps/demo/elements/003/records.json'), '[{"id": 1}]');
     expect((await next()).type).toBe('design');
-    expect(seen.flat().some(change => change.elementId === '003' && change.file.endsWith('records.json'))).toBe(true);
+    await reported;
   });
 
   it('keeps comments from before a design change as obligations, listed by status rather than the handoff prompt', async () => {
@@ -420,12 +450,12 @@ describe('design-doc mocks and variants', () => {
     // Editing the referenced OpenDesigner source reloads the page with a new revision, so the viewer refetches it.
     const revision = (html: string) => /"path":"od:checkout\/home"[^}]*"revision":"([a-f0-9]{64})"/.exec(html)?.[1];
     const before = revision(server.html);
+    const viewer = await stream(server.url, server.headers['x-review-token']);
     writeFileSync(join(root, '.open-designer/designs/checkout/list.tsx'), 'export default () => "List";');
-    let reloaded = before;
-    for (const deadline = Date.now() + 10_000; reloaded === before && Date.now() < deadline;) {
-      await new Promise(resolve => setTimeout(resolve, 100));
-      reloaded = revision(await (await request(server.url)).text());
-    }
+    const pushed = await viewer.next();
+    expect(pushed.type).toBe('design');
+    const reloaded = revision(await (await request(server.url)).text());
+    expect(revision(JSON.stringify(pushed))).toBe(reloaded);
     expect(reloaded).toMatch(/^[a-f0-9]{64}$/);
     expect(reloaded).not.toBe(before);
   }, 30_000);
