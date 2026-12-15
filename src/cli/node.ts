@@ -24,8 +24,7 @@ import {
   type NodeKind,
   createNode,
   criticalPath,
-  deriveDepths,
-  frontier,
+  frontierWithDepths,
   getNode,
   loadNodes,
   mapDir,
@@ -416,9 +415,8 @@ function registerFrontier(nodeCmd: Command): void {
     .action(
       inProject((root, opts: BackendOptions & { mode?: NodeMode; json?: boolean }) => {
         const nodes = backendNodes(root, 'frontier', opts);
-        const depths = deriveDepths(nodes);
-        let ready = frontier(nodes);
-        if (opts.mode) ready = ready.filter(n => n.mode === opts.mode);
+        const { ready: all, depths } = frontierWithDepths(nodes);
+        const ready = opts.mode ? all.filter(n => n.mode === opts.mode) : all;
         if (opts.json) {
           console.log(
             JSON.stringify(

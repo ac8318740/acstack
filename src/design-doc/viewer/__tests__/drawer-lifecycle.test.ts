@@ -70,17 +70,21 @@ function handlers(host: Host): Handlers {
 function all(host: Host): Host[] { return [host, ...host.childNodes.flatMap(all)]; }
 afterEach(() => vi.unstubAllGlobals());
 
-it('mounts the commented element prose before revealing a comment from the Comments tab', () => {
+function mount(windowStubs: object = { innerWidth: 1360, addEventListener() {}, removeEventListener() {} }) {
   const document = new Host('#document');
   document.nodeType = 9;
   document.ownerDocument = document;
   const create = (name: string) => Object.assign(new Host(name), { ownerDocument: document });
   Object.assign(document, { createElement: create, createElementNS: (_: string, name: string) => create(name), createTextNode: (text: string) => Object.assign(create('#text'), { nodeType: 3, nodeValue: text }), activeElement: null });
   vi.stubGlobal('document', document);
-  vi.stubGlobal('window', { document, innerWidth: 1360, addEventListener() {}, removeEventListener() {}, HTMLIFrameElement: class {} });
+  vi.stubGlobal('window', { document, HTMLIFrameElement: class {}, ...windowStubs });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const container = create('div');
-  const root = createRoot(container as unknown as HTMLElement);
+  return { container, root: createRoot(container as unknown as HTMLElement) };
+}
+
+it('mounts the commented element prose before revealing a comment from the Comments tab', () => {
+  const { container, root } = mount();
   const original = pack.graph.nodes;
   pack.designDocument = { id: 'doc', name: 'Design', summary: 'Design' };
   pack.graph.nodes = [{ id: 'quoted', groupId: 'design:root', label: 'Quoted element', summary: 'Visible summary.', technicalSummary: '## Outer\n\n### Inner\n\nSaved passage.', sourceRefs: [] }];
@@ -111,16 +115,7 @@ it('mounts the commented element prose before revealing a comment from the Comme
 });
 
 it('filters questions by scope without discarding drafts or expansion, and scopes tab entry to the selection', () => {
-  const document = new Host('#document');
-  document.nodeType = 9;
-  document.ownerDocument = document;
-  const create = (name: string) => Object.assign(new Host(name), { ownerDocument: document });
-  Object.assign(document, { createElement: create, createElementNS: (_: string, name: string) => create(name), createTextNode: (text: string) => Object.assign(create('#text'), { nodeType: 3, nodeValue: text }), activeElement: null });
-  vi.stubGlobal('document', document);
-  vi.stubGlobal('window', { document, innerWidth: 1360, addEventListener() {}, removeEventListener() {}, HTMLIFrameElement: class {} });
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  const container = create('div');
-  const root = createRoot(container as unknown as HTMLElement);
+  const { container, root } = mount();
   const original = pack.designDocument;
   pack.designDocument = { id: 'scope', name: 'Design', summary: 'Design summary', questions: ['first', 'second'].map(id => ({ id, target: { type: 'node', id }, question: `Question ${id}` })) };
   let props: ComponentProps<typeof Drawer> = {
@@ -168,16 +163,7 @@ it('filters questions by scope without discarding drafts or expansion, and scope
 });
 
 it('moves every selection-scoped filter to the container that a collapse folds the selection into', () => {
-  const document = new Host('#document');
-  document.nodeType = 9;
-  document.ownerDocument = document;
-  const create = (name: string) => Object.assign(new Host(name), { ownerDocument: document });
-  Object.assign(document, { createElement: create, createElementNS: (_: string, name: string) => create(name), createTextNode: (text: string) => Object.assign(create('#text'), { nodeType: 3, nodeValue: text }), activeElement: null });
-  vi.stubGlobal('document', document);
-  vi.stubGlobal('window', { document, innerWidth: 1360, addEventListener() {}, removeEventListener() {}, HTMLIFrameElement: class {} });
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  const container = create('div');
-  const root = createRoot(container as unknown as HTMLElement);
+  const { container, root } = mount();
   const { nodes, groups } = pack.graph;
   pack.graph.nodes = [{ id: 'shell', groupId: 'design:root', label: 'Shell', summary: '', sourceRefs: [] }, { id: 'app', groupId: 'shell-box', label: 'Application', summary: '', sourceRefs: [] }];
   pack.graph.groups = [{ id: 'shell-box', label: 'Shell', ownerNodeId: 'shell', parentGroupId: 'design:root' }] as typeof pack.graph.groups;
@@ -205,17 +191,9 @@ it('moves every selection-scoped filter to the container that a collapse folds t
 });
 
 it.each([false, true])('scrolls, focuses, and briefly emphasizes each navigation request without changing drafts (reduced motion=%s)', reduced => {
-  const document = new Host('#document');
-  document.nodeType = 9;
-  document.ownerDocument = document;
-  const create = (name: string) => Object.assign(new Host(name), { ownerDocument: document });
-  Object.assign(document, { createElement: create, createElementNS: (_: string, name: string) => create(name), createTextNode: (text: string) => Object.assign(create('#text'), { nodeType: 3, nodeValue: text }), activeElement: null });
-  vi.stubGlobal('document', document);
-  vi.stubGlobal('window', { document, HTMLIFrameElement: class {} });
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const { container, root } = mount({});
   const original = pack.designDocument;
   pack.designDocument = { id: 'test', name: 'Test', summary: 'Test', questions: ['first', 'second'].map(id => ({ id, question: id, target: { type: 'node', id: 'app' } })) };
-  const container = create('div'), root = createRoot(container as unknown as HTMLElement);
   const onDraft = vi.fn();
   Object.assign(window, { matchMedia: vi.fn(() => ({ matches: reduced })) });
   let focusQuestion = { id: 'second' };
@@ -247,16 +225,9 @@ it.each([false, true])('scrolls, focuses, and briefly emphasizes each navigation
 });
 
 it('defers Mermaid execution until its enclosing disclosure is visible and cleans up observation', () => {
-  const document = new Host('#document');
-  document.nodeType = 9;
-  document.ownerDocument = document;
-  const create = (name: string) => Object.assign(new Host(name), { ownerDocument: document });
-  Object.assign(document, { createElement: create, createElementNS: (_: string, name: string) => create(name), createTextNode: (text: string) => Object.assign(create('#text'), { nodeType: 3, nodeValue: text }), activeElement: null });
-  vi.stubGlobal('document', document);
   // The diagram listens for its frame's height report, and must stop listening on unmount.
   const addEventListener = vi.fn(), removeEventListener = vi.fn();
-  vi.stubGlobal('window', { document, HTMLIFrameElement: class {}, addEventListener, removeEventListener });
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const { container, root } = mount({ addEventListener, removeEventListener });
   let notify: (width: number) => void = () => {};
   const observe = vi.fn(), disconnect = vi.fn();
   vi.stubGlobal('ResizeObserver', class {
@@ -264,8 +235,6 @@ it('defers Mermaid execution until its enclosing disclosure is visible and clean
     observe = observe;
     disconnect = disconnect;
   });
-  const container = create('div');
-  const root = createRoot(container as unknown as HTMLElement);
   const documents = () => Object.values(all(container).find(node => node.tagName === 'IFRAME')!.attributes).filter(value => value.includes('Content-Security-Policy'));
   try {
     act(() => root.render(createElement(MermaidDiagram, { source: 'flowchart LR\n A --> B' })));
@@ -282,16 +251,7 @@ it('defers Mermaid execution until its enclosing disclosure is visible and clean
 });
 
 it('retains composer and posted-comment edits through actual child unmounts, scoped navigation, save, and cancel', () => {
-  const document = new Host('#document');
-  document.nodeType = 9;
-  document.ownerDocument = document;
-  const create = (name: string) => Object.assign(new Host(name), { ownerDocument: document });
-  Object.assign(document, { createElement: create, createElementNS: (_: string, name: string) => create(name), createTextNode: (text: string) => Object.assign(create('#text'), { nodeType: 3, nodeValue: text }), activeElement: null });
-  vi.stubGlobal('document', document);
-  vi.stubGlobal('window', { document, innerWidth: 1360, addEventListener() {}, removeEventListener() {}, HTMLIFrameElement: class {} });
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  const container = create('div');
-  const root = createRoot(container as unknown as HTMLElement);
+  const { container, root } = mount();
   let props: ComponentProps<typeof Drawer> = {
     open: true, setOpen: vi.fn(), view: 'comments', setView: vi.fn(), questionScope: 'all', setQuestionScope: vi.fn(), commentScope: 'item:first', setCommentScope: vi.fn(),
     selected: 'item:first', diagram: { nodes: [], edges: [], nodeToVisible: {} }, focusKey: 0,
@@ -348,14 +308,7 @@ it('retains composer and posted-comment edits through actual child unmounts, sco
 });
 
 it('retries approval after a temporary input check failure without changing saved comments or reloading', async () => {
-  const document = new Host('#document');
-  document.nodeType = 9;
-  document.ownerDocument = document;
-  const create = (name: string) => Object.assign(new Host(name), { ownerDocument: document });
-  Object.assign(document, { createElement: create, createElementNS: (_: string, name: string) => create(name), createTextNode: (text: string) => Object.assign(create('#text'), { nodeType: 3, nodeValue: text }), activeElement: null });
-  vi.stubGlobal('document', document);
-  vi.stubGlobal('window', { document, innerWidth: 1360, addEventListener() {}, removeEventListener() {}, HTMLIFrameElement: class {} });
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const { container, root } = mount();
   const expected = { sourceRevision: 'source-1', reviewRevision: 0, commentsDigest: 'comments-1', mapInputsDigest: 'map-1' };
   const status = (valid: boolean) => ({ ok: true, json: () => Promise.resolve({ ...expected, approval: { valid } }) });
   const fetch = vi.fn<(_url: string, options: RequestInit) => Promise<ReturnType<typeof status>>>()
@@ -364,8 +317,6 @@ it('retries approval after a temporary input check failure without changing save
     .mockResolvedValueOnce(status(false))
     .mockResolvedValueOnce(status(true));
   vi.stubGlobal('fetch', fetch);
-  const container = create('div');
-  const root = createRoot(container as unknown as HTMLElement);
   const button = (scope: Host, label: string) => all(scope).find(node => node.tagName === 'BUTTON' && handlers(node).children === label)!;
   try {
     await act(() => Promise.resolve(root.render(createElement(DesignApprovalProvider, {
@@ -396,14 +347,7 @@ it('retries approval after a temporary input check failure without changing save
 });
 
 it('keeps question drafts through tab and drawer unmounts, saves exact-input answers, and preserves stale drafts', async () => {
-  const document = new Host('#document');
-  document.nodeType = 9;
-  document.ownerDocument = document;
-  const create = (name: string) => Object.assign(new Host(name), { ownerDocument: document });
-  Object.assign(document, { createElement: create, createElementNS: (_: string, name: string) => create(name), createTextNode: (text: string) => Object.assign(create('#text'), { nodeType: 3, nodeValue: text }), activeElement: null });
-  vi.stubGlobal('document', document);
-  vi.stubGlobal('window', { document, innerWidth: 1360, addEventListener() {}, removeEventListener() {}, HTMLIFrameElement: class {} });
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const { container, root } = mount();
   const expected = { sourceRevision: 'source-1', reviewRevision: 0, commentsDigest: 'before', mapInputsDigest: 'map-1' };
   let answer: string | undefined;
   let conflict = false;
@@ -416,8 +360,6 @@ it('keeps question drafts through tab and drawer unmounts, saves exact-input ans
     return Promise.resolve({ ok: true, json: () => Promise.resolve({ ...expected, mapInputsDigest: answer ? 'map-2' : 'map-1', openQuestions: answer ? [] : ['retry'], approval: { valid: false } }) });
   });
   vi.stubGlobal('fetch', fetch);
-  const container = create('div');
-  const root = createRoot(container as unknown as HTMLElement);
   let props: ComponentProps<typeof Drawer> = {
     open: true, setOpen: vi.fn(), view: 'questions', setView: vi.fn(), commentScope: 'all', setCommentScope: vi.fn(),
     questionScope: 'all', setQuestionScope: vi.fn(),
@@ -478,18 +420,10 @@ it('keeps question drafts through tab and drawer unmounts, saves exact-input ans
 });
 
 it.each([true, false])('opens the shared inspector from detail sections without a question or changing the source disclosure (design=%s)', design => {
-  const document = new Host('#document');
-  document.nodeType = 9;
-  document.ownerDocument = document;
-  const create = (name: string) => Object.assign(new Host(name), { ownerDocument: document });
-  Object.assign(document, { createElement: create, createElementNS: (_: string, name: string) => create(name), createTextNode: (text: string) => Object.assign(create('#text'), { nodeType: 3, nodeValue: text }), activeElement: null });
-  vi.stubGlobal('document', document);
-  vi.stubGlobal('window', { document, innerWidth: 1360, addEventListener() {}, removeEventListener() {}, HTMLIFrameElement: class {} });
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const { container, root } = mount();
   const nodes = pack.graph.nodes, original = pack.designDocument;
   pack.designDocument = design ? { id: 'doc', name: 'Design', summary: 'Design' } : undefined;
   pack.graph.nodes = [{ id: 'app', groupId: 'root', label: 'Application', summary: 'App summary', sourceRefs: [], technicalSummary: 'Canonical detail and concerns.' }];
-  const container = create('div'), root = createRoot(container as unknown as HTMLElement);
   const props: ComponentProps<typeof Drawer> = { questionScope: 'all', setQuestionScope: vi.fn(), open: true, setOpen: vi.fn(), view: 'details', setView: vi.fn(), commentScope: 'all', setCommentScope: vi.fn(), selected: 'item:app', diagram: { nodes: [], edges: [], nodeToVisible: {} }, focusKey: 0, annotations: [], setAnnotations: vi.fn(), onEdit: vi.fn(), onSelect: vi.fn(), onComment: vi.fn(), onOpenGroup: vi.fn() };
   try {
     act(() => root.render(createElement(Drawer, props)));
@@ -517,14 +451,7 @@ it.each([true, false])('opens the shared inspector from detail sections without 
 });
 
 it.each([false, true])('saves choice selections and Other through collapsed rows (multiple=%s)', async multiple => {
-  const document = new Host('#document');
-  document.nodeType = 9;
-  document.ownerDocument = document;
-  const create = (name: string) => Object.assign(new Host(name), { ownerDocument: document });
-  Object.assign(document, { createElement: create, createElementNS: (_: string, name: string) => create(name), createTextNode: (text: string) => Object.assign(create('#text'), { nodeType: 3, nodeValue: text }), activeElement: null });
-  vi.stubGlobal('document', document);
-  vi.stubGlobal('window', { document, innerWidth: 1360, addEventListener() {}, removeEventListener() {}, HTMLIFrameElement: class {} });
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const { container, root } = mount();
   const expected = { sourceRevision: 'source-1', reviewRevision: 0, commentsDigest: 'before', mapInputsDigest: 'map-1' };
   let saved: DesignAnswer | undefined;
   const fetch = vi.fn((_url: string, options: RequestInit) => {
@@ -536,8 +463,6 @@ it.each([false, true])('saves choice selections and Other through collapsed rows
     return Promise.resolve({ ok: true, json: () => Promise.resolve({ ...expected, openQuestions: saved ? [] : ['retry'], approval: { valid: false } }) });
   });
   vi.stubGlobal('fetch', fetch);
-  const container = create('div');
-  const root = createRoot(container as unknown as HTMLElement);
   const props: ComponentProps<typeof Drawer> = {
     open: true, setOpen: vi.fn(), view: 'questions', setView: vi.fn(), commentScope: 'all', setCommentScope: vi.fn(),
     questionScope: 'all', setQuestionScope: vi.fn(),
@@ -581,14 +506,7 @@ it.each([false, true])('saves choice selections and Other through collapsed rows
 });
 
 it('shares one confirmation and approval result between header and document controls', async () => {
-  const document = new Host('#document');
-  document.nodeType = 9;
-  document.ownerDocument = document;
-  const create = (name: string) => Object.assign(new Host(name), { ownerDocument: document });
-  Object.assign(document, { createElement: create, createElementNS: (_: string, name: string) => create(name), createTextNode: (text: string) => Object.assign(create('#text'), { nodeType: 3, nodeValue: text }), activeElement: null });
-  vi.stubGlobal('document', document);
-  vi.stubGlobal('window', { document, innerWidth: 1360, addEventListener() {}, removeEventListener() {}, HTMLIFrameElement: class {} });
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const { container, root } = mount();
   let approved = false;
   const expected = { sourceRevision: 'source-1', reviewRevision: 0, commentsDigest: 'comments-1', mapInputsDigest: 'map-1' };
   const fetch = vi.fn((_url: string, options: RequestInit) => {
@@ -596,8 +514,6 @@ it('shares one confirmation and approval result between header and document cont
     return Promise.resolve({ ok: true, json: () => Promise.resolve({ ...expected, approval: { valid: approved } }) });
   });
   vi.stubGlobal('fetch', fetch);
-  const container = create('div');
-  const root = createRoot(container as unknown as HTMLElement);
   try {
     const render = () => act(() => Promise.resolve(root.render(createElement(DesignApprovalProvider, {
       children: createElement('div', null,
@@ -641,14 +557,7 @@ it('shares one confirmation and approval result between header and document cont
 });
 
 it('shows no per-element state or lock control until an element changes after approval', async () => {
-  const document = new Host('#document');
-  document.nodeType = 9;
-  document.ownerDocument = document;
-  const create = (name: string) => Object.assign(new Host(name), { ownerDocument: document });
-  Object.assign(document, { createElement: create, createElementNS: (_: string, name: string) => create(name), createTextNode: (text: string) => Object.assign(create('#text'), { nodeType: 3, nodeValue: text }), activeElement: null });
-  vi.stubGlobal('document', document);
-  vi.stubGlobal('window', { document, innerWidth: 1360, addEventListener() {}, removeEventListener() {}, HTMLIFrameElement: class {} });
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const { container, root } = mount();
   const expected = { sourceRevision: 'source-1', reviewRevision: 0, commentsDigest: 'before', mapInputsDigest: 'map-1' };
   let locked: string[] = [];
   const fetch = vi.fn((_url: string, options: RequestInit) => {
@@ -658,7 +567,6 @@ it('shows no per-element state or lock control until an element changes after ap
   vi.stubGlobal('fetch', fetch);
   const nodes = pack.graph.nodes;
   pack.graph.nodes = [{ id: 'app', groupId: 'root', label: 'Application', summary: 'App summary', sourceRefs: [], locked: false }];
-  const container = create('div'), root = createRoot(container as unknown as HTMLElement);
   const props: ComponentProps<typeof Drawer> = { questionScope: 'all', setQuestionScope: vi.fn(), open: true, setOpen: vi.fn(), view: 'details', setView: vi.fn(), commentScope: 'all', setCommentScope: vi.fn(), selected: 'item:app', diagram: { nodes: [], edges: [], nodeToVisible: {} }, focusKey: 0, annotations: [], setAnnotations: vi.fn(), onEdit: vi.fn(), onSelect: vi.fn(), onComment: vi.fn(), onOpenGroup: vi.fn() };
   const text = () => all(container).map(node => node.nodeValue ?? node.textContent).join(' ');
   try {
@@ -672,14 +580,7 @@ it('shows no per-element state or lock control until an element changes after ap
 });
 
 it('lists approval blockers in a modal that links to each one, and sends captures with re-approval and approval', async () => {
-  const document = new Host('#document');
-  document.nodeType = 9;
-  document.ownerDocument = document;
-  const create = (name: string) => Object.assign(new Host(name), { ownerDocument: document });
-  Object.assign(document, { createElement: create, createElementNS: (_: string, name: string) => create(name), createTextNode: (text: string) => Object.assign(create('#text'), { nodeType: 3, nodeValue: text }), activeElement: null });
-  vi.stubGlobal('document', document);
-  vi.stubGlobal('window', { document, innerWidth: 1360, addEventListener() {}, removeEventListener() {}, HTMLIFrameElement: class {} });
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const { container, root } = mount();
   const expected = { sourceRevision: 'source-1', reviewRevision: 0, commentsDigest: 'before', mapInputsDigest: 'map-1' };
   const blocker = { kind: 'question', targetId: 'app', label: 'Retry after a conflict?', nodeId: '104' };
   let blockers = [blocker, { kind: 'work', targetId: 'app', label: 'Check recovery ownership', nodeId: '105' }, { kind: 'changed', targetId: 'app', label: 'Application', nodeId: 'app' }];
@@ -694,7 +595,6 @@ it('lists approval blockers in a modal that links to each one, and sends capture
   const navigated: unknown[] = [];
   const capture = () => ({ variant: 'compact' });
   function Probe() { useBlockerNavigation(target => navigated.push(target)); useLockCapture('app', capture); return null; }
-  const container = create('div'), root = createRoot(container as unknown as HTMLElement);
   const button = (label: string) => all(container).find(node => node.tagName === 'BUTTON' && handlers(node).children === label);
   const dialog = () => all(container).find(node => node.tagName === 'DIALOG' && node.attributes['aria-labelledby'] === 'design-blockers-title')!;
   const onReview = vi.fn();
@@ -731,14 +631,7 @@ it('lists approval blockers in a modal that links to each one, and sends capture
 });
 
 it('offers one-click re-approval for an element changed since approval', async () => {
-  const document = new Host('#document');
-  document.nodeType = 9;
-  document.ownerDocument = document;
-  const create = (name: string) => Object.assign(new Host(name), { ownerDocument: document });
-  Object.assign(document, { createElement: create, createElementNS: (_: string, name: string) => create(name), createTextNode: (text: string) => Object.assign(create('#text'), { nodeType: 3, nodeValue: text }), activeElement: null });
-  vi.stubGlobal('document', document);
-  vi.stubGlobal('window', { document, innerWidth: 1360, addEventListener() {}, removeEventListener() {}, HTMLIFrameElement: class {} });
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const { container, root } = mount();
   const expected = { sourceRevision: 'source-1', reviewRevision: 0, commentsDigest: 'before', mapInputsDigest: 'map-1' };
   let blockers = [{ kind: 'changed', targetId: 'app', label: 'Application', nodeId: 'app', changes: [{ label: 'Summary changed', before: 'Old summary', after: 'App summary' }, { label: 'Mock orders.json changed' }] }];
   const posts: unknown[] = [];
@@ -748,7 +641,6 @@ it('offers one-click re-approval for an element changed since approval', async (
   }));
   const nodes = pack.graph.nodes;
   pack.graph.nodes = [{ id: 'app', groupId: 'root', label: 'Application', summary: 'App summary', sourceRefs: [], locked: false }];
-  const container = create('div'), root = createRoot(container as unknown as HTMLElement);
   const buttons = (label: string) => all(container).filter(node => node.tagName === 'BUTTON' && handlers(node).children === label);
   const pill = () => all(container).find(node => node.attributes.class === 'element-changes-title');
   try {
@@ -772,16 +664,7 @@ it('offers one-click re-approval for an element changed since approval', async (
 });
 
 it('keeps the drawer view, expanded rows, and drafts when a rebuilt pack swaps in', () => {
-  const document = new Host('#document');
-  document.nodeType = 9;
-  document.ownerDocument = document;
-  const create = (name: string) => Object.assign(new Host(name), { ownerDocument: document });
-  Object.assign(document, { createElement: create, createElementNS: (_: string, name: string) => create(name), createTextNode: (text: string) => Object.assign(create('#text'), { nodeType: 3, nodeValue: text }), activeElement: null });
-  vi.stubGlobal('document', document);
-  vi.stubGlobal('window', { document, innerWidth: 1360, addEventListener() {}, removeEventListener() {}, HTMLIFrameElement: class {} });
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  const container = create('div');
-  const root = createRoot(container as unknown as HTMLElement);
+  const { container, root } = mount();
   const original = pack.designDocument;
   pack.designDocument = { id: 'live', name: 'Design', summary: 'Design summary', questions: [{ id: 'first', target: { type: 'node', id: 'first' }, question: 'Question first' }] };
   const props: ComponentProps<typeof Drawer> = {
@@ -805,17 +688,9 @@ it('keeps the drawer view, expanded rows, and drafts when a rebuilt pack swaps i
 });
 
 it('lists comments from an earlier version, tagged with the change, beside the current ones', async () => {
-  const document = new Host('#document');
-  document.nodeType = 9;
-  document.ownerDocument = document;
-  const create = (name: string) => Object.assign(new Host(name), { ownerDocument: document });
-  Object.assign(document, { createElement: create, createElementNS: (_: string, name: string) => create(name), createTextNode: (text: string) => Object.assign(create('#text'), { nodeType: 3, nodeValue: text }), activeElement: null });
-  vi.stubGlobal('document', document);
-  vi.stubGlobal('window', { document, innerWidth: 1360, addEventListener() {}, removeEventListener() {}, HTMLIFrameElement: class {} });
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const { container, root } = mount();
   const earlier = [{ reviewPath: '/reviews/v1/review.json', packVersion: 'design@v1', label: 'before Application changed', annotations: [{ packVersion: 'design@v1', target: { type: 'node', id: 'app' }, comment: 'Name the command' }] }];
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ sourceRevision: 's', reviewRevision: 0, commentsDigest: 'c', mapInputsDigest: 'm', openQuestions: [], locked: [], blockers: [], earlier, approval: { valid: false } }) })));
-  const container = create('div'), root = createRoot(container as unknown as HTMLElement);
   const current = { id: 'now', packVersion: 'design@v2', target: { type: 'node' as const, id: 'app' }, comment: 'Current note' };
   const props: ComponentProps<typeof Drawer> = { questionScope: 'all', setQuestionScope: vi.fn(), open: true, setOpen: vi.fn(), view: 'comments', setView: vi.fn(), commentScope: 'all', setCommentScope: vi.fn(), selected: null, diagram: { nodes: [], edges: [], nodeToVisible: {} }, focusKey: 0, annotations: [current], setAnnotations: vi.fn(), onEdit: vi.fn(), onSelect: vi.fn(), onComment: vi.fn(), onOpenGroup: vi.fn() };
   const text = () => all(container).map(node => node.nodeValue ?? node.textContent).join(' ');
@@ -830,14 +705,7 @@ it('lists comments from an earlier version, tagged with the change, beside the c
 });
 
 it('shows saved answers under Resolved, counts open items, and changes an answer', async () => {
-  const document = new Host('#document');
-  document.nodeType = 9;
-  document.ownerDocument = document;
-  const create = (name: string) => Object.assign(new Host(name), { ownerDocument: document });
-  Object.assign(document, { createElement: create, createElementNS: (_: string, name: string) => create(name), createTextNode: (text: string) => Object.assign(create('#text'), { nodeType: 3, nodeValue: text }), activeElement: null });
-  vi.stubGlobal('document', document);
-  vi.stubGlobal('window', { document, innerWidth: 1360, addEventListener() {}, removeEventListener() {}, HTMLIFrameElement: class {} });
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const { container, root } = mount();
   const expected = { sourceRevision: 's', reviewRevision: 0, commentsDigest: 'c', mapInputsDigest: 'm' };
   let answers: Record<string, string> = { done: '- Refresh' };
   const posts: Array<Record<string, unknown>> = [];
@@ -850,7 +718,6 @@ it('shows saved answers under Resolved, counts open items, and changes an answer
     { id: 'open', target: { type: 'node', id: 'app' }, question: 'Name the command?' },
     { id: 'done', target: { type: 'node', id: 'app' }, question: 'Retry on conflict?', choices: ['Refresh', 'Wait'], answer: '- Refresh' },
   ] };
-  const container = create('div'), root = createRoot(container as unknown as HTMLElement);
   const props: ComponentProps<typeof Drawer> = { questionScope: 'all', setQuestionScope: vi.fn(), open: true, setOpen: vi.fn(), view: 'questions', setView: vi.fn(), commentScope: 'all', setCommentScope: vi.fn(), selected: null, diagram: { nodes: [], edges: [], nodeToVisible: {} }, focusKey: 0, annotations: [], setAnnotations: vi.fn(), onEdit: vi.fn(), onSelect: vi.fn(), onComment: vi.fn(), onOpenGroup: vi.fn() };
   const text = () => all(container).map(node => node.nodeValue ?? node.textContent).join(' ');
   const button = (label: string) => all(container).find(node => node.tagName === 'BUTTON' && (handlers(node).children === label || node.attributes['aria-label'] === label));

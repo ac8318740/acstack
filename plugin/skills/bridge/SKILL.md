@@ -1,6 +1,6 @@
 ---
 name: bridge
-description: Set up, diagnose, and operate the Playwriter bridge – the reverse-SSH setup that lets a coding agent on a Linux VM drive a real Chrome browser on a user's Windows laptop. Any bridge work spans two devices, so this skill routes you to the right platform-specific runbook and establishes the handoff convention for cross-device work. ALWAYS invoke before touching bridge scripts, diagnosing connection issues to the user's browser, or responding to questions about the CDP tunnel on port 19988.
+description: Always use before Playwriter bridge setup, script changes, browser connection troubleshooting, or questions about the Linux-to-Windows CDP tunnel on port 19988.
 ---
 
 # Playwriter bridge

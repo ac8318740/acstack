@@ -417,5 +417,19 @@ for profile in python fullstack-python; do
   check "$profile rejects partial collection" '[ "$RC" = 2 ] && [ -z "$OUT" ] && grep -q "1 error" "$WORK/collect.err"'
 done
 
+echo "Case 14: implementation sees human decisions and review records one ruling"
+frontier=$(bash_blocks "$ROOT/skills/implement/SKILL.md" | grep ' node frontier ')
+check "implementation queries the whole frontier" '[[ $frontier == *" node frontier "* && $frontier != *--mode* ]]'
+
+# Run the example against a stub: a pipe between the two roles splits the command.
+accept=$(bash_blocks "$ROOT/skills/pre-commit-review/SKILL.md" | grep ' shape accept ')
+mkdir -p "$WORK/.claude/acstack/bin"
+printf '%s\n' '#!/bin/bash' 'printf "%s;" "$@"' > "$WORK/.claude/acstack/bin/acstack"
+chmod +x "$WORK/.claude/acstack/bin/acstack"
+for role in reviewer user; do
+  OUT=$(HOME="$WORK" bash -c "${accept/--by reviewer/--by $role}")
+  check "one complete ruling by $role" '[[ $OUT == "shape;accept;<unit>;--by;$role;--reason;<their reason>;" ]]'
+done
+
 printf '\nResult: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

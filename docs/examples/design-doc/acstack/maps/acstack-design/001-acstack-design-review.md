@@ -33,7 +33,7 @@ While the team decides how to group [tasks in the Plan](#017), developers can [p
 
 ## Scope of this example
 
-This example compares a team's hypothetical GitHub publishing process with ACStack's local review. The old export and publishing modules illustrate that starting point. The proposed paths show where ACStack handles review today. The team can still export a reading copy; it no longer uses that copy to collect decisions.
+This example compares a team's hypothetical GitHub publishing process with ACStack's local review. The file layout is illustrative. In this repository, the command lives in `src/cli/design-doc.ts` and the review code in `src/design-doc/`. The team can still export a reading copy; it no longer uses that copy to collect decisions.
 
 <details>
 <summary>Design doc</summary>

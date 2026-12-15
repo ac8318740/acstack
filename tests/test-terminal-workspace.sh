@@ -32,7 +32,7 @@ DOCS="$WORK/docs.md"
 sed -E 's/\]\([^)]*\)/]()/g' "${DOC_FILES[@]}" > "$DOCS"
 # Every helper roots its files at $ACSTACK_HOME, so one set by the caller would
 # point a test at the real machine-wide folder.
-unset ACSTACK_HOME
+unset ACSTACK_HOME PI_CODING_AGENT_DIR
 
 pass=0
 fail=0
@@ -194,10 +194,13 @@ args() {
 cat > "$WORK/hand.toml" <<'T'
 [keys]
 focus_agent = "alt+1..9"
-next_tab = ["prefix+n", "alt+right"]
+next_tab = ["prefix+[", 'alt+['] # [old bindings
 my_own_setting = "untouched"
+# next_tab = [
+#   "alt+n"
+# ]
 
-[[keys.command]]
+[[keys.command]] # replaced
 key = "alt+f"
 type = "popup"
 command = "my-old-diff"
@@ -210,13 +213,14 @@ command = "my-own-tool"
 [theme]
 name = "catppuccin"
 
-[ui]
+[ui] # my layout
 # Mine, and it introduces the setting below it.
 pane_gaps = true
 pane_scrollbars = true
 
-[worktrees]
-directory = "~/.herdr/worktrees"
+[worktrees] # my worktrees
+directory = "~/old["
+other = true
 T
 
 run_keymap() {
@@ -225,6 +229,27 @@ run_keymap() {
     python3 "$HERDR_KEYMAP" "$file" 2>/dev/null
 }
 parses() { python3 -c "import tomllib,sys; tomllib.load(open(sys.argv[1],'rb'))" "$1" 2>/dev/null; }
+
+cat > "$WORK/script.toml" <<'T'
+[[keys.command]]
+key = "alt+0"
+type = "shell"
+command = '''cat <<EOF
+[worktrees]
+directory = "~/mine"
+EOF
+'''
+T
+cp "$WORK/script.toml" "$WORK/script-merged.toml"
+run_keymap alt "$WORK/script-merged.toml"
+if python3 - "$WORK/script.toml" "$WORK/script-merged.toml" <<'PY'
+import sys, tomllib
+before, after = (tomllib.load(open(path, 'rb')) for path in sys.argv[1:])
+assert before['keys']['command'][0] in after['keys']['command']
+assert after['worktrees']['directory'] == '~/.herdr/worktrees'
+PY
+then ok "table names inside multiline commands stay literal"
+else no "a multiline command changed or hid the managed worktrees table"; fi
 
 cp "$WORK/hand.toml" "$WORK/merged.toml"
 run_keymap alt "$WORK/merged.toml"
@@ -278,10 +303,23 @@ run_keymap alt "$WORK/twice.toml"
 if diff -q "$WORK/merged.toml" "$WORK/twice.toml" >/dev/null; then ok "re-applying is idempotent"
 else no "re-applying is idempotent"; fi
 
-# Merging into an existing [keys] needs two managed regions, not one: the bare
-# keys must sit inside [keys], while [[keys.command]] and [worktrees] are
-# top-level tables and cannot. What must hold is that re-applying does not
-# accumulate them.
+if python3 - "$WORK/twice.toml" <<'PY'
+import sys, tomllib
+text = open(sys.argv[1]).read()
+assert '[ui] # my layout' in text and '[worktrees] # my worktrees' in text
+assert tomllib.loads(text)['worktrees'] == {'directory': '~/.herdr/worktrees', 'other': True}
+PY
+then ok "reapply preserves commented headers and unrelated worktree settings"
+else no "reapply preserves commented headers and unrelated worktree settings"; fi
+
+# A quoted key can collide even if the line-based merger doesn't recognize it.
+printf '[worktrees]\n"directory" = "~/mine"\n' > "$WORK/quoted.toml"
+cp "$WORK/quoted.toml" "$WORK/quoted-original.toml"
+if ! run_keymap alt "$WORK/quoted.toml" && cmp -s "$WORK/quoted.toml" "$WORK/quoted-original.toml"
+then ok "an invalid merge leaves the original herdr config untouched"
+else no "an invalid merge leaves the original herdr config untouched"; fi
+
+# Re-applying must not accumulate managed regions.
 first=$(grep -c "$BEGIN_MARK" "$WORK/merged.toml")
 again=$(grep -c "$BEGIN_MARK" "$WORK/twice.toml")
 if [ "$first" = "$again" ]; then ok "managed blocks do not accumulate ($first)"
@@ -4240,7 +4278,9 @@ else no "gh-dash keys did not return"; fi
 # The herdr config is seeded through its own writer, so the regions under test
 # are exactly the ones apply leaves behind.
 mkdir -p "$UWORK/home/.config/herdr"
-: > "$UWORK/home/.config/herdr/config.toml"
+herdr_cfg="$UWORK/home/.config/herdr/config.toml"
+cp "$WORK/hand.toml" "$herdr_cfg"
+sed -i 's/^\[worktrees\].*/[worktrees]/' "$herdr_cfg"
 ACSTACK_ARGS="$(args alt catppuccin catppuccin-latte herdr true priority)" \
 ACSTACK_BIN="$UWORK/home/.local/bin" \
   python3 "$HERDR_KEYMAP" "$UWORK/home/.config/herdr/config.toml"
@@ -4254,6 +4294,13 @@ else
 fi
 
 uninstall_out=$(tw uninstall); uninstall_rc=$?
+
+if parses "$herdr_cfg" && grep -Fxq '[ui] # my layout' "$herdr_cfg" \
+   && grep -Fxq 'pane_gaps = true' "$herdr_cfg" \
+   && grep -Fxq '[worktrees]' "$herdr_cfg" && grep -Fxq 'other = true' "$herdr_cfg" \
+   && ! grep -q '^directory =' "$herdr_cfg"; then
+  ok "uninstall keeps user settings in [ui] and [worktrees]"
+else no "uninstall keeps user settings in [ui] and [worktrees]"; fi
 
 if ! grep -qF "$BEGIN_MARK" "$UWORK/home/.config/herdr/config.toml" \
    && ! grep -q 'pane_scrollbars' "$UWORK/home/.config/herdr/config.toml"; then

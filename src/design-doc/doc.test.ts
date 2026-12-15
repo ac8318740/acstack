@@ -1,4 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import Markdown from 'react-markdown';
+import rehypeRaw from 'rehype-raw';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -212,6 +216,14 @@ describe('design docs built from map nodes', () => {
     expect(doc.plan.find(item => item.kind === 'decision')).toMatchObject({ id: '019', status: 'todo' });
     expect(doc.plan.some(item => item.critical)).toBe(true);
     expect(doc.items.find(item => item.id === EX['design-source'])?.tables?.map(table => table.name)).toEqual(['nodes', 'node_blockers']);
+  });
+  it('gives every local link in the rendered companion one destination', () => {
+    const markdown = renderDesignDocMarkdown(exampleDesign());
+    const html = renderToStaticMarkup(createElement(Markdown, { rehypePlugins: [rehypeRaw] }, markdown));
+    const links = Array.from(html.matchAll(/href="#([^"]+)"/g), match => match[1]);
+    const anchors = Array.from(html.matchAll(/<a name="([^"]+)"/g), match => match[1]);
+    expect(links).toEqual(expect.arrayContaining(['review.1', '008', '009', '012', '015', '016', '017', '021']));
+    for (const id of links) expect(anchors.filter(anchor => anchor === id), `#${id}`).toHaveLength(1);
   });
   it('lays out the worked example at useful initial depth and every component expansion', async () => {
     const doc = exampleDesign();
@@ -553,7 +565,7 @@ describe('the multi-view design doc', () => {
       node('010', { kind: 'goal', label: 'Sell', summary: 'People can buy', body: '## Done when\n\nTen orders' }),
       node('020', { kind: 'work', mode: 'afk', answers: '010', title: 'Build checkout', estimate: 5 }),
     ];
-    const markdown = renderDesignDocMarkdown(build(nodes).doc);
+    const markdown = renderDesignDocMarkdown(build(nodes).doc).replace(/<a name="[\w.-]+"><\/a>/g, '');
     const at = (text: string) => markdown.indexOf(text);
     expect(at('## Overview')).toBeGreaterThan(-1);
     expect(at('## Overview')).toBeLessThan(at('## Architecture'));

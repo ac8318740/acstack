@@ -1,10 +1,5 @@
-// The files backend for map nodes: .acstack/maps/<name>/NNN-slug.md.
-//
-// This module is the whole tracker contract for the files backend – create,
-// read, update, list. Frontier, claim and resolve are compositions over these
-// and live in the skills, not here.
-//
-// One file per node, no map.md, no index. The map is queries over the nodes.
+// The files backend stores one node per <project folder>/maps/<name>/NNN-slug.md.
+// Both backends use the same frontier, critical path, and tree queries.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
@@ -15,18 +10,13 @@ import { ensureDir } from '../lib/utils.js';
 
 export const NODE_STATUSES = ['fog', 'open', 'claimed', 'resolved', 'out-of-scope'] as const;
 export const NODE_MODES = ['hitl', 'afk'] as const;
-// kind is a closed set: a diagram renderer will switch on it to pick a shape,
-// so an unknown value would have no drawing and the legend could not enumerate
-// itself. See ADR 0012, amended by ADR 0022 (`element`) and ADR 0028 (`goal`).
+// See ADR 0012, amended by ADR 0022 (`element`) and ADR 0028 (`goal`).
 export const NODE_KINDS = ['destination', 'goal', 'notes', 'decision', 'research', 'work', 'element'] as const;
 
 export type NodeStatus = (typeof NODE_STATUSES)[number];
 export type NodeMode = (typeof NODE_MODES)[number];
 export type NodeKind = (typeof NODE_KINDS)[number];
 
-// The label is what a diagram draws, so it is capped hard. An uncapped field
-// drifts back into a full title within a few rounds, and the diagram stops
-// being readable.
 export const LABEL_MAX_WORDS = 4;
 export const LABEL_MAX_CHARS = 30;
 // The one sentence that states the caps in prose. Every help string and every
@@ -47,31 +37,15 @@ export function oneOf(values: readonly string[]): string {
 // wording and the separator before it cannot drift apart.
 export const ALLOWED_KINDS_SENTENCE = oneOf(NODE_KINDS);
 
-/**
- * A node the map is done with. Mode says who will settle a node, and nobody
- * will settle a settled one, so the frontier and the diagram's mode cue both
- * ask this rather than each listing the two settled statuses.
- */
 export function isSettled(status: NodeStatus): boolean {
   return status === 'resolved' || status === 'out-of-scope';
 }
 
-/**
- * The one sentence both `walkTree` and the diagram refuse a rootless or
- * many-rooted map with.
- */
 export function rootCountError(roots: number): string {
   return `map has ${roots} roots – expected exactly one`;
 }
 
-/**
- * The fields every map query reads, on either backend.
- *
- * `frontier`, `deriveDepths` and `walkTree` are graph walks over ids and
- * edges, so they take this rather than a stored node. A file on disk carries a
- * body and a filename and a GitHub issue carries neither, which is why both are
- * optional here – a github node is not a stored one with the two fields faked.
- */
+/** Both backends return prose, but graph queries can also run on nodes without it. */
 export interface GraphNode {
   id: string;
   title: string;
@@ -79,28 +53,17 @@ export interface GraphNode {
   mode: NodeMode;
   kind: NodeKind;
   label: string;
-  summary?: string;
-  estimate?: number;
-  answers?: string;
-  blockedBy: string[];
-  pinned: boolean;
-  body?: string;
-  file?: string;
-  url?: string; // the issue's address, on the github backend
-}
-
-export interface MapNode {
-  id: string; // zero-padded number, identity only – never order
-  title: string;
-  status: NodeStatus;
-  mode: NodeMode;
-  kind: NodeKind;
-  label: string; // short name for drawing – see LABEL_MAX_WORDS and LABEL_MAX_CHARS
   summary?: string; // one plain sentence for a business reader; the body stays technical
   estimate?: number; // effort in hours; the critical path weighs a node without one as 1
   answers?: string; // provenance parent id; absent only on the root
   blockedBy: string[];
   pinned: boolean;
+  body?: string;
+  file?: string;
+  url?: string; // the issue's address, on the GitHub backend
+}
+
+export interface MapNode extends GraphNode {
   body: string; // markdown after the title heading
   file: string; // filename within the map directory
 }
@@ -463,23 +426,19 @@ function indexById<T extends GraphNode>(nodes: readonly T[]): Map<string, T> {
   return new Map(nodes.map(n => [n.id, n]));
 }
 
-/**
- * Refuse `parent` for `node` when the provenance tree would close a cycle.
- * Walking up from the new parent must never arrive back at the node being
- * moved, since every depth and every walk follows that chain to the root.
- */
-function assertNoProvenanceCycle(
-  byId: Map<string, MapNode>,
-  node: MapNode,
-  parent: string
-): void {
-  let cursor: string | undefined = parent;
-  while (cursor) {
-    if (cursor === node.id) {
-      throw new Error(`answers: ${parent} would make the provenance tree a cycle`);
-    }
-    cursor = byId.get(cursor)?.answers;
+/** Follow only the proposed chain so a reparent can repair a hand-edited cycle. */
+function ancestors(byId: Map<string, MapNode>, node: MapNode): Map<string, MapNode> {
+  const chain = new Map<string, MapNode>();
+  let id = node.answers;
+  while (id) {
+    if (id === node.id) throw new Error(`answers: ${node.answers} would make the provenance tree a cycle`);
+    if (chain.has(id)) throw new Error(`node ${id}: provenance cycle in answers chain`);
+    const parent = byId.get(id);
+    if (!parent) break;
+    chain.set(id, parent);
+    id = parent.answers;
   }
+  return chain;
 }
 
 /**
@@ -504,13 +463,11 @@ function assertNoBlockerCycle(byId: Map<string, MapNode>, node: MapNode): void {
  * Refuse a blocker that is the root or a goal `node` serves. That goal waits on
  * `node` (ADR 0028), so neither could ever settle.
  */
-function assertNotBlockedByOwnGoal(byId: Map<string, MapNode>, node: MapNode): void {
-  let up = node.answers ? byId.get(node.answers) : undefined;
-  while (up) {
+function assertNotBlockedByOwnGoal(chain: Map<string, MapNode>, node: MapNode): void {
+  for (const up of chain.values()) {
     if ((!up.answers || up.kind === 'goal') && node.blockedBy.includes(up.id)) {
       throw new Error(`blocked-by: ${up.id} waits on node ${node.id}, since ${node.id} serves it – neither could settle`);
     }
-    up = up.answers ? byId.get(up.answers) : undefined;
   }
 }
 
@@ -550,7 +507,7 @@ export function createNode(root: string, map: string, input: CreateNodeInput): M
     body: input.body ?? '',
     file: `${id}-${slugify(title)}.md`,
   };
-  assertNotBlockedByOwnGoal(indexById(nodes), node);
+  assertNotBlockedByOwnGoal(ancestors(indexById(nodes), node), node);
   writeNode(root, map, node);
   return node;
 }
@@ -578,9 +535,9 @@ export function updateNode(
       throw new Error(`node ${node.id} cannot answer itself`);
     }
     requireExisting(nodes, parent, 'parent');
-    assertNoProvenanceCycle(byId, node, parent);
     node.answers = parent;
   }
+  const chain = input.answers !== undefined || input.blockedBy !== undefined ? ancestors(byId, node) : undefined;
 
   if (input.blockedBy !== undefined) {
     const blockedBy = input.blockedBy.map(normalizeId);
@@ -595,7 +552,7 @@ export function updateNode(
     node.blockedBy = blockedBy;
     assertNoBlockerCycle(byId, node);
   }
-  if (input.answers !== undefined || input.blockedBy !== undefined) assertNotBlockedByOwnGoal(byId, node);
+  if (chain) assertNotBlockedByOwnGoal(chain, node);
 
   if (input.title !== undefined) node.title = validateTitle(input.title);
   if (input.status !== undefined) node.status = input.status;
@@ -665,7 +622,7 @@ const isLive = (node: GraphNode): boolean => !node.answers || !isSettled(node.st
  * Settled nodes wait on nothing and appear in no list.
  */
 function waitsOn<T extends GraphNode>(nodes: readonly T[]): Map<string, T[]> {
-  deriveDepths(nodes); // validates parents exist and the chain is acyclic, so the climb below ends
+  // Both callers validate the parent chains with deriveDepths before climbing them.
   const byId = indexById(nodes);
   const waits = new Map<string, T[]>(nodes.map(n => [n.id, []]));
   const isOutcome = (node: T): boolean => (!node.answers || node.kind === 'goal') && isLive(node);
@@ -697,7 +654,10 @@ export function criticalPath(nodes: readonly GraphNode[]): string[] {
   const depths = deriveDepths(nodes);
   const roots = nodes.filter(n => !n.answers);
   if (roots.length !== 1) throw new Error(rootCountError(roots.length));
-  const waits = waitsOn(nodes);
+  return selectPath(roots[0], depths, waitsOn(nodes));
+}
+
+function selectPath(root: GraphNode, depths: Map<string, number>, waits: Map<string, GraphNode[]>): string[] {
   const length = new Map<string, number>();
   const next = new Map<string, GraphNode | undefined>();
   const before = (a: GraphNode, b: GraphNode): boolean =>
@@ -728,9 +688,9 @@ export function criticalPath(nodes: readonly GraphNode[]): string[] {
     next.set(node.id, best);
     return total;
   };
-  visit(roots[0], new Set());
+  visit(root, new Set());
   const path: string[] = [];
-  for (let node = next.get(roots[0].id); node; node = next.get(node.id)) path.push(node.id);
+  for (let node = next.get(root.id); node; node = next.get(node.id)) path.push(node.id);
   return path.reverse();
 }
 
@@ -744,10 +704,15 @@ export function criticalPath(nodes: readonly GraphNode[]): string[] {
 // A goal joins only once nothing serving it is live: then it is either
 // decomposed further or checked against its done-when signal and resolved.
 export function frontier<T extends GraphNode>(nodes: T[]): T[] {
+  return frontierWithDepths(nodes).ready;
+}
+
+export function frontierWithDepths<T extends GraphNode>(nodes: T[]) {
   const depths = deriveDepths(nodes);
   const waits = waitsOn(nodes);
-  const onPath = new Set(nodes.filter(n => !n.answers).length === 1 ? criticalPath(nodes) : []);
-  return nodes
+  const roots = nodes.filter(n => !n.answers);
+  const onPath = new Set(roots.length === 1 ? selectPath(roots[0], depths, waits) : []);
+  const ready = nodes
     // Only a goal waits on more than its blockers, so one test covers both rules.
     .filter(n => Boolean(n.answers) && n.kind !== 'element' && n.status === 'open' && waits.get(n.id)?.length === 0)
     .sort((a, b) => {
@@ -756,6 +721,7 @@ export function frontier<T extends GraphNode>(nodes: T[]): T[] {
       const byDepth = (depths.get(a.id) ?? 0) - (depths.get(b.id) ?? 0);
       return byDepth !== 0 ? byDepth : compareIds(a.id, b.id);
     });
+  return { ready, depths };
 }
 
 // The packaging walk: preorder over the provenance tree, children in id

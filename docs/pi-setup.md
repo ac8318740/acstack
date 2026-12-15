@@ -15,7 +15,8 @@
 
 - pi itself, with `npm install -g @earendil-works/pi-coding-agent`, when it is missing
 - ACStack, pinned to this plugin's version
-    - `apply` and `upgrade pi-acstack` move an older pin forward, never back, and never install ACStack where it is absent or unpinned
+    - If ACStack is missing, `apply` installs it and `upgrade pi-acstack` leaves it absent
+    - Both commands advance an older pin and leave newer or unpinned installs alone
 - `ac-teams` for agent delegation, shared tasks, and messaging
     - Delegation and todo packages it replaces are removed only if this setup installed them
 - One package per toggle, each removed again when you turn its toggle off, if this setup installed it:

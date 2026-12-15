@@ -81,9 +81,9 @@ A map's storage, called a tracker, provides four operations: create, read, updat
     - The first line of each issue body carries all of that node's edges, so one call reads the whole map
     - Sub-issues and issue dependencies mirror those edges, so GitHub's own interface draws the map
 - The files tracker keeps one markdown file per node under `<project folder>/maps/<name>/`
-- `acstack node frontier` lists the nodes ready to start, closest to the original goal first
-- `acstack node walk` packs the whole map into one brief for a fresh session, in the order the decisions happened
-    - The brief always includes the original goal, plus any node marked as worth carrying along
+- `acstack node frontier` lists ready nodes on the [critical path](workflows.md#map-vocabulary) first. It then sorts by depth (shallowest first), then by ID.
+- `acstack node walk` prepares a brief for a fresh session. It visits each parent before its children, following each branch in full before the next sibling in ID order.
+    - By default, the brief includes the root and pinned nodes in full and summarizes the rest. Use `--full` for every node's body.
 
 ### Where the CLI is installed
 

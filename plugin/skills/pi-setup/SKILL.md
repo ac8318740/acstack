@@ -1,6 +1,6 @@
 ---
 name: pi-setup
-description: "Install pi, the terminal coding agent, with ACStack, ac-teams and the pi packages ACStack works with, and write the user's pi settings from one YAML file. Use when the user asks to set up, update or remove pi, or to turn a pi package such as billion-context, pi-lens or pi-web-access on or off. Every change is reversible, and it takes back only what it added."
+description: Install, update, configure, or remove pi and toggle packages such as ac-teams, billion-context, pi-lens, or pi-web-access.
 argument-hint: "[status | apply | outdated | upgrade [name...] | disable | uninstall]"
 disable-model-invocation: true
 ---

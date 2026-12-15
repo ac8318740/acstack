@@ -1,6 +1,6 @@
 ---
 name: huh
-description: "The user lost the thread. Re-pitch what you said so someone with no context follows it."
+description: Explain the last answer from scratch when the user loses the thread.
 argument-hint: "[the part that lost you]"
 disable-model-invocation: true
 ---
