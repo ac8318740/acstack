@@ -6,7 +6,7 @@ import { renderAlignmentPackHtml } from '../design-doc/pack-renderer.js';
 import { inProject } from '../lib/utils.js';
 import { changedElements, describeChange, loadMapDesign, openDesignLifecycle, reviewHistories } from '../design-doc/lifecycle.js';
 import { createEventHub, createReviewServer, listenForReview, REVIEW_PORT, ReviewHttpError } from '../design-doc/review-server.js';
-import { designWatchRoots, notifyDesign, watchDesign } from '../design-doc/watch.js';
+import { notifyDesign, watchDesign } from '../design-doc/watch.js';
 import { mockPath, loadMockContent } from '../design-doc/mocks.js';
 import { checkoutRoot } from '../lib/project.js';
 import { DiagramOrientationSchema, type DiagramOrientation } from '../design-doc/packs.js';
@@ -59,17 +59,12 @@ export function liveDesignDoc(root: string, map: string, orientation: DiagramOri
     if (!entry) throw new ReviewHttpError(404, 'Unknown mock');
     return await loadMockContent(root, map, query.get('element')!, entry, checkoutRoot() ?? process.cwd());
   } });
-  const unwatch = watchDesign(root, map, reload);
+  // Newly referenced OpenDesigner designs need a restart to join the watch list.
+  const checkout = checkoutRoot() ?? process.cwd();
+  const designs = lifecycle.doc.items.flatMap(item => item.mocks.flatMap(mock => mock.od ? [join(checkout, '.open-designer', 'designs', mock.od.design)] : []));
+  const unwatch = watchDesign(root, map, reload, undefined, designs);
   return { server, events, reload, lifecycle: () => lifecycle, stop: () => { unwatch(); events.close(); server.close(); } };
 }
-// Editing a referenced OpenDesigner design reloads the page. Read once at start, so a newly referenced design needs a restart.
-designWatchRoots.push((root, map) => {
-  const checkout = checkoutRoot() ?? process.cwd();
-  try {
-    const designs = loadMapDesign(root, map, checkout).doc.items.flatMap(item => item.mocks.flatMap(mock => mock.od ? [mock.od.design] : []));
-    return [...new Set(designs)].map(design => join(checkout, '.open-designer', 'designs', design));
-  } catch { return []; }
-});
 const warn = (warnings: string[]) => { for (const warning of warnings) console.error(`warning: ${warning}`); };
 export function register(program: Command): void {
   const lifecycle = program.command('design-review').description('Inspect and reconcile exact design doc revisions');
