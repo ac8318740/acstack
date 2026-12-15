@@ -31,9 +31,10 @@ for (let waited = 0; alive(); waited += 100) {
 // The shell needs a moment to show its prompt, and herdr may still hold the old agent's name.
 for (const attempt of [name, name, name, `${name.slice(0, 24)}-restart`]) {
 	await sleep(1000);
-	const run = spawnSync(herdr, ["agent", "start", attempt, "--kind", "pi", "--pane", pane, "--timeout", "60000", "--", ...options, "--session", session, prompt], { encoding: "utf-8" });
-	console.log(`${new Date().toISOString()} herdr agent start ${attempt}: exit ${run.status}\n${run.stdout}${run.stderr}`);
+	// Herdr can echo launch options containing credentials or private prompts.
+	const run = spawnSync(herdr, ["agent", "start", attempt, "--kind", "pi", "--pane", pane, "--timeout", "60000", "--", ...options, "--session", session, prompt], { stdio: "ignore" });
+	console.log(`${new Date().toISOString()} herdr agent start ${attempt}: exit ${run.status}`);
 	if (run.status === 0) process.exit(0);
 }
-console.error(`Could not start Pi. Run this in the pane: pi ${options.join(" ")} --session ${session}`);
+console.error(`Could not start Pi. Resume in this pane with your original launch options and --session ${session}`);
 process.exit(1);
