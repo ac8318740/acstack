@@ -1,71 +1,72 @@
 # ACStack
 
-A coding agent can guess what you meant, build the wrong thing, and write passing tests for it. ACStack gives Claude Code, Codex, and pi a shared workflow. Agents settle open questions with you, test the requested behavior, and review changes before committing.
+ACStack is a plugin for Claude Code, Codex, and pi. It provides a flexible framework for you and your agents to plan, implement, and review changes across your codebases.
 
-## Example: fix a CSV export
+**ACStack is built around a guiding principle: you should be able to delegate as much work as possible to agents without compromising your understanding or ownership of what you build.**
 
-After [installation](#install), open a Git repository in your coding agent and describe the failure:
+You and your agents work together up front to establish a shared understanding of the goals, architecture, and implementation plan. The clearer that understanding, the more independently agents can work.
 
-```text
-/acstack:fix Exporting a customer named "Lee, Sam" puts Sam in the next column.
-Keep the name in one field and leave the other columns unchanged.
-```
+This lets you focus on higher-level engineering decisions while your agents surface the details, trade-offs, and decisions that warrant your attention. You retain the ability to understand, challenge, and shape any part of the implementation.
 
-The agent traces the export and checks how callers use it. A regression test can read the exported row back with a CSV parser and check both the name and the next column. That test should fail on the broken export and pass after the fix, regardless of how the exporter quotes fields.
+[How it works](#how-it-works) · [Installation](#installation) · [Quickstart](#quickstart) · [Documentation](#documentation) · [Contributing](CONTRIBUTING.md)
 
 ## How it works
 
-Choose a skill by what you know about the request:
+A bug report, a well-defined feature, and an early design idea call for different starting points. ACStack provides a **skill** for each: a set of instructions your coding agent follows for that task.
 
-```text
-Clear request    /acstack:implement ───────────────────┐
-Bug              /acstack:fix ── find the cause ───────┤
-Open questions   /acstack:map ── settle decisions ─────┘
-                                                       ↓
-                                               Build and verify
-                                                       ↓
-                                          Review and commit on request
-```
+| When you want to... | Start with | What to expect |
+| --- | --- | --- |
+| Fix a bug | `/acstack:fix` | The agent traces the failure to its cause and, where practical, writes a test that reproduces it before changing the code. |
+| Build a feature you can describe | `/acstack:implement` | The agent checks what depends on the affected code, implements the change, and tests the behavior you specified. |
+| Decide what to build | `/acstack:map` | The agent identifies open questions, recommends options, and tracks which decisions need to come first. |
 
-With `/acstack:map`, the agent asks questions in rounds and recommends an answer to each. If you need more than one session, save the questions, decisions, and work as a map.
+Suppose you want to let customers export every record that matches a filter. The agent finds that the application loads only one page at a time. It can explain the trade-offs between generating the file immediately and running a background job for large exports.
 
-Each host loads the same [instructions](plugin/orchestrator/AGENTS.md). One agent can handle a straightforward change. When several agents work together, one gathers the final checks and reuses results that still apply.
+Once you agree on an approach, the agent can reuse the existing permission checks, build the export, and test it across multiple pages. If the design turns out to require a new service, the agent brings that decision back to you.
 
-Review focuses on what could break. You decide whether to include unrelated cleanup.
+### Verification and review
 
-## Install
+ACStack uses the checks your project already has. The agent follows repository instructions, runs relevant tests, and reports what passed, what failed, and what it couldn't verify. When several agents contribute, one agent verifies the combined result.
 
-Use Node.js 22 or later. All three hosts install the same npm package, including the prebuilt CLI. You need no source build or separate CLI install.
+The agent commits only at your request. Before a nontrivial commit, a separate reviewer checks the diff against your requirements without seeing the author's reasoning. You can also request a [review](plugin/skills/pre-commit-review/SKILL.md) without committing.
+
+## Installation
+
+You'll need **Node.js 22 or later** and one of the coding agents below. Each installation includes the ACStack command-line interface (CLI). You can start using ACStack without changing your repository's configuration.
+
+[Claude Code](#claude-code) · [Codex](#codex) · [pi](#pi)
 
 ### Claude Code
 
-In [Claude Code](https://claude.com/claude-code), run:
+Run these commands in [Claude Code](https://claude.com/claude-code):
 
 ```text
 /plugin marketplace add ac8318740/ac-agentic-coding
 /plugin install acstack@ac-agentic-coding
 ```
 
-Start a new session in a Git repository. If the CLI does not run, see [troubleshooting](docs/troubleshooting.md).
+Start a new session in a Git repository, then [try ACStack](#quickstart).
 
 ### Codex
 
-Use npm and a [Codex CLI](https://developers.openai.com/codex) with npm plugin support (tested with 0.163.0). ACStack uses lifecycle hooks, so install from the marketplace rather than the public Codex plugin directory:
+Use npm and a [Codex CLI](https://developers.openai.com/codex) version that supports npm plugins (tested with 0.163.0). Run these commands in your terminal:
 
 ```sh
 codex plugin marketplace add ac8318740/ac-agentic-coding
 codex plugin add acstack@ac-agentic-coding
 ```
 
-1. Enable hooks, review the hook source, and trust it through Codex's trust flow. Installation alone does not enable execution.
-2. Start Codex once to install the agent roles, then start a fresh session to use them.
-3. Select the named skill in Codex when following a `/acstack:` example.
+ACStack uses a startup hook to load its instructions and install agent roles. Installing the plugin alone does not authorize the hook to run.
+
+1. Enable hooks in Codex. Review the hook source before granting trust.
+2. Start Codex once to install the agent roles.
+3. Start a new session in a Git repository to load the roles, then [try ACStack](#quickstart).
 
 ### pi
 
-From Claude Code or Codex with ACStack installed, run `/acstack:pi-setup` to [install pi and configure it](docs/pi-setup.md).
+If you already use ACStack in Claude Code or Codex, run `/acstack:pi-setup` for [guided installation](docs/pi-setup.md).
 
-For manual setup, install [pi](https://pi.dev) first. Choose one delegation package: `ac-teams` (shown below), `@tintinweb/pi-subagents`, or `pi-subagents`.
+For manual installation, install [pi](https://pi.dev) first. Choose one package that lets pi delegate work to other agents: `ac-teams`, `@tintinweb/pi-subagents`, or `pi-subagents`. This example uses `ac-teams`:
 
 ```sh
 pi install npm:ac-teams
@@ -78,39 +79,86 @@ Add this line to `~/.pi/agent/AGENTS.md`:
 When an ACStack skill or the ACStack orchestrator says to launch a subagent, you may delegate to it.
 ```
 
-For `pi-subagents`, set `"toolActivation": "eager"` in `~/.pi/agent/extensions/subagent/config.json` to make delegation available from the first turn.
+If you chose `pi-subagents`, set `"toolActivation": "eager"` in `~/.pi/agent/extensions/subagent/config.json` so pi can delegate from the first turn.
 
-After either setup, start a fresh pi session. Run `/login` if you still need to sign in.
+After either installation method, start a new pi session in a Git repository. Run `/login` if you need to sign in.
 
-## Next steps
+## Quickstart
 
-Try the [example](#example-fix-a-csv-export) with a bug from your project. Without setup, ACStack follows repository instructions and finds commands in manifests, tests, and CI.
+### Explore a repository without changing code
 
-- **Save project settings or maps:** run `/acstack:setup`. Worktrees share [project settings](docs/config-reference.md) in `project.yaml`. Setup also asks whether to keep architecture decisions and a glossary in the repository so they merge like code.
-- **Describe your machine:** run `/acstack:host` to save [machine settings](docs/dev-setups.md). Run `~/.claude/acstack/bin/acstack config check` to audit both project and machine settings.
-- **Review a map in the browser:** run `/acstack:design-doc` to answer questions and send comments to the agent. The [worked example](docs/examples/design-doc/acstack/README.md) follows a brief through goals, architecture, workflows, code, and an implementation plan.
+Try this in a project you know. In Claude Code or pi, enter the command as written. In Codex, select the `explore` skill and enter the request without the `/acstack:explore` prefix.
 
-| Guide | What it covers |
+```text
+/acstack:explore How do I check a change before opening a pull request?
+Show me the commands I can run locally and which checks run only in CI.
+Link to the files that define them.
+```
+
+The agent reads the repository and explains how to verify a change. The file references let you check its answer against the project's tests and continuous integration (CI) workflows.
+
+### Make a change you can verify
+
+Choose a small issue in your project. Describe what happens today, what you expect, and what should stay the same. Here's an example for a project that exports data:
+
+```text
+/acstack:fix The CSV export ignores the active filter and includes every row.
+Export only matching rows across all pages. Keep the current column order.
+```
+
+The distinction between filtering and pagination matters. A fix that exports only the current page would still lose matching rows. A useful regression test includes a match on a second page and checks that the export excludes unrelated rows.
+
+Review the diff and the test results. If you're ready to commit, use `/acstack:commit` or select `commit` in Codex.
+
+## Working across sessions
+
+For work that spans several sessions, run `/acstack:setup` to save project settings and choose where to track the plan. ACStack calls this plan a **map**. It records open questions, decisions, tasks, and the dependencies between them so you can see what's ready to work on next.
+
+Use `/acstack:design-doc` to review a map in a browser, answer questions, and send comments back to the agent. The [design review example](docs/examples/design-doc/acstack/README.md) shows how ACStack's own review tool took shape, from initial requirements to an implementation plan.
+
+### Project and machine settings
+
+| Scope | Command | What it configures |
+| --- | --- | --- |
+| [Project](docs/config-reference.md) | `/acstack:setup` | Build and test commands, browser verification, and planning preferences. Git worktrees share these settings in `project.yaml`. |
+| [Machine](docs/dev-setups.md) | `/acstack:host` | The tools and environment available on the current machine. |
+
+To check both configurations, run this command in your repository:
+
+```sh
+~/.claude/acstack/bin/acstack config check
+```
+
+## Documentation
+
+| Guide | What you'll find |
 | --- | --- |
-| [Workflows](docs/workflows.md) | Which skill handles each step and what a map holds |
-| [Reference](docs/reference.md) | Skills, agents, CLI commands, and the output style |
-| [Host tools](docs/host-tools.md) | Startup, skill names, and delegation on each host |
-| [CLI](docs/cli.md) | Running the bundled CLI and finding commands |
-| [Concurrent work](docs/concurrent-work.md) | Coordinating several agents |
-| [Terminal workspace](docs/terminal-workspace.md) | Optional keyboard-only terminal for driving several agents |
-| [Contributing](CONTRIBUTING.md) | Developing ACStack itself |
+| [Workflows](docs/workflows.md) | How a request moves from planning through verification and review |
+| [Implementation rules](plugin/orchestrator/AGENTS.md) | When agents ask for input, how they choose tests, and what requires approval |
+| [Concurrent work](docs/concurrent-work.md) | How agents divide work, isolate changes, and coordinate dependencies |
+| [Host integrations](docs/host-tools.md) | How Claude Code, Codex, and pi load skills and delegate work |
+| [Reference](docs/reference.md) | Skills, agent roles, commands, and writing style |
+| [CLI](docs/cli.md) | How to use the bundled command-line tools |
+| [Terminal workspace](docs/terminal-workspace.md) | An optional keyboard-driven workspace for managing multiple agents |
+| [Troubleshooting](docs/troubleshooting.md) | How to diagnose installation and startup problems |
 
-## Licence and credits
+## Contributing
 
-ACStack is [MIT](LICENSE) licensed. [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) lists the code and text it adapts.
+The [contributor guide](CONTRIBUTING.md) explains how the plugin and CLI fit together, how to build and test a local change, and how releases work.
 
-- **[OpenSpec](https://github.com/Fission-AI/OpenSpec)**: ACStack's CLI began as a fork of OpenSpec's, and the original workflow's proposals, designs, tasks, and archiving came from it
-- **[Taskmaster AI](https://github.com/eyaltoledano/claude-task-master)**: its task management model inspired the orchestrator pattern and agent coordination
-- **[Skills for Real Engineers](https://github.com/mattpocock/skills)** by Matt Pocock: the Wayfinder map, the round-by-round interview, and the durability rule for agent briefs
-    - ACStack's node graph is a direct adaptation of Wayfinder
-- Additional inspiration comes from [Superpowers](https://github.com/obra/superpowers), [GSD](https://github.com/gsd-build/get-shit-done), and [Spec Kit](https://github.com/github/spec-kit)
+## License and acknowledgments
 
-The optional terminal workspace installs, but does not bundle, these tools. Each keeps its own licence.
+ACStack uses the [MIT License](LICENSE). See [Third-party notices](THIRD_PARTY_NOTICES) for attribution and license terms.
+
+- ACStack's CLI began as a fork of [OpenSpec](https://github.com/Fission-AI/OpenSpec). Its proposal, design, task, and archive workflows also informed ACStack's original design.
+- [Taskmaster AI](https://github.com/eyaltoledano/claude-task-master) inspired ACStack's approach to task management and agent coordination.
+- ACStack's maps adapt the Wayfinder graph from Matt Pocock's [Skills for Real Engineers](https://github.com/mattpocock/skills). The project also informed ACStack's interview format and guidance for agent briefs.
+- [Superpowers](https://github.com/obra/superpowers), [GSD](https://github.com/gsd-build/get-shit-done), and [Spec Kit](https://github.com/github/spec-kit) also influenced the project.
+
+<details>
+<summary>Optional terminal workspace dependencies</summary>
+
+The terminal workspace installer downloads these tools separately. Each retains its own license.
 
 - [herdr](https://herdr.dev)
 - [tuicr](https://github.com/agavra/tuicr) by agavra
@@ -122,4 +170,6 @@ The optional terminal workspace installs, but does not bundle, these tools. Each
 - [mermaid-ascii](https://github.com/AlexanderGrooff/mermaid-ascii) by AlexanderGrooff
 - [glow](https://github.com/charmbracelet/glow) by charmbracelet
 
-The optional tuicr fork build compiles [agavra/tuicr#607](https://github.com/agavra/tuicr/pull/607) by [antonio2368](https://github.com/antonio2368), plus [agavra/tuicr#633](https://github.com/agavra/tuicr/pull/633) and one counts fix written for this fork. That build is off by default.
+The optional tuicr fork includes [agavra/tuicr#607](https://github.com/agavra/tuicr/pull/607) by [antonio2368](https://github.com/antonio2368), [agavra/tuicr#633](https://github.com/agavra/tuicr/pull/633), and a count correction specific to the fork. The installer builds the fork only if you opt in.
+
+</details>
