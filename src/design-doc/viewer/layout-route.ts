@@ -203,8 +203,8 @@ export function routeDiagram(nodes: DiagramNode[], edges: DiagramEdge[], labelSi
   };
   const groups = nodes.filter(node => node.kind === 'group');
   const cards = nodes.filter(node => node.kind !== 'group');
-  // A group's header content is a CARD_WIDTH column at its top-left; arrows may cross the band beside it.
-  const headers: Obstacle[] = groups.map(group => ({ id: group.id, x: group.x, y: group.y, width: Math.min(group.width, CARD_WIDTH), height: group.headerHeight ?? 120 }));
+  // Arrows may cross the band beside the measured header.
+  const headers: Obstacle[] = groups.map(group => ({ id: group.id, x: group.x, y: group.y, width: group.headerWidth ?? Math.min(group.width, CARD_WIDTH), height: group.headerHeight ?? 120 }));
   const main: Axis = orientation === 'left-to-right' ? 'x' : 'y';
   // Lanes may run up to 200 px outside the placed nodes.
   const bounds = { x: Math.min(...nodes.map(n => n.x)) - 200, y: Math.min(...nodes.map(n => n.y)) - 200, width: 0, height: 0 };

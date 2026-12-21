@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   Activity, Archive, ArrowUpRight, AudioLines, Bell, BookOpen, Bot, Box, Boxes, Bug, Cable, Calendar,
   ChartBar, CheckCheck, ChevronRight, CircleCheck, Clock, Cloud, Code, Container, Cpu, CreditCard,
@@ -8,37 +8,15 @@ import {
   Settings, ShieldCheck, ShoppingCart, Smartphone, Table, Terminal, TestTube, Upload, UserRound, Users,
   Video, Webhook, Workflow, Wrench, Zap, type LucideIcon,
 } from 'lucide-react';
-import type { AlignmentEdge, AlignmentNode, AlignmentPack, DESIGN_ICONS, DesignFlow, DesignGoal, FlowStep, MapQuestion, PlanItem } from '../packs.js';
+import type { AlignmentPack, DESIGN_ICONS, MapQuestion } from '../packs.js';
 import { Switcher } from './controls.js';
-import { flowSteps } from './doc-model.js';
-import { Glance, GoalDetail, Stack, StepDetail, TableView, goalStatus, technology } from './doc-views.js';
+import { architectureRef, codePath, hasDiagram, present, references, stepElements, summary, title, trail, type Page } from './doc-model.js';
+import { CodeLinks, GoalDetail, Handoff, RelatedSteps, Stack, StepDetail, StepNavigation, TableView, goalStatus, links, technology } from './doc-views.js';
+import { ModuleDiagram, moduleConnections } from './module-diagram.js';
+import { WorkflowDiagram } from './workflow.js';
 import { PlanDocument } from './plan.js';
 import { ProgressList } from './element-metadata.js';
 import { SidebarMarkdown } from './sidebar-markdown.js';
-
-type Journey = NonNullable<AlignmentPack['workflows']>[number];
-type Entry = NonNullable<AlignmentPack['structure']>[number];
-export type Page = {
-  id: string;
-  title: string;
-  summary: string;
-  parent?: string;
-  kind?: string;
-  change?: AlignmentNode['change'];
-  pack?: AlignmentPack;
-  document?: AlignmentPack['designDocument'];
-  goal?: DesignGoal;
-  task?: PlanItem;
-  flow?: DesignFlow;
-  flowStep?: FlowStep;
-  node?: AlignmentNode;
-  connections?: AlignmentEdge[];
-  workflow?: Journey;
-  steps?: Journey['steps'];
-  step?: Journey['steps'][number];
-  entry?: Entry;
-  children: Page[];
-};
 
 type Props = {
   pages: Map<string, Page>;
@@ -48,76 +26,17 @@ type Props = {
   only: boolean;
   setOnly: (v: boolean) => void;
   showCanvas?: () => void;
+  showDependencies?: () => void;
+  traceFlow?: () => void;
+  openSteps?: Set<string>;
+  setOpenSteps?: (steps: Set<string>) => void;
   openReview: (view: 'questions' | 'comments' | 'details' | 'mocks') => void;
   onQuestion?: (id: string) => void;
   openQuestions?: MapQuestion[];
+  answerText?: (id: string) => string | undefined;
   go: (id: string) => void;
   children?: ReactNode;
 };
-
-const kinds = { actor: 'Actor', store: 'Store', component: 'Component', service: 'Service', application: 'Application', 'external-system': 'External system' };
-
-export function buildPages(pack: AlignmentPack): Map<string, Page> {
-  const pages = new Map<string, Page>();
-  function add(page: Omit<Page, 'children'>) {
-    pages.set(page.id, { ...page, children: [] });
-  }
-  const { designDocument: document, graph, workflows, structure, summaries } = pack;
-  add({ id: 'brief', title: 'Design brief', summary: document?.summary ?? '', document, pack });
-  const goals = new Set(document?.goals?.map(goal => goal.id));
-  for (const goal of document?.goals ?? []) {
-    add({ id: goal.id, title: goal.label, summary: goal.summary, parent: goal.parent && goals.has(goal.parent) ? goal.parent : 'brief', goal });
-  }
-  add({ id: 'architecture', title: 'Architecture', summary: summaries?.architecture ?? '' });
-  const groups = new Map(graph.groups.map(group => [group.id, group]));
-  for (const node of graph.nodes) {
-    const group = groups.get(node.groupId);
-    const owner = group?.ownerNodeId === node.id ? groups.get(group.parentGroupId ?? '') : group;
-    add({ id: node.id, title: node.label, summary: node.summary, parent: owner?.ownerNodeId ?? 'architecture', node,
-      kind: node.elementKind && kinds[node.elementKind], change: node.change ?? (node.before && 'changed'), connections: [] });
-  }
-  for (const edge of graph.edges) {
-    pages.get(edge.fromNodeId)?.connections?.push(edge);
-    if (edge.toNodeId !== edge.fromNodeId) pages.get(edge.toNodeId)?.connections?.push(edge);
-  }
-  if (workflows?.length || document?.flows?.length) {
-    add({ id: 'workflows', title: 'Workflows', summary: summaries?.workflows ?? '' });
-    for (const workflow of workflows ?? []) {
-      add({ ...workflow, parent: 'workflows', workflow });
-      for (const step of workflow.steps) add({ ...step, parent: step.parent ?? workflow.id, step, change: workflow.change });
-    }
-    // A released flow can have the same ID as a section, e.g. "plan".
-    function addSteps(steps: FlowStep[], parent: string) {
-      for (const flowStep of steps) {
-        const id = `flow:${flowStep.id}`;
-        add({ id, title: flowStep.title, summary: '', parent, flowStep });
-        if (flowStep.steps) addSteps(flowStep.steps, id);
-      }
-    }
-    for (const flow of document?.flows ?? []) {
-      const id = `flow:${flow.id}`;
-      add({ id, title: flow.name, summary: '', parent: 'workflows', flow });
-      addSteps(flow.steps, id);
-    }
-  }
-  if (structure?.length) {
-    add({ id: 'code', title: 'Code structure', summary: summaries?.code ?? '' });
-    for (const entry of structure) add({ id: entry.id, title: entry.name, parent: entry.parent, summary: entry.summary,
-      kind: entry.kind, change: entry.change ?? (entry.before && 'changed'), entry });
-  }
-  if (document?.plan?.length) {
-    add({ id: 'plan', title: 'Plan', summary: '' });
-    for (const task of document.plan) add({ id: task.id, title: task.title, summary: task.summary ?? '', parent: 'plan', task });
-  }
-  // Parent order in the map is independent of containment.
-  for (const page of pages.values()) if (page.parent) pages.get(page.parent)?.children.push(page);
-  // Descendants disappear with their container, even if their own metadata changed.
-  for (const page of pages.values()) if (page.node) {
-    const container = trail(pages, page).find(part => part.change === 'added' || part.change === 'removed');
-    if (container) page.change = container.change;
-  }
-  return pages;
-}
 
 const icons: Record<typeof DESIGN_ICONS[number], LucideIcon> = {
   'user-round': UserRound, globe: Globe, bot: Bot, terminal: Terminal, settings: Settings, puzzle: Puzzle,
@@ -142,18 +61,6 @@ function Icon({ page }: { page: Page }) {
   return <Symbol size={17} aria-hidden />;
 }
 
-export function trail(pages: Props['pages'], active: Page) {
-  const path = [active];
-  while (path[0].parent) {
-    const parent = pages.get(path[0].parent);
-    if (!parent || path.includes(parent)) break;
-    path.unshift(parent);
-  }
-  return path;
-}
-const present = (page: Pick<Page, 'change'>, phase: number) => !(phase === 0 && page.change === 'added' || phase === 1 && page.change === 'removed');
-const title = (page: Page, phase: number) => phase === 0 ? page.entry?.before?.name ?? page.title : page.title;
-const summary = (page: Page, phase: number) => phase === 0 ? page.entry?.before?.summary ?? page.node?.before?.summary ?? page.summary : page.summary;
 const number = (index: number) => String(index + 1).padStart(2, '0');
 
 function useBranches({ pages, active }: Props, defaultOpen: boolean) {
@@ -181,7 +88,7 @@ export function DesignTree(props: Props) {
       const { expanded, toggle } = branch(page, name);
       return <li key={page.id}><div className="treeLine">
         <a href={`#${page.id}`} aria-current={page === props.active ? 'page' : undefined}>
-          {page.parent ? <Icon page={page} /> : <span className="folio" aria-hidden data-number={number(index)} />}{name}
+          {page.order ? <span>{page.order.number}</span> : page.parent ? <Icon page={page} /> : <span className="folio" aria-hidden data-number={number(index)} />}{name}
         </a>
         {page.children.length > 0 && toggle}
       </div>{page.children.length > 0 && expanded && list(page.children)}</li>;
@@ -190,39 +97,39 @@ export function DesignTree(props: Props) {
   return <>{list([...props.pages.values()].filter(page => !page.parent))}</>;
 }
 
-function Compare({ phase, setPhase }: Props) {
+function Compare({ phase, setPhase, pages }: Props) {
+  const pack = pages.get('brief')!.pack!;
+  if (![...pages.values()].some(page => page.change || page.step?.beforeVia) && !pack.graph.edges.some(edge => edge.change)) return null;
   return <Switcher label="Design state" labels={['Before', 'After', 'Both']} selection={phase} onChange={setPhase} />;
 }
 
-function Rows({ items, phase, numbered }: { items: Page[]; phase: number; numbered?: boolean }) {
-  return <div className="rows">{items.map((page, i) => <a key={page.id} href={`#${page.id}`}>
-    {numbered ? <span>{number(i)}</span> : <Icon page={page} />}
-    <div><b>{title(page, phase)}</b>{page.goal && <small> · {goalStatus[page.goal.status]}</small>}{page.change && phase === 2 && <small> · {page.change}</small>}{page.summary && <p>{summary(page, phase)}</p>}</div>
-    <ChevronRight size={16} />
-  </a>)}</div>;
-}
-
-export function journeySteps(page: Page) {
-  return page.flow ? flowSteps(page.flow.steps).map(step => ({ id: `flow:${step.id}`, title: step.title })) : page.steps ?? [];
-}
-
-export function WorkflowList(props: Props) {
-  const workflows = props.active.children.filter(page => present(page, props.phase));
-  return <div className="board"><Compare {...props} />
-    {!workflows.length && <p>No workflows in this version.</p>}
-    {workflows.map(page => <section key={page.id} className="sequence">
-      <h2><a href={`#${page.id}`}>{page.title} <ArrowUpRight size={15} /></a></h2>
-      {journeySteps(page).map((step, i) => <button key={step.id} onClick={() => props.go(step.id)}><span>{i + 1}</span>{step.title}</button>)}
-    </section>)}
-  </div>;
+function Rows({ items, phase, sequence, architecture }: { items: Page[]; phase: number; sequence?: Page[]; architecture?: AlignmentPack }) {
+  return <div className="rows">{items.map(page => {
+    const count = architecture && page.children.filter(child => present(child, phase)).length;
+    const step = page.order?.number ?? (sequence && sequence.indexOf(page) + 1);
+    return <a key={page.id} href={`#${page.id}`}>
+      {architecture ? <span className="architectureRef">{architectureRef(architecture, page.id)}</span> : step ? <span>{step}</span> : <Icon page={page} />}
+      <div><b>{title(page, phase)}</b>
+        {!!count && <small> · {count} {count === 1 ? 'component' : 'components'}</small>}
+        {page.order && page.order.after.length > 0 && items.some(item => item.step?.after) &&
+          <small> · After {page.order.after.map(id => items.find(item => item.id === id)?.order?.number).join(' + ')}</small>}
+        {page.goal && <small> · {goalStatus[page.goal.status]}</small>}
+        {page.task && <small> · {page.task.status === 'done' ? 'Resolved' : 'Pending'}</small>}
+        {page.change && phase === 2 && <small> · {page.change}</small>}
+        {page.summary && <p>{summary(page, phase)}</p>}
+      </div>
+      <ChevronRight size={16} />
+    </a>;
+  })}</div>;
 }
 
 function Structure(props: Props & { select?: Props['go'] }) {
   const { pages, active, phase, only, setOnly } = props;
   const branch = useBranches(props, true);
+  const hasChanges = [...pages.values()].some(page => page.entry && page.change);
   const keep = new Set<Page>();
   for (const page of pages.values()) {
-    if (!page.entry || !present(page, phase) || (only && !page.change && page !== active)) continue;
+    if (!page.entry || !present(page, phase) || (hasChanges && only && !page.change && page !== active)) continue;
     for (const ancestor of trail(pages, page)) keep.add(ancestor);
   }
   function rows(parent: Page, depth: number): ReactNode {
@@ -250,7 +157,7 @@ function Structure(props: Props & { select?: Props['go'] }) {
     });
   }
   return <div className="structure">
-    <div className="codeTools"><Compare {...props} /><label><input type="checkbox" checked={only} onChange={e => setOnly(e.target.checked)} />Changes only</label></div>
+    {hasChanges && <div className="codeTools"><Compare {...props} /><label><input type="checkbox" checked={only} onChange={e => setOnly(e.target.checked)} />Changes only</label></div>}
     <div className="codeRow codeHead"><span>Path</span><span>Type</span><span>Responsibility</span><span>Status</span></div>
     <ul aria-label="Planned code structure">{rows(pages.get('code')!, 0)}</ul>
     <small>{keep.size ? 'Select a path to inspect its responsibilities and links.' : 'No paths match these filters.'}</small>
@@ -258,64 +165,83 @@ function Structure(props: Props & { select?: Props['go'] }) {
 }
 
 export function CodeCanvas(props: Props) {
-  return <div className="codeCanvas"><h2>Code structure</h2><Structure {...props} select={props.go} /></div>;
+  return <div className="codeCanvas"><Structure {...props} select={props.go} /></div>;
 }
 
-function Versions({ phase, rows }: { phase: number; rows: Record<string, (index: number) => ReactNode> }) {
+function Versions({ phase, pages, rows }: { phase: number; pages: Props['pages']; rows: Record<string, (index: number) => string | string[] | undefined> }) {
   const columns = phase === 2 ? [0, 1] : [phase];
   return <table className="versions" aria-label="Design comparison">
     <thead><tr><th scope="col">Attribute</th>{columns.map(i => <th scope="col" key={i}>{i ? 'After' : 'Before'}</th>)}</tr></thead>
     <tbody>{Object.entries(rows).map(([label, value]) => {
       const cells = columns.map(value);
-      return cells.some(Boolean) && <tr key={label}><th scope="row">{label}</th>{cells.map((cell, i) => <td key={columns[i]}>{cell || 'None'}</td>)}</tr>;
+      const changed = phase === 2 && JSON.stringify(cells[0] || '') !== JSON.stringify(cells[1] || '');
+      return cells.some(cell => cell?.length) && <tr key={label} data-changed={changed || undefined}><th scope="row">{label}</th>
+        {cells.map((cell, i) => <td key={columns[i]}>{(Array.isArray(cell) ? links(pages, cell, columns[i]) : cell) || 'None'}</td>)}
+      </tr>;
     })}</tbody>
   </table>;
 }
 
-function codePath(pages: Props['pages'], page: Page, phase: number) {
-  return trail(pages, page).slice(1).map(part => title(part, phase)).join('');
-}
-function references(entry: Entry, version: number, field: 'elements' | 'steps') {
-  return (version === 0 ? entry.before?.[field] : undefined) ?? entry[field] ?? [];
-}
-function links(pages: Props['pages'], ids: string[], phase: number) {
-  return ids.length ? <div className="crossLinks">{ids.map(id => {
-    const page = pages.get(id)!;
-    return <a key={id} href={`#${id}`}>{page.entry ? codePath(pages, page, phase) : page.title}<ArrowUpRight size={14} /></a>;
-  })}</div> : null;
-}
-export function CodeLinks({ pages, active, phase }: Pick<Props, 'pages' | 'active' | 'phase'>) {
-  const ids = [...pages.values()].filter(page => page.entry && present(page, phase) && [0, 1].some(version =>
-    (phase === 2 || phase === version) && present(page, version) && references(page.entry!, version, active.step ? 'steps' : 'elements').includes(active.id)
-  )).map(page => page.id);
-  return ids.length ? <section className="codeLinks"><h2><a href="#code">Code structure</a></h2>{links(pages, ids, phase)}</section> : null;
+function ModuleMap(props: Props) {
+  const { pages, active, phase, showDependencies } = props;
+  const edges = moduleConnections(pages, active, phase);
+  if (!edges.length) return null;
+  return <section className="moduleMap">
+    <div className="heading"><h2>{active.entry ? 'Where it fits' : 'How the modules work together'}</h2>
+      {showDependencies && <button onClick={showDependencies}>Expand diagram <ArrowUpRight size={15} /></button>}
+    </div>
+    <ModuleDiagram {...props} />
+    {active.entry && <div className="crossLinks">{edges.map(({ from, to, label }) => {
+      const caller = to === active.id;
+      const id = caller ? from : to;
+      return <a key={from + ':' + to} href={`#${id}`}>{caller ? 'Used by' : 'Uses'} {codePath(pages, pages.get(id)!, phase)}: {label}<ArrowUpRight size={14} /></a>;
+    })}</div>}
+  </section>;
 }
 
-function EntryDetail({ pages, active, phase }: Props) {
+function ModuleDetails({ entry }: { entry: NonNullable<Page['entry']> }) {
+  return <>
+    {!!entry.interfaces?.length && <section><h2>Public interface</h2>
+      {entry.interfaces.map(({ signature, status, results }, index) => <div key={index} className="moduleInterface">
+        <p>{status === 'existing' ? 'Existing' : 'Proposed'}: <code>{signature}</code></p>
+        {!!results?.length && <div className="markdown markdown-table" role="region" aria-label={signature} tabIndex={0}><table>
+          <thead><tr><th>Result</th><th>When</th></tr></thead>
+          <tbody>{results.map(({ result, when }, i) => <tr key={i}><td>{result}</td><td>{when}</td></tr>)}</tbody>
+        </table></div>}
+      </div>)}
+    </section>}
+    {entry.failures && <section><h2>What happens if it fails</h2><p>{entry.failures}</p></section>}
+    {entry.rationale && <section><h2>Why this design</h2><p>{entry.rationale}</p></section>}
+    {entry.constraint && <section><h2>What must stay true</h2><p>{entry.constraint}</p></section>}
+  </>;
+}
+
+function EntryDetail(props: Props) {
+  const { pages, active, phase } = props;
   const entry = active.entry!;
-  const changed = entry.before || (!entry.change && codePath(pages, active, 0) !== codePath(pages, active, 1));
-  return <div className="entryDetail">
-    <Versions phase={phase === 2 && !changed ? (entry.change === 'removed' ? 0 : 1) : phase} rows={{
-      Path: i => <strong>{codePath(pages, active, i)}</strong>,
+  const version = active.change === 'removed' || phase === 0 ? 0 : 1;
+  const path = codePath(pages, active, version);
+  const compare = phase === 2 && (entry.before || (!active.change && codePath(pages, active, 0) !== path));
+  const components = links(pages, references(entry, version, 'elements'), version);
+  const details = version === 1 || active.change === 'removed';
+  return <>
+    {compare ? <Versions phase={phase} pages={pages} rows={{
+      Path: i => codePath(pages, active, i),
       Responsibility: i => summary(active, i),
-      Architecture: i => links(pages, references(entry, i, 'elements'), i),
-      'Workflow steps': i => links(pages, references(entry, i, 'steps'), i),
-    }} />
-    {entry.constraint && phase !== 0 && <section><h2>Design constraint</h2><p>{entry.constraint}</p></section>}
-  </div>;
-}
-
-function Brief({ pages, active, phase }: Props) {
-  return <div className="synthesis">
-    {active.document?.detail && <div className="markdown" data-annotate-type="group" data-annotate-id="design:root">
-      <SidebarMarkdown hideImages foldHeadings>{active.document.detail}</SidebarMarkdown>
-    </div>}
-    {[...pages.values()].filter(page => !page.parent && page !== active).map(page => <section key={page.id}>
-      <h2><a href={`#${page.id}`}>{page.title} <ChevronRight size={16} /></a></h2>
-      {page.summary ? <p>{page.summary}</p> : <p>{page.children.filter(child => present(child, phase)).map((child, i) =>
-        <Fragment key={child.id}>{i > 0 && ', '}<a href={`#${child.id}`}>{title(child, phase)}</a></Fragment>)}</p>}
-    </section>)}
-  </div>;
+      Architecture: i => references(entry, i, 'elements'),
+      'Flow steps': i => references(entry, i, 'steps'),
+    }} /> : <>
+      {path !== title(active, phase) && <code>{path}</code>}
+      <p className="lead">{summary(active, phase)}</p>
+    </>}
+    {details && !!entry.implementation?.length && <section><h2>How it works</h2><ol className="moduleSteps">
+      {entry.implementation.map((step, i) => <li key={i}>{step}</li>)}
+    </ol></section>}
+    <ModuleMap {...props} />
+    {details && <ModuleDetails entry={entry} />}
+    {!compare && components && <section><h2>Architecture</h2>{components}</section>}
+    {!compare && <RelatedSteps pages={pages} ids={references(entry, version, 'steps')} phase={phase} />}
+  </>;
 }
 
 function ElementDetail({ active, phase, openQuestions = [], onQuestion, openReview, pages }: Props) {
@@ -326,7 +252,7 @@ function ElementDetail({ active, phase, openQuestions = [], onQuestion, openRevi
   // Legacy packs already include the location in the Markdown used for quote anchors.
   const location = !node.technicalSummary?.startsWith('Location: ') && node.location;
   return <>
-    {node.before && <div data-annotate-type="node" data-annotate-id={node.id}><Versions phase={phase} rows={{
+    {node.before && <div data-annotate-type="node" data-annotate-id={node.id}><Versions phase={phase} pages={pages} rows={{
       Responsibility: i => summary(active, i), Interfaces: interfaces, Technology: tech,
     }} /></div>}
     {(node.channels?.length || location || (!node.before && (interfaces(phase) || tech(phase)))) && <dl className="facts">
@@ -349,20 +275,6 @@ function ElementDetail({ active, phase, openQuestions = [], onQuestion, openRevi
   </>;
 }
 
-function StepNavigation({ pages, active }: Props) {
-  const journey = trail(pages, active).find(page => page.workflow || page.flow);
-  if (!journey) return null;
-  const steps = journeySteps(journey);
-  const index = steps.findIndex(step => step.id === active.id);
-  const previous = steps[index - 1];
-  const next = steps[index + 1];
-  return <section><nav className="heading" aria-label="Walk the steps">
-    {previous && <a href={`#${previous.id}`}>Previous step</a>}
-    {index >= 0 && <small>Step {index + 1} of {steps.length}</small>}
-    {next && <a href={`#${next.id}`}>Next step</a>}
-  </nav></section>;
-}
-
 function Connections({ active, pages, phase }: Props) {
   const rows = active.connections?.flatMap(edge => {
     const outgoing = edge.fromNodeId === active.id;
@@ -370,68 +282,130 @@ function Connections({ active, pages, phase }: Props) {
     if (!other || !present(edge, phase) || !present(other, phase)) return [];
     return <a key={edge.id} href={`#${other.id}`}>
       <Icon page={other} />
-      <div><span data-annotate-type="edge" data-annotate-id={edge.id}>{edge.label}</span> {edge.direction === 'bidirectional' ? '↔' : outgoing ? '→' : '←'} <b>{other.title}</b>
+      <div><span data-annotate-type="edge" data-annotate-id={edge.id}>{edge.label}</span> {edge.direction === 'bidirectional' ? '↔' : outgoing ? '→' : '←'} <b>{other.title}</b>{phase === 2 && edge.change && <small> · {edge.change}</small>}
         <p>{summary(other, phase)}</p></div><ChevronRight size={16} />
     </a>;
   });
   return rows?.length ? <section><h2>Connections</h2><div className="rows">{rows}</div></section> : null;
 }
 
+function NextSection({ pages, phase }: Pick<Props, 'pages' | 'phase'>) {
+  const flows = pages.get('workflows')?.children.filter(page => present(page, phase)) ?? [];
+  const next = flows.length === 1 ? flows[0] : pages.get(flows.length ? 'workflows' : 'architecture');
+  return next && <a className="return" href={`#${next.id}`}>{flows.length === 1 ? `Follow the flow: ${next.title}` : flows.length ? 'Explore the flows' : 'Explore the architecture'} <ChevronRight size={16} /></a>;
+}
+
 export function DesignDocument(props: Props) {
   const { pages, active: p, phase, showCanvas, openReview, onQuestion } = props;
   const pack = pages.get('brief')!.pack!;
-  if (p.id === 'plan' || p.task) return <PlanDocument pack={pack} active={p} />;
-  const parent = p.parent && pages.get(p.parent);
+  if (p.id === 'plan' || p.task) return <>
+    <PlanDocument pack={pack} active={p} />
+    {p.task?.answers && <CodeLinks {...props} />}
+    {showCanvas && <button className="return" onClick={showCanvas}>Expand dependencies <ArrowUpRight size={15} /></button>}
+  </>;
   const visible = (page: Pick<Page, 'change'>) => present(page, phase);
   const kids = p.children.filter(visible);
   const brief = p.id === 'brief';
+  const components = (p.node || p.id === 'architecture') && kids.length > 0 && <section>
+    <h2>{p.node ? `Inside ${p.title}` : 'System components'}</h2>
+    <Rows items={kids} phase={phase} architecture={pack} />
+  </section>;
   const questions = props.openQuestions ?? pack.designDocument?.questions?.filter(q => q.answer === undefined) ?? [];
-  const relevant = questions.filter(q => brief || (q.target.type === 'node' ? q.target.id === p.node?.id
-    : p.connections?.some(edge => edge.fromNodeId === p.id && edge.id === q.target.id)) || q.highlights?.some(h => h.element === p.node?.id));
+  const applies = (q: MapQuestion) => (q.target.type === 'node' ? q.target.id === p.node?.id
+    : p.connections?.some(edge => edge.fromNodeId === p.id && edge.id === q.target.id)) || q.highlights?.some(h => h.element === p.node?.id);
+  const relevant = brief ? questions : questions.filter(applies);
+  const answered = p.node ? pack.designDocument?.questions?.filter(q => applies(q) && !relevant.some(open => open.id === q.id)) ?? [] : [];
+  const questionIds = new Set([...relevant, ...answered].map(q => q.id));
+  const parent = p.node && p.parent && pages.get(p.parent);
   const journey = p.workflow || p.flow;
   const step = p.step || p.flowStep;
-  const elements = p.step ? [p.step.from, p.step.to] : p.flowStep?.elements ?? [];
+  const route = journey ? p : step && trail(pages, p).find(page => page.workflow || page.flow);
+  const sequence = route?.sequence;
+  const elements = stepElements(p);
   const participants = [...new Set(elements)].flatMap(id => pages.get(id) ?? []).filter(visible);
-  const related = p.node ? [...pages.values()].filter(page => visible(page) && (page.step?.from === p.id || page.step?.to === p.id || page.flowStep?.elements.includes(p.id))) : [];
-  const targets = p.goal || p.node ? [p.id] : elements;
-  const tasks = pages.get('plan')?.children.filter(page => page.task?.answers && targets.includes(page.task.answers)) ?? [];
+  const targets = p.entry ? [0, 1].flatMap(i => (phase === 2 || phase === i) && present(p, i) ? references(p.entry!, i, 'elements') : [])
+    : p.goal || p.node ? [p.id] : elements;
+  const tasks = pages.get('plan')?.children.filter(page => page.task?.answers && targets.includes(page.task.answers) && !questionIds.has(page.id)) ?? [];
+  const decisions = p.node ? tasks.filter(page => page.task?.kind === 'decision') : [];
+  const work = tasks.filter(page => !decisions.includes(page));
+  const stepLabel = p.order ? `Step ${p.order.number}${route && p.parent === route.id ? ` of ${route.children.length}` : ''}` : step && sequence && `Step ${sequence.indexOf(p) + 1} of ${sequence.length}`;
+  const metadata = [stepLabel, p.node && architectureRef(pack, p.id), p.kind, p.change && p.change[0].toUpperCase() + p.change.slice(1), p.node?.locked && 'Approved', p.goal && goalStatus[p.goal.status]].filter(Boolean);
+  const compareFlow = (p.workflow || p.step) && (p.change || p.step?.beforeVia || p.workflow?.steps.some(step => step.beforeVia));
   const header = <>
-    <div className="eyebrow">{brief ? p.title : parent ? title(parent, phase) : 'System design'}{p.kind && ` / ${p.kind}`}{p.change && ` / ${p.change}`}{p.node?.locked && ' / Approved'}{p.goal && ` / ${goalStatus[p.goal.status]}`}</div>
+    {metadata.length > 0 && <div className="eyebrow">{metadata.join(' · ')}</div>}
     <h1 data-annotate-type={p.flowStep && 'step'} data-annotate-id={p.flowStep?.id}>{p.document?.name ?? title(p, phase)}</h1>
-    {showCanvas && (p.entry || p.node || p.id === 'workflows' || ((p.workflow || p.step) && p.change)) && <div className="codeTools"><Compare {...props} />
-      {p.entry && <button onClick={showCanvas}>Show tree <ArrowUpRight size={14} /></button>}
+    {showCanvas && (p.entry || p.node || p.id === 'workflows' || compareFlow) && <div className="codeTools"><Compare {...props} />
     </div>}
   </>;
   if (!visible(p)) return <>{header}<p className="lead">{p.change === 'added' ? 'New in the proposal.' : 'Removed in the proposal.'} Select Both to compare.</p></>;
   return <>
     {header}
     {!p.entry && !p.node?.before && p.summary && <p className="lead" data-annotate-type={p.node ? 'node' : p.goal ? 'task' : 'group'} data-annotate-id={p.node?.id ?? p.goal?.id ?? 'design:root'}>{p.summary}</p>}
-    {brief && <Glance pack={pack} questions={questions} />}
+    {brief && p.document?.detail && <div className="markdown" data-annotate-type="group" data-annotate-id="design:root">
+      <SidebarMarkdown hideImages>{p.document.detail}</SidebarMarkdown>
+    </div>}
     {relevant.length > 0 && <section className="decision"><h2>Open questions ({relevant.length})</h2>
       {relevant.slice(0, 3).map(q => <button key={q.id} onClick={() => onQuestion ? onQuestion(q.id) : openReview('questions')}>{q.question} <ArrowUpRight size={14} /></button>)}
       {relevant.length > 3 && <button onClick={() => openReview('questions')}>Review all questions <ArrowUpRight size={14} /></button>}
     </section>}
-    {brief && <Brief {...props} />}
+    {p.id === 'workflows' && !kids.length && <p>No flows in this version.</p>}
     {p.goal && <GoalDetail goal={p.goal} />}
+    {p.node && components}
     {p.node && <ElementDetail {...props} openQuestions={questions} />}
+    {(answered.length > 0 || decisions.length > 0) && <section className="decision"><h2>Decisions</h2>
+      {answered.map(q => {
+        const answer = props.answerText?.(q.id) ?? q.answer;
+        return <div key={q.id}>
+          <button onClick={() => onQuestion ? onQuestion(q.id) : openReview('questions')}>{q.question} <ArrowUpRight size={14} /></button>
+          {answer && <div className="markdown"><SidebarMarkdown hideImages>{answer}</SidebarMarkdown></div>}
+        </div>;
+      })}
+      {decisions.length > 0 && <Rows items={decisions} phase={phase} />}
+    </section>}
     {journey?.example && <div className="markdown"><SidebarMarkdown hideImages>{journey.example}</SidebarMarkdown></div>}
     {p.flowStep && <StepDetail step={p.flowStep} />}
     {p.entry && <EntryDetail {...props} />}
-    {p.id === 'code' && showCanvas && <Structure {...props} />}
-    {p.id === 'architecture' && showCanvas && <section><div className="heading"><h2>System overview</h2>
-      <button onClick={showCanvas}>Open canvas <ArrowUpRight size={15} /></button></div>{props.children}</section>}
+    {p.id === 'code' && showCanvas && <>
+      <ModuleMap {...props} />
+      <section><div className="heading"><h2>File tree</h2><button onClick={showCanvas}>Expand tree <ArrowUpRight size={15} /></button></div>
+        <Structure {...props} />
+      </section>
+    </>}
+    {p.step && <>
+      {p.step.from && p.step.mechanism && <section><h2>How it works</h2><p>{p.step.mechanism}</p></section>}
+      <section className="stepContext">
+        <div className="heading"><h2>{p.step.from ? 'This step in the architecture' : 'How it works'}</h2>
+          {p.step.from && props.traceFlow ? <button onClick={props.traceFlow}>Expand trace <ArrowUpRight size={15} /></button>
+            : showCanvas && <button onClick={showCanvas}>Open flowchart <ArrowUpRight size={15} /></button>}
+        </div>
+        {!p.step.from && p.step.mechanism && <p>{p.step.mechanism}</p>}
+        <Handoff pages={pages} step={p.step} phase={p.change === 'removed' ? 0 : phase} detail />
+        {p.step.from && props.traceFlow && props.children}
+        {kids.length > 0 && <Rows items={kids} phase={phase} />}
+      </section>
+      {p.step.outcome && <section><h2>What happens next</h2><p>{p.step.outcome}</p></section>}
+      {p.step.exceptions && <section><h2>Exceptions</h2><p>{p.step.exceptions}</p></section>}
+      {p.step.alternatives && <section><h2>Alternatives</h2><p>{p.step.alternatives}</p></section>}
+      {p.step.technicalDetails && <details className="stepTechnical"><summary>Technical details</summary><p>{p.step.technicalDetails}</p></details>}
+    </>}
+    {showCanvas && hasDiagram(p) && !p.entry && !p.step && p.id !== 'code' && <section className="figure"><div className="heading">
+      <h2>{p.workflow ? 'Flowchart' : p.node || p.flowStep ? 'System context' : 'System overview'}</h2>
+      {props.traceFlow && <button onClick={props.traceFlow}>Trace on architecture</button>}
+      <button onClick={showCanvas}>Expand diagram <ArrowUpRight size={15} /></button></div>
+      {p.workflow ? <WorkflowDiagram {...props} /> : props.children}</section>}
+    {p.id === 'architecture' && components}
     {p.id === 'architecture' && <Stack nodes={pack.graph.nodes.filter(node => visible(pages.get(node.id)!))} phase={phase} />}
-    {p.step?.via && <dl className="facts"><dt>Interface</dt><dd>{p.step.via}</dd></dl>}
-    {kids.length > 0 && !(p.id === 'code' && showCanvas) && <section><div className="heading">
-      <h2>{journey || step ? 'Steps' : brief || p.goal ? 'Goals' : p.id === 'workflows' ? 'Journeys' : p.entry || p.id === 'code' ? 'Contents' : 'Inside this system'}</h2>
-      {journey && showCanvas && <button onClick={showCanvas}>Trace on canvas <ArrowUpRight size={15} /></button>}
-    </div><Rows items={kids} phase={phase} numbered={!!journey || !!step} /></section>}
-    {participants.length > 0 && <section><h2>Participants</h2><Rows items={participants} phase={phase} /></section>}
+    {kids.length > 0 && !components && !p.step && !(showCanvas && (p.id === 'code' || p.workflow)) && <section><div className="heading">
+      <h2>{journey || step ? 'Steps' : brief || p.goal ? 'Goals' : p.id === 'workflows' ? 'Choose a flow' : p.entry || p.id === 'code' ? 'Contents' : 'Inside this system'}</h2>
+    </div><Rows items={journey && sequence ? sequence : kids} phase={phase} sequence={sequence} /></section>}
+    {!p.step && participants.length > 0 && <section><h2>Participants</h2><Rows items={participants} phase={phase} /></section>}
     {p.node && <Connections {...props} />}
-    {tasks.length > 0 && <section><h2>Plan items</h2>{links(pages, tasks.map(page => page.id), phase)}</section>}
+    {p.node && <RelatedSteps pages={pages} element={p.id} phase={phase} />}
     {(p.node || p.step) && <CodeLinks {...props} />}
-    {related.length > 0 && <section><h2>Workflow steps</h2><Rows items={related} phase={phase} /></section>}
-    {(journey || step) && <StepNavigation {...props} />}
-    {step && parent && <a className="return" href={`#${parent.id}`}>All steps in "{parent.title}"</a>}
+    {work.length > 0 && <section><h2>{p.goal ? 'Work toward this goal' : 'Related work in the plan'}</h2>{links(pages, work.map(page => page.id), phase)}</section>}
+    {parent && <a className="return" href={`#${parent.id}`}>Back to {parent.title}</a>}
+    {brief && <NextSection pages={pages} phase={phase} />}
+    {p.entry && showCanvas && <button className="return" onClick={showCanvas}>Show tree <ArrowUpRight size={15} /></button>}
+    {route && <StepNavigation pages={pages} active={p} journey={route} />}
   </>;
 }

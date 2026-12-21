@@ -39,6 +39,16 @@ describe('layout-route', () => {
       expect(bends(route.points)).toBeLessThanOrEqual(2);
     });
 
+    it('keeps an incoming arrow and its label out of the right column of a group header', () => {
+      const group = { ...card('g', 0, 240, 720, 300), kind: 'group' as const, headerWidth: 640, headerHeight: 80 };
+      const header = { ...group, width: group.headerWidth, height: group.headerHeight };
+      const nodes = [card('a', 330, 0), group, { ...card('b', 330, 360), parentId: 'g' }];
+      const [route] = routeDiagram(nodes, [edge('ab', 'a', 'b', 'starts')], { ab: { width: 60, height: 24 } }, 'top-to-bottom');
+      expect(route.unrouted).toBeUndefined();
+      expect(runs(route.points).some(run => through(run, header))).toBe(false);
+      expect(overlaps(route.labelBox!, header)).toBe(false);
+    });
+
     it('routes around a card standing in the way', () => {
       const nodes = [card('a', 0, 0), card('block', 400, 0), card('b', 800, 0)];
       const [route] = routeDiagram(nodes, [edge('ab', 'a', 'b')], {}, 'left-to-right');

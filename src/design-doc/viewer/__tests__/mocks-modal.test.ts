@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
-import { buildPages } from '../design-pages.js';
+import { buildPages } from '../doc-model.js';
 import { FrameStatus } from '../mock-frame.js';
 import { componentLabel, describe as describeSelection, MockContext, mockCount, mockOptions, MocksModal, MocksTab, FixtureView, TweakControls } from '../mocks-modal.js';
 import { cacheMock, mockCapture, setMockView, type ElementMock } from '../mocks.js';

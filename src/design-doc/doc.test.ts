@@ -153,8 +153,8 @@ describe('design docs built from map nodes', () => {
     expect(build(nodes.map(n => n.id === '013' ? { ...n, status: 'claimed' as const } : n)).doc.sourceRevision).toBe(doc.sourceRevision);
   });
   it('checks mocks, locations, and top-level size; locked elements only warn', () => {
-    const root = node('001', { kind: 'destination', answers: undefined, title: 'Example' });
-    const element = (id: string, yaml: string, fields: Partial<GraphNode> = {}) => node(id, { body: block('Design element', yaml), ...fields });
+    const root = node('001', { kind: 'destination', answers: undefined, title: 'Example', summary: 'Run commands locally' });
+    const element = (id: string, yaml: string, fields: Partial<GraphNode> = {}) => node(id, { summary: `Responsibility of ${id}`, body: block('Design element', yaml), ...fields });
     const nodes = [root,
       element('002', 'kind: component\nchannels: [web]\nconnections: [{to: 003, direction: one-way, label: Uses}]'),
       element('003', 'kind: store'),
@@ -280,6 +280,130 @@ connections: [{to: 003, direction: bidirectional, label: Reads, change: changed}
     nodes[2].body = block('Design element', 'kind: service\nlocation: Local');
     return nodes;
   }
+  it('warns about repeated summaries and undefined terms once, without changing blockers', () => {
+    const nodes = linked(config.replace('Show the saved records', 'Load records.').replace('Return saved records', 'Read via RPC').replace('Reads data', 'Holds sources.'));
+    nodes[0].summary = 'Example.';
+    nodes[1].summary = 'Use RPC and a webhook.';
+    nodes.push(node('020', { kind: 'work', mode: 'afk' }));
+    const result = designCheck(build(nodes).doc);
+    expect(result.blocking).toEqual([]);
+    expect(result.warnings).toEqual(expect.arrayContaining([
+      expect.stringMatching(/001.*repeats.*title/), expect.stringMatching(/load.*repeats.*title.*outcome/),
+      expect.stringMatching(/reader.*repeats.*src/), expect.stringMatching(/002.*RPC/), expect.stringMatching(/002.*webhook/),
+    ]));
+    expect(result.warnings.filter(line => line.includes('RPC'))).toHaveLength(1);
+    nodes[0].summary = 'Remote procedure call (RPC) and webhook (an automatic notification)';
+    nodes[1].summary = 'Use RPC and a webhook.';
+    expect(designCheck(build(nodes).doc).warnings.filter(line => /RPC|webhook/.test(line))).toEqual([]);
+  });
+  it('flags a missing return to an actor and an unused leaf, not its parent or a removed component', () => {
+    const nodes = linked(config.replace('from: 003, to: "#2"', 'from: 002, to: 003'));
+    nodes[1].body = nodes[1].body!.replace('kind: application', 'kind: actor');
+    nodes.push(node('020', { kind: 'work', mode: 'afk' }),
+      node('004', { summary: 'Handles retries', body: block('Design element', 'kind: component\nparent: 003') }),
+      node('005', { summary: 'Old queue', body: block('Design element', 'kind: component\nparent: 003\nchange: removed') }));
+    const { doc } = build(nodes);
+    expect(designCheck(doc)).toEqual({ blocking: [], warnings: [expect.stringMatching(/load.*outcome/), expect.stringMatching(/004.*workflow/)] });
+    doc.workflows![0].steps[0].outcome = 'Sam sees the saved data.';
+    expect(designCheck(doc).warnings).not.toContainEqual(expect.stringMatching(/load.*outcome/));
+    delete doc.workflows![0].steps[0].outcome;
+    doc.workflows![0].steps.push({ id: 'confirm', title: 'Confirm', summary: 'La personne voit ses données.', from: '003', to: '002' });
+    doc.structure![1].elements!.push('004');
+    expect(designCheck(doc).warnings).toEqual([]);
+  });
+  it('points to a step that copies its parent and a workflow that only describes the trigger', () => {
+    const nodes = linked(nested.replace('Show the saved records', 'Gather records').replace('Fetch both sources', 'Gather records.'));
+    const { warnings } = designCheck(build(nodes).doc);
+    expect(warnings).toContainEqual(expect.stringMatching(/load.*outcome/));
+    expect(warnings).toContainEqual(expect.stringMatching(/fetch.*repeats.*read/));
+  });
+  const read = { id: 'read', title: 'Read', from: 'app', to: 'data', via: 'query' };
+  const query = { id: 'query', name: 'Read saved records' };
+  function authored(steps: unknown[] = [read]) {
+    const [root, app, data] = fixture();
+    return [
+      { ...root, body: 'Overview', design: {
+        workflows: [{ id: 'load', title: 'Load', summary: 'Load records', example: 'Sam opens a record.', steps }],
+        structure: [{ id: 'src', parent: 'code', name: 'src/', kind: 'Directory', summary: 'Sources', elements: ['data'] }],
+      } },
+      { ...app, body: 'App detail', design: { kind: 'application', alias: 'app', connections: [{ to: 'data', direction: 'one-way', label: 'Reads' }] } },
+      { ...data, body: '', design: { kind: 'store', alias: 'data', interfaces: [query] } },
+    ];
+  }
+  it('normalizes aliases and stable interfaces for both frontmatter and collapsed configs', () => {
+    const nodes = authored();
+    const { doc } = build(nodes);
+    const pack = designDocToPack(doc);
+    expect(pack.graph.nodes[1]).toMatchObject({ icon: 'database', interfaces: ['Read saved records'] });
+    expect(pack.workflows?.[0]).toMatchObject({ example: 'Sam opens a record.', steps: [{ id: 'read', summary: 'Read', from: '002', to: '003', via: 'Read saved records' }] });
+    expect(pack.structure?.[0].elements).toEqual(['003']);
+    expect(renderDesignDocMarkdown(doc)).not.toContain('via Read saved records): Read');
+    const legacy = nodes.map(({ design, ...node }, i) => ({ ...node, body: `${node.body}\n${block(i ? 'Design element' : 'Design doc', JSON.stringify(design))}` }));
+    expect(build(legacy).doc.sourceRevision).toEqual(doc.sourceRevision);
+  });
+  it('keeps step explanations in the pack and renders them as plain text under the action', () => {
+    const explanation = {
+      summary: 'The app requests a record.', mechanism: 'Match the saved ID.', outcome: 'Sam sees the record.',
+      exceptions: 'Show a missing record message.', alternatives: 'Offer a search.', technicalDetails: 'Use record_id.',
+    };
+    const { doc } = build(authored([{ ...read, ...explanation }]));
+    expect(designDocToPack(doc).workflows?.[0].steps[0]).toMatchObject(explanation);
+    expect(renderDesignDocMarkdown(doc)).toContain(`: The app requests a record.
+    - How it works: Match the saved ID.
+    - What happens next: Sam sees the record.
+    - Exceptions: Show a missing record message.
+    - Alternatives: Offer a search.
+    - Technical details: Use record\\_id.`);
+  });
+  it.each(['mechanism', 'outcome', 'exceptions', 'alternatives', 'technicalDetails'])('rejects blank or non-string step %s', field => {
+    for (const value of ['  ', ['text']]) expect(() => build(authored([{ ...read, [field]: value }]))).toThrow(field);
+  });
+  it('invalidates an element approval when its connection alias moves', () => {
+    const [root, app, data] = authored();
+    const backup = { ...data, id: '004', label: 'Backup', design: { ...data.design, alias: 'backup' } };
+    app.design.connections!.push({ to: 'backup', direction: 'one-way', label: 'Backs up' });
+    const original = build([root, app, data, backup]);
+    const moved = build([root, app, { ...data, design: backup.design }, { ...backup, design: data.design }]);
+    expect(moved.doc.items[0].configDigest).not.toBe(original.doc.items[0].configDigest);
+  });
+  it('rejects two interface IDs that would give the reviewer identical steps', () => {
+    const [root, app, data] = authored();
+    expect(() => build([root, app, { ...data, design: { ...data.design, interfaces: [query, { ...query, id: 'write' }] } }])).toThrow(/ambiguous.*Read saved records/);
+  });
+  it('renders each name of a renamed interface and rejects silently switching endpoints', () => {
+    const [root, app, data] = authored();
+    const before = { interfaces: [{ ...query, name: 'Read files' }] };
+    const { doc } = build([root, app, { ...data, design: { ...data.design, before } }]);
+    expect(designDocToPack(doc).workflows?.[0].steps[0]).toMatchObject({ via: query.name, beforeVia: 'Read files' });
+    expect(renderDesignDocMarkdown(doc)).toContain('previously via Read files');
+    expect(() => build([root, { ...app, design: { ...app.design, before } }, { ...data, design: { ...data.design, before: { interfaces: [] } } }])).toThrow(/changes identity/);
+  });
+  it('derives sibling dependencies and joins across nested parallel groups', () => {
+    const steps = [read, { parallel: [{ ...read, id: 'a' }, { ...read, id: 'b' }] }, { ...read, id: 'join' }, { ...read, id: 'independent', after: [] }];
+    const { doc } = build(authored([{ id: 'batch', title: 'Load batch', steps }]));
+    expect(doc.workflows?.[0].steps).toMatchObject([
+      { id: 'batch', summary: 'Load batch' }, { id: 'read', parent: 'batch' },
+      { id: 'a', parent: 'batch', after: ['read'] }, { id: 'b', parent: 'batch', after: ['read'] },
+      { id: 'join', parent: 'batch', after: ['a', 'b'] }, { id: 'independent', parent: 'batch', after: [] },
+    ]);
+  });
+  it('rejects ambiguous authoring and reports the workflow, step, endpoints, and interface choices', () => {
+    const nodes = authored();
+    expect(() => build(authored([{ ...read, via: 'missing' }]))).toThrow(/load.*read.*via.*missing.*app.*data.*query/i);
+    expect(() => build(authored([{ ...read, via: query.name }]))).toThrow(/unknown interface/i);
+    expect(() => build(authored([{ ...read, from: 'data', to: 'app' }]))).toThrow(/missing connection/);
+    expect(() => build(authored([{ id: 'batch', title: 'Load', steps: [{ parallel: [read] }] }]))).toThrow(/load.*batch.*parallel/);
+    expect(() => build(authored([{ ...read, to: 'absent' }]))).toThrow(/load.*read.*unknown element absent/);
+    expect(() => build(authored([{ parallel: [read, { ...read, id: 'b' }], extra: true }]))).toThrow(/parallel/);
+    expect(() => build(authored([{ ...read, steps: [] }]))).toThrow(/steps/);
+    expect(() => build(authored([{ ...read, summary: '' }]))).toThrow(/summary/);
+    expect(() => build(authored([{ ...read, unexpected: true }]))).toThrow(/unexpected/);
+    expect(() => build([...nodes, { ...node('004'), design: { alias: 'data', kind: 'store' } }])).toThrow(/duplicate alias/i);
+    expect(() => build([...nodes.slice(0, 2), { ...nodes[2], design: { kind: 'store', alias: 'data', interfaces: [query, query] } }])).toThrow(/duplicate interface/i);
+    for (const summary of ['Design doc', 'Design element', 'Design question']) {
+      expect(() => build([{ ...nodes[0], body: block(summary, '{}') }, ...nodes.slice(1)])).toThrow(/design.*block/i);
+    }
+  });
   it('keeps linked workflows alongside released flow links, goals, work, and technology', () => {
     const yaml = `flows:
   - {id: plan, name: Example, example: "See [load](#load)", steps: [{title: Start, elements: [2]}]}
@@ -299,6 +423,37 @@ ${config.replace('    steps:', `    example: "See [first](#plan.1) and [code](#r
     expect(() => build(linked(yaml.replace('#plan.1', '#missing')))).toThrow(/dead link #missing in workflow load example/);
     expect(() => build(linked(yaml.replace('id: plan,', 'id: reader,').replace('#plan.1', '#reader.1')))).toThrow(/Duplicate or reserved/);
   });
+  const nested = config.replace(/- \{id: read, .*/, `- {id: read, title: Read, summary: Gather records}
+      - {id: fetch, parent: read, title: Fetch, summary: Fetch both sources}
+      - {id: local, parent: fetch, title: Local, summary: Read cache, from: 2, to: 3}
+      - {id: remote, parent: fetch, title: Remote, summary: Read server, from: 2, to: 3, after: []}
+      - {id: combine, parent: fetch, title: Combine, summary: Merge records, from: 3, to: 2, after: [local, remote]}
+      - {id: sort, parent: read, title: Sort, summary: Sort records, from: 2, to: 3}
+      - {id: show, title: Show, summary: Display records, from: 3, to: 2}`);
+  it('numbers nested steps by sibling and links dependencies without changing step IDs', () => {
+    const { doc } = build(linked(nested));
+    const markdown = renderDesignDocMarkdown(doc);
+    expect(markdown).not.toContain('undefined');
+    expect(markdown).toMatch(/1\.1\.2.*name="remote".*independent/);
+    expect(markdown).toMatch(/1\.1\.3.*name="combine".*after \[1\.1\.1\]\(#local\), \[1\.1\.2\]\(#remote\)/);
+    expect(markdown).toMatch(/1\.2.*name="sort".*after \[1\.1\]\(#fetch\)/);
+    expect(markdown).toMatch(/2.*name="show".*after \[1\]\(#read\)/);
+  });
+  it.each([
+    ['summary: Gather records', 'summary: ""', /summary/],
+    ['summary: Gather records', 'summary: Gather records, via: API', /via/],
+    ['summary: Gather records', 'summary: Gather records, from: 2', /from and to/],
+    ['summary: Gather records', 'summary: Gather records, to: 3', /from and to/],
+    ['Display records, from: 3, to: 2', 'Display records', /from and to/],
+    ['after: []', 'after: local', /array/],
+    ['after: []', 'after: [local, local]', /duplicate/i],
+    ['after: []', 'after: [missing]', /earlier sibling/],
+    ['after: []', 'after: [remote]', /earlier sibling/],
+    ['after: []', 'after: [combine]', /earlier sibling/],
+    ['after: []', 'after: [fetch]', /earlier sibling/],
+  ] as const)('rejects replacing %s with %s in a nested workflow', (from, to, error) => {
+    expect(() => build(linked(nested.replace(from, to)))).toThrow(error);
+  });
   it('projects resolved references, versions and metadata into the pack and companion', () => {
     const { doc } = build(linked());
     const pack = designDocToPack(doc);
@@ -314,7 +469,7 @@ ${config.replace('    steps:', `    example: "See [first](#plan.1) and [code](#r
   it.each([
     ['id: read,', 'id: read, parent: read,', /earlier step/], ['id: load', 'id: plan', /reserved/],
     ['id: load', 'id: brief', /reserved/], ['id: reader', 'id: read', /Duplicate/],
-    ['from: 003', 'from: 004', /missing connection/], ['via: API', 'via: Unknown', /unknown interface/],
+    ['from: 003', 'from: 004', /unknown element 004/], ['via: API', 'via: Unknown', /unknown interface/],
     ['parent: code', 'parent: src', /cycle/], ['parent: src', 'parent: unknown', /invalid parent/],
     ['parent: src', 'parent: reader', /invalid parent/], ['name: read.ts', 'name: ../read.ts', /invalid Design doc/],
     ['name: src/', 'name: src', /directories end/], ['steps: [read]', 'steps: [missing]', /unknown step/],
@@ -331,6 +486,43 @@ ${config.replace('    steps:', `    example: "See [first](#plan.1) and [code](#r
     expect(() => build(nodes)).toThrow(/missing connection.*after/);
     expect(() => build(linked(config.replace('via: API', 'via: Files')))).toThrow(/unknown interface.*after/);
     expect(() => build(linked(config.replace('change: added', 'change: changed')))).toThrow(/unknown interface.*before/);
+  });
+  const modules = `${config}
+    implementation: [Read a snapshot, Filter rows]
+    dependencies: [{target: cache, label: Gets the snapshot}]
+    interfaces:
+      - {signature: readAll, status: existing}
+      - signature: read<Row>
+        status: proposed
+        results: [{result: Empty, when: No rows match}]
+    rationale: Keep reads consistent
+    failures: Report unavailable snapshots
+  - {id: cache, parent: src, name: cache.ts, kind: Module, summary: Stores snapshots, change: added}`;
+  it('carries module design through the pack, Markdown, and approval digest', () => {
+    const { doc } = build(linked(modules));
+    expect(designDocToPack(doc).structure![1]).toMatchObject({
+      dependencies: [{ target: 'cache', label: 'Gets the snapshot' }],
+      interfaces: [{ signature: 'readAll', status: 'existing' }, { signature: 'read<Row>', status: 'proposed', results: [{ result: 'Empty', when: 'No rows match' }] }],
+    });
+    const markdown = renderDesignDocMarkdown(doc);
+    for (const text of ['Read a snapshot', 'Filter rows', '[cache](#cache): Gets the snapshot', 'existing', 'proposed', 'Empty when No rows match', 'Keep reads consistent', 'Report unavailable snapshots']) expect(markdown).toContain(text);
+    expect(markdown).not.toContain('read<Row>');
+    expect(build(linked(modules.replace('No rows match', 'Cache miss'))).doc.sourceRevision).not.toBe(doc.sourceRevision);
+    expect(build(linked(modules.replace('cache.ts', 'storage.ts'))).doc.sourceRevision).toBe(doc.sourceRevision);
+  });
+  it.each([
+    ['summary: Holds sources}', 'summary: Holds sources, dependencies: [{target: cache, label: Reads}]}', /only modules can declare dependencies/],
+    ['target: cache', 'target: reader', /dependency.*reader/], ['target: cache', 'target: src', /dependency.*src/],
+    ['target: cache', 'target: missing', /dependency.*missing/], ['label: Gets the snapshot}', 'label: Gets the snapshot}, {target: cache, label: Again}', /duplicate dependency/],
+    ['Stores snapshots, change: added', 'Stores snapshots, change: removed', /dependency.*cache.*after/],
+    ['status: proposed', 'status: planned', /invalid Design doc/], ['when: No rows match', 'when: " "', /invalid Design doc/],
+  ] as const)('checks module detail when replacing %s with %s', (from, to, error) => {
+    expect(() => build(linked(modules.replace(from, to)))).toThrow(error);
+  });
+  it('checks removed module dependencies against the earlier version only', () => {
+    const removed = modules.replace('    steps: [read]', '    change: removed').replace('    before: {summary: Reads a file, elements: [003], steps: []}', '');
+    expect(() => build(linked(removed))).toThrow(/dependency.*cache.*before/);
+    expect(() => build(linked(removed.replace('Stores snapshots, change: added', 'Stores snapshots, change: removed')))).not.toThrow();
   });
   it('checks inherited links and parent lifetimes in both versions', () => {
     expect(() => build(linked(config.replace(', steps: []', '')))).toThrow(/unknown step read.*before/);
@@ -569,8 +761,8 @@ describe('the multi-view design doc', () => {
     const at = (text: string) => markdown.indexOf(text);
     expect(at('## Overview')).toBeGreaterThan(-1);
     expect(at('## Overview')).toBeLessThan(at('## Architecture'));
-    expect(at('## Architecture')).toBeLessThan(at('## Workflow'));
-    expect(at('## Workflow')).toBeLessThan(at('## Plan'));
+    expect(at('## Architecture')).toBeLessThan(at('## Flows'));
+    expect(at('## Flows')).toBeLessThan(at('## Plan'));
     expect(markdown).toContain('#### Sell');
     expect(markdown).toContain('Ten orders');
     expect(markdown).toContain('- Tech: React 19, zod');

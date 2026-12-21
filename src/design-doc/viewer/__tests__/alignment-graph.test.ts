@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AlignmentPackSchema } from '../../packs.js';
 import { designDocToPack } from '../../doc.js';
 import { EX, exampleDesign } from '../../../test-project.js';
-import { buildDiagram, CARD_WIDTH, diagramBounds, edgePath, fitViewport, initialExpandedGroups, projectDiagram, reconcileSelection, workflowGraph, wrapLabel } from '../alignment-graph.js';
+import { buildDiagram, CARD_WIDTH, diagramBounds, edgePath, fitViewport, initialExpandedGroups, projectDiagram, reconcileSelection, wrapLabel } from '../alignment-graph.js';
 import { scoreDiagram } from './layout-fixtures.js';
 
 const node = (id: string, groupId: string) => ({ id, groupId, label: `Item ${id}`, summary: `Summary ${id}` });
@@ -52,32 +52,6 @@ describe('alignment diagram', () => {
     expect(reconcileSelection('group:payments', diagram, graph)).toBe(expanded.length ? 'group:payments' : 'group:platform');
   });
 
-  it('traces only participating elements, preserving repeated steps and the direction of a return over a two-way link', async () => {
-    const graph = samplePack().graph;
-    graph.groups.push({ id: 'design:root', label: 'Design', summary: 'Checkout', sourceRefs: [] });
-    graph.edges[1].direction = 'bidirectional';
-    graph.nodes[1].before = { summary: 'Pay by phone', interfaces: ['Voice'], technology: ['PBX'] };
-    const workflow = {
-      id: 'checkout', title: 'Checkout', summary: 'Authorize', steps: [
-        { id: 'ask', title: 'Ask', summary: 'Request payment', from: 'pay', to: 'auth', via: 'Voice' },
-        { id: 'reply', title: 'Reply', summary: 'Report status', from: 'auth', to: 'pay' },
-        { id: 'retry', title: 'Retry', summary: 'Try again', from: 'pay', to: 'auth' },
-      ],
-    };
-    expect(workflowGraph(graph, workflow).nodes[0].before?.summary).toBe('Pay by phone');
-    const trace = workflowGraph(graph, { ...workflow, change: 'removed' });
-    expect(trace.nodes.map(n => n.id)).toEqual(['pay', 'auth']);
-    expect(trace.nodes[0]).toMatchObject({ groupId: 'design:root', summary: 'Pay by phone', interfaces: ['Voice'], technology: ['PBX'] });
-    expect(graph.nodes[1].summary).toBe('Summary pay');
-    const diagram = await buildDiagram(trace, []);
-    expect(diagram.edges.map(e => [e.source, e.target, e.bidirectional, e.label])).toEqual([
-      ['item:pay', 'item:auth', false, '1. Ask · Voice\n3. Retry'], ['item:auth', 'item:pay', false, '2. Reply'],
-    ]);
-    expect(diagram.edges[0].childEdgeIds).toEqual(['ask', 'retry']);
-    expect(diagram.edges[0].stepLabels).toEqual(['1. Ask · Voice', '3. Retry']);
-    for (const route of diagram.edges) expect(route.labelBox).toBeDefined();
-    expect(reconcileSelection('edge:retry', diagram, trace)).toBe('edge:retry');
-  });
 
   it('keeps links to added and removed descendants separate even when their parent is folded', () => {
     const graph = samplePack().graph;

@@ -12,6 +12,13 @@ vi.mock('../diagram.js', async () => {
     MeasureDiagram: ({ onMeasured }: { onMeasured: (geometry: object) => void }) => { useEffect(() => onMeasured({})); return null; },
   };
 });
+// Keep the card's real links without mounting React Flow's viewport on the minimal DOM.
+vi.mock('../workflow.js', async () => {
+  const { createElement } = await import('react');
+  const { Handoff } = await import('../doc-views.js');
+  return { WorkflowDiagram: ({ active, pages, phase }: import('react').ComponentProps<typeof import('../design-pages.js').DesignDocument>) =>
+    createElement(Handoff, { pages, step: active.workflow!.steps[0], phase }) };
+});
 vi.mock('../alignment-graph.js', async original => ({ ...await original<typeof import('../alignment-graph.js')>(), buildDiagram: () => Promise.resolve(canvas.diagram) }));
 // Saved-quote highlights walk real DOM ranges; these tests cover the Review list instead.
 vi.mock('../posted-comments.js', () => ({ usePostedComments: () => ({ content: null, show: () => {} }) }));
@@ -59,7 +66,7 @@ class Host {
 }
 const all = (host: Host): Host[] => [host, ...host.childNodes.flatMap(all)];
 const text = (host: Host): string => host.nodeValue ?? (host.childNodes.length ? host.childNodes.map(text).join('') : host.textContent);
-type Handlers = { onClick?: (event?: object) => void; onChange?: (event: { target: { value: string } }) => void };
+type Handlers = { onKeyDown?: (event: object) => void; onFocus?: (event: object) => void; onClick?: (event?: object) => void; onChange?: (event: { target: { value: string } }) => void };
 const handlers = (host: Host) => (host as unknown as Record<string, Handlers>)[Object.keys(host).find(key => key.startsWith('__reactProps$'))!];
 
 const designPack = {
@@ -74,6 +81,68 @@ const designPack = {
     flows: [{ id: 'flow', name: 'Flow', example: 'Example.', steps: [{ id: 'flow.1', title: 'Outer', elements: ['other'], edges: [], steps: [{ id: 'flow.1.1', title: 'Inner', elements: ['other'], edges: [] }] }] }],
   },
 };
+it('keeps the new trace when the previous link finishes closing', async () => {
+  await mount('#deliver');
+  const { replacePack } = await import('../pack.js');
+  const edge = { id: 'send-link', fromNodeId: 'other', toNodeId: 'child', label: 'Delivers' };
+  const step = { id: 'send', title: 'Send', summary: 'Send it.', from: 'other', to: 'child' };
+  act(() => replacePack({ ...designPack, graph: { ...designPack.graph, aggregateEdges: [], edges: [edge] },
+    workflows: [{ id: 'deliver', title: 'Delivery', steps: [step] }] } as never));
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  const links = all(rootHost).filter(node => node.attributes['aria-label']?.startsWith('Architecture A'));
+  for (const link of links) {
+    Object.assign(link, { matches: () => true, closest: (selector: string) => selector === '.shell' ? rootHost : null,
+      getBoundingClientRect: () => ({ left: 450, right: 600, top: 100, bottom: 150 }) });
+    act(() => handlers(link).onFocus!({ currentTarget: link }));
+  }
+  const previews = () => all(rootHost).filter(node => node.attributes.class === 'architecturePreview');
+  expect(previews()).toHaveLength(1);
+  act(() => handlers(links[0]).onClick!());
+  expect(text(previews()[0])).toContain('Trace on architecture');
+  Object.assign(previews()[0].style, { visibility: 'hidden' });
+  const preventDefault = vi.fn();
+  handlers(links[1]).onKeyDown!({ key: 'Tab', preventDefault });
+  expect(preventDefault).not.toHaveBeenCalled();
+  await act(async () => {});
+});
+
+it('traces repeated actions on the same arrow without changing the underlying architecture', async () => {
+  const app = await mount('#send');
+  const { replacePack } = await import('../pack.js');
+  const link = { id: 'send-link', fromNodeId: 'other', toNodeId: 'child', label: 'Delivers' };
+  const steps = [{ id: 'group', title: 'Attempts', summary: 'Try delivery.' },
+    ...['Send', 'Retry'].map(title => ({ id: title.toLowerCase(), title, summary: title, from: 'other', to: 'child', parent: 'group' }))];
+  canvas.diagram = { ...folded, edges: [{ id: 'line', childEdgeIds: [link.id], label: link.label, source: 'item:other', target: 'group:team' }] };
+  act(() => replacePack({ ...designPack, graph: { ...designPack.graph, aggregateEdges: [], edges: [link] },
+    workflows: [{ id: 'deliver', title: 'Delivery', steps }] } as never));
+  await act(async () => {});
+  expect(canvas.props).toMatchObject({ inline: true, tracing: true, diagram: { edges: [{ label: '1.1. Send' }] } });
+  expect(app.button('Expand trace')).toBeDefined();
+  act(() => handlers(app.button('Expand trace')!).onClick!());
+  await act(async () => {});
+  expect(app.button('Jump to flow step')?.attributes.role).toBe('combobox');
+  expect(canvas.props.diagram).toMatchObject({ edges: [{ label: '1.1. Send' }] });
+  act(() => handlers(app.button('Next')!).onClick!());
+  expect(hash).toBe('#retry');
+  expect(canvas.props.diagram).toMatchObject({ edges: [{ label: '1.2. Retry' }] });
+  expect(canvas.diagram).toMatchObject({ edges: [{ label: 'Delivers' }] });
+  act(() => handlers(app.button('Back')!).onClick!());
+  expect(hash).toBe('#send');
+  press('ArrowRight');
+  expect(hash).toBe('#retry');
+  press('ArrowLeft');
+  expect(hash).toBe('#send');
+  expect(app.button('Show flowchart')).toBeDefined();
+  // A group link shows its first handoff. Arrow keys must use the same index as the buttons.
+  app.go('#group');
+  expect(app.button('Back')?.attributes.disabled).toBeDefined();
+  press('ArrowRight');
+  expect(hash).toBe('#retry');
+  press('ArrowRight');
+  expect(hash).toBe('#retry');
+});
+
 it('opens a page with the same name as the map from a prose link', async () => {
   const app = await mount();
   const { replacePack } = await import('../pack.js');
@@ -141,7 +210,7 @@ async function mount(route = '') {
   await act(async () => {}); // Measure, lay out, and accept the diagram.
   return {
     find: (predicate: (node: Host) => boolean) => all(rootHost).find(predicate),
-    button: (label: string) => all(rootHost).find(node => node.tagName === 'BUTTON' && (node.attributes['aria-label'] === label || text(node) === label)),
+    button: (label: string) => all(rootHost).find(node => node.tagName === 'BUTTON' && (node.attributes['aria-label'] === label || text(node).trim() === label)),
     text: () => text(rootHost),
     go: (next: string) => act(() => { location.hash = next; }),
   };
@@ -167,11 +236,10 @@ it('saves a comment on a folded group to the group and lists its hidden children
 
 const press = (key: string, shiftKey = false) => act(() => { for (const listener of keyListeners) listener({ key, ctrlKey: true, shiftKey, preventDefault: () => {}, target: null }); });
 
-it('keeps the released step link, split, highlight and scroll when a rebuilt pack swaps in', async () => {
-  storage.set('acstack-design-doc:split', '0.25');
+it('keeps the released step link, inline highlight and scroll when a rebuilt pack swaps in', async () => {
   const app = await mount('#workflow/flow.1');
   const pane = app.find(node => node.tagName === 'ARTICLE')!;
-  press('ArrowRight');
+  expect(app.button('Expand diagram')).toBeDefined();
   pane.scrollTop = 120;
   const scrolls = all(rootHost).reduce((sum, node) => sum + node.scrollIntoView.mock.calls.length, 0);
   const { replacePack } = await import('../pack.js');
@@ -179,7 +247,7 @@ it('keeps the released step link, split, highlight and scroll when a rebuilt pac
     replacePack({ ...designPack, designDocument: { ...designPack.designDocument, flows: [{ ...designPack.designDocument.flows[0], steps: [...designPack.designDocument.flows[0].steps, { id: 'flow.2', title: 'Added', elements: [], edges: [] }] }] } } as never);
   });
   expect(app.text()).toContain('Added');
-  expect(app.find(node => node.attributes.role === 'separator')!.attributes['aria-valuenow']).toBe('25');
+  expect(app.button('Split')).toBeUndefined();
   expect(app.find(node => node.attributes.href === '#flow:flow.1' && node.attributes['aria-current'] === 'page')).toBeDefined();
   expect(canvas.props.highlight).toMatchObject({ nodes: new Set(['item:other']) });
   expect(app.find(node => node.tagName === 'ARTICLE')).toBe(pane);
@@ -187,20 +255,49 @@ it('keeps the released step link, split, highlight and scroll when a rebuilt pac
   expect(all(rootHost).reduce((sum, node) => sum + node.scrollIntoView.mock.calls.length, 0)).toBe(scrolls);
 });
 
-it('switches layout without duplicating panes or changing page', async () => {
-  await mount('#other');
-  for (const [key, articles, canvases] of [['ArrowRight', 1, 1], ['ArrowRight', 0, 1], ['ArrowLeft', 1, 1], ['ArrowLeft', 1, 0]] as const) {
-    press(key);
-    expect(all(rootHost).filter(node => node.tagName === 'ARTICLE')).toHaveLength(articles);
-    expect(all(rootHost).filter(node => node.attributes['aria-label'] === 'Design canvas')).toHaveLength(canvases);
-    expect(hash).toBe('#other');
-  }
+it('opens diagrams locally and follows the selected node back into the document', async () => {
+  const app = await mount('#architecture');
+  expect(app.button('Document')).toBeUndefined();
+  expect(app.button('Canvas')).toBeUndefined();
+  act(() => handlers(app.button('Expand diagram')!).onClick!());
+  act(() => { canvas.props.onSelect('item:other' as never); });
+  expect(app.find(node => node.tagName === 'ARTICLE')).toBeUndefined();
+  act(() => handlers(app.button('Exit full screen')!).onClick!());
+  expect(hash).toBe('#other');
+  expect(app.find(node => node.tagName === 'H1')?.textContent).toBe('Other');
+  expect(app.find(node => node.attributes.href === '#other' && node.attributes['aria-current'] === 'page')).toBeDefined();
 });
 
-it('keeps the canvas beside Review', async () => {
+it('restores reading position when no new node is selected', async () => {
+  const app = await mount('#other');
+  const article = app.find(node => node.tagName === 'ARTICLE')!;
+  article.scrollTop = 120;
+  act(() => handlers(app.button('Expand diagram')!).onClick!());
+  press('Escape');
+  expect(app.find(node => node.tagName === 'ARTICLE')?.scrollTop).toBe(120);
+  expect(hash).toBe('#other');
+});
+
+it('walks the document tree in both directions, including nested flow steps', async () => {
+  await mount('#brief');
+  const order = ['brief', 'workflows', 'flow:flow', 'flow:flow.1', 'flow:flow.1.1', 'architecture', 'child', 'other'];
+  for (const id of order.slice(1)) {
+    press('ArrowRight');
+    expect(hash).toBe(`#${id}`);
+  }
+  press('ArrowRight');
+  expect(hash).toBe('#other');
+  for (const id of order.slice(0, -1).reverse()) {
+    press('ArrowLeft');
+    expect(hash).toBe(`#${id}`);
+  }
+  await act(async () => {});
+});
+
+it('does not open unrelated diagrams from pages without a figure', async () => {
   const app = await mount('#review');
   press('ArrowRight');
-  expect(app.find(node => node.attributes['aria-label'] === 'Design canvas')).toBeDefined();
+  expect(app.find(node => node.attributes['aria-label'] === 'Design canvas')).toBeUndefined();
   expect(app.button('Comments')).toBeDefined();
 });
 
