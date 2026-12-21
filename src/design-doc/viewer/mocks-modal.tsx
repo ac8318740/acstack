@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { ArrowUpRight, Check, ChevronRight, MousePointerClick, SlidersHorizontal, X } from 'lucide-react';
-import { buildPages, CodeLinks, trail, type Page } from './design-pages.js';
+import { CodeLinks, RelatedSteps } from './doc-views.js';
 import { Dropdown } from './dropdown.js';
 import { MockFrame, type FrameControl } from './mock-frame.js';
 import { useDesignReview } from './design-approval.js';
@@ -9,7 +9,7 @@ import type { MockSummary } from '../packs.js';
 import { MOCKS_PATH, REVIEW_TOKEN_HEADER } from '../review-protocol.js';
 import type { Selection } from './od-bridge/protocol.js';
 import { defaultFor, tweakPayload, type Tweak } from './od-bridge/tweaks.js';
-import { flowSteps } from './doc-model.js';
+import { buildPages, trail, type Page } from './doc-model.js';
 import { type Annotation, annotationId, labelOf, pack, token } from './pack.js';
 import { SidebarMarkdown } from './sidebar-markdown.js';
 
@@ -220,20 +220,7 @@ function MockLinks({ nodeId, pages, onNavigate }: { nodeId: string; pages: Map<s
     }}>
       <h2>Architecture</h2>
       <a href={`#${nodeId}`}>{active.title}<ArrowUpRight size={14} /></a>
-      {pack.workflows?.map(flow => {
-        const steps = flow.steps.filter(step => step.from === nodeId || step.to === nodeId);
-        return steps.length > 0 && <section key={flow.id}>
-          <h2><a href={`#${flow.id}`}>Workflow: {flow.title}</a></h2>
-          {steps.map(step => <a key={step.id} href={`#${step.id}`}>{step.title}<ArrowUpRight size={14} /></a>)}
-        </section>;
-      })}
-      {pack.designDocument.flows?.map(flow => {
-        const steps = flowSteps(flow.steps).filter(step => step.elements.includes(nodeId));
-        return steps.length > 0 && <section key={`flow:${flow.id}`}>
-          <h2><a href={`#flow:${encodeURIComponent(flow.id)}`}>Workflow: {flow.name}</a></h2>
-          {steps.map(step => <a key={step.id} href={`#flow:${encodeURIComponent(step.id)}`}>{step.title}<ArrowUpRight size={14} /></a>)}
-        </section>;
-      })}
+      <RelatedSteps pages={pages} element={nodeId} mock />
       <CodeLinks pages={pages} active={active} phase={2} />
     </nav>
   </>;

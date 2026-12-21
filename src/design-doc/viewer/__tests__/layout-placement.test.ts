@@ -68,6 +68,49 @@ describe('layout-place', () => {
       expect(next.x).toBe(last.x);
     });
 
+    it('does not leave an empty card gap for a shortcut that turns into the next band', () => {
+      const { nodes, edges } = chain(4);
+      const previous = { bands: { '': 2 } };
+      const plain = place(nodes, edges, 'left-to-right', previous);
+      const shortcut = place(nodes, [...edges, edge('n0', 'n2')], 'left-to-right', previous);
+      expect(shortcut.at.n2.y).toBe(plain.at.n2.y);
+    });
+
+    it('keeps terminal branches aligned with their sources when a wrapped chain expands', () => {
+      const { nodes, edges } = chain(4);
+      nodes.push(node('left'), node('right'));
+      edges.push(edge('n2', 'right'), edge('n3', 'left'), edge('n1', 'n3'));
+      const labels = Object.fromEntries(edges.map(link => [link.id, { width: 120, height: 28 }]));
+      const closed = place(nodes, edges, 'left-to-right', undefined, labels);
+      const opened = place(nodes.map(item => item.id === 'n3' ? node(item.id, undefined, 'group') : item)
+        .concat(node('inside', 'n3')), edges, 'left-to-right', closed, labels);
+      for (const { at } of [closed, opened]) {
+        expect(at.n2.y).toBe(at.n3.y);
+        expect(at.left.y).toBe(at.right.y);
+        for (const [leaf, source] of [[at.left, at.n3], [at.right, at.n2]]) {
+          expect(leaf.x + leaf.width / 2).toBe(source.x + source.width / 2);
+          expect(leaf.y).toBeGreaterThan(source.y + source.height);
+        }
+      }
+    });
+
+    it('keeps an outward path clear when two siblings share a destination in the next row', () => {
+      const nodes = [node('g', undefined, 'group'), node('entry', 'g'), node('worker', 'g'), node('log', 'g'), node('outside')];
+      const edges = [edge('entry', 'worker'), edge('entry', 'log'), edge('worker', 'log'), edge('worker', 'outside')];
+      const { at } = place(nodes, edges, 'left-to-right', { bands: { g: 2 } });
+      expect(at.log.y).toBeGreaterThan(at.entry.y);
+      expect(at.log.x).toBe(at.entry.x);
+    });
+
+    it('lines up each external output with the child that calls it', () => {
+      const { nodes, edges } = chain(3);
+      nodes.push(node('g', undefined, 'group'), node('entry', 'g'), node('worker', 'g'), node('left'), node('right'));
+      edges.push(edge('n2', 'entry'), edge('entry', 'worker'), edge('worker', 'left'), edge('n2', 'right'));
+      const { at } = place(nodes, edges, 'left-to-right', { bands: { '': 3, g: 1 } });
+      expect(at.left.x).toBe(at.worker.x);
+      expect(at.left.y).toBeGreaterThan(at.g.y + at.g.height);
+    });
+
     it('chooses the band count whose shape fits the screen', () => {
       const { nodes, edges } = chain(8);
       const wide = place(nodes, edges, 'left-to-right').bands[''];
@@ -172,6 +215,20 @@ describe('layout-place', () => {
       const previous = nodes.map((item, index) => ({ ...item, width: 100, height: 50, x: (Math.floor(index / 2) % 2 ? 1 - (index % 2) : index % 2) * 148, y: Math.floor(index / 2) * 114 }));
       const again = place(nodes, edges, 'left-to-right', { nodes: previous });
       expect(Object.values(again.at).map(item => [item.x, item.y])).toEqual(Object.values(fresh.at).map(item => [item.x, item.y]));
+    });
+
+    it('reserves the entire expanded header row for its right-aligned control', () => {
+      const nodes = [node('g', undefined, 'group'), node('a', 'g'), node('b', 'g')];
+      const measured: MeasuredGeometry = {
+        nodes: { g: { width: 300, height: 160, headers: [{ width: 640, height: 76 }] }, a: { width: 300, height: 100 }, b: { width: 300, height: 100 } }, labels: {},
+      };
+      const projection = diagram(nodes, [edge('a', 'b')]);
+      const [wide, first] = placeDiagram(projection, measured, 'left-to-right', undefined, false).nodes;
+      expect(wide).toMatchObject({ headerWidth: wide.width, headerHeight: 76 });
+      expect(first.y - wide.y).toBe(76 + 40);
+      const [narrow, top] = placeDiagram(projection, measured, 'top-to-bottom', undefined, false).nodes;
+      expect(narrow).toMatchObject({ headerWidth: 300, headerHeight: 160 });
+      expect(top.y - narrow.y).toBe(160 + 40);
     });
 
     it('sizes groups around their children with room for the header', () => {

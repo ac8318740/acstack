@@ -18,9 +18,10 @@ const render = (view: typeof PlanDocument, id: string) => renderToStaticMarkup(c
 
 it('groups tasks by goal without losing element work or counting decisions as completed work', () => {
   const html = render(PlanDocument, 'plan');
+  expect(html.match(/Build client/g)).toHaveLength(1);
   expect(html).toContain('1 of 3 tasks done');
   expect(html).toContain('5 h left, 1 item not estimated');
-  expect(html).toMatch(/href="#launch".*0 of 2 tasks done.*Build client.*Deploy.*Other work.*Build API.*Choose region/);
+  expect(html).toMatch(/href="#launch".*0 of 2 tasks done.*Build client.*Deploy.*href="#server">Server.*Build API.*Choose region/);
   expect(html.match(/Ready to start/g)).toHaveLength(1);
   expect(html).toMatch(/Build client.*Ready to start.*Critical path/);
   expect(html).toContain('Still to decide');
@@ -31,6 +32,8 @@ it('keeps the task summary annotatable and links to its goal, dependencies, and 
   expect(html).toContain('data-annotate-type="task" data-annotate-id="web">Connect to the API.');
   expect(html).toMatch(/href="#launch".*href="#api".*href="#deploy"/);
   expect(render(PlanDocument, 'decide')).toContain('href="#brief"');
+  expect(html).toContain('Goal');
+  expect(render(PlanDocument, 'api')).toContain('Architecture');
   expect(html).toContain('3 h');
   expect(html).toContain('Critical path');
 });
@@ -56,5 +59,6 @@ it('shows the graph and selected task without inventing links for missing blocke
   expect(focused).toContain('aria-current="page"');
   expect(focused).toContain('Connect to the API.');
   expect(focused).toContain('Choose region');
+  expect(render(PlanDocument, 'deploy')).toMatch(/Depends on<\/dt><dd><ul><li>.*Build client.*<\/li><li>.*Choose region/);
   expect(focused).toContain('href="#plan"');
 });

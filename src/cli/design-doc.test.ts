@@ -1108,6 +1108,31 @@ setInterval(() => {
       expect((await server.approve(clear)).ok).toBe(true);
     }, 30_000);
 
+    it('preserves frontmatter through approval and reopens review after a design edit', async () => {
+      const root = fixture();
+      const path = join(root, '.acstack/maps/demo/103-node.md');
+      writeFileSync(path, `---
+kind: element
+label: Drafts
+answers: "101"
+design:
+  kind: store
+  location: Local files
+---
+
+Keeps the last draft.
+`);
+      accepted(cli(root, ['design-doc', 'demo', '--check']));
+      const server = await start(root);
+      expect((await server.approve(await server.get())).ok).toBe(true);
+      expect(status(root).approval.valid).toBe(true);
+      const saved = fileNode(root, '103');
+      expect(saved).toContain('Keeps the last draft.');
+      expect(saved).toContain('Local files');
+      writeFileSync(path, saved.replace('Local files', 'Shared directory'));
+      expect(status(root).approval.valid).toBe(false);
+    }, 30_000);
+
     it('blocks --check on clarity problems and warns on softer ones', () => {
       const root = fixture('files', [base()[0], base()[1], { id: '103', kind: 'element', status: 'open', answers: '101', body: element('kind: store\nchannels: [web]') }]);
       const failed = cli(root, ['design-doc', 'demo', '--check']);

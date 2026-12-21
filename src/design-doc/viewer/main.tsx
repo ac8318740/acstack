@@ -7,7 +7,7 @@ import './viewer.css';
 import './workspace.css';
 import './review.css';
 import { useWorkspace, Workspace } from './workspace.js';
-import { buildDiagram, type Diagram as DiagramModel, initialExpandedGroups, projectDiagram, reconcileSelection, revealElement, workflowGraph, type MeasuredGeometry } from './alignment-graph.js';
+import { buildDiagram, type Diagram as DiagramModel, initialExpandedGroups, projectDiagram, reconcileSelection, revealElement, type MeasuredGeometry } from './alignment-graph.js';
 import { Diagram, MeasureDiagram, type ViewportAnchor, type Zoom } from './diagram.js';
 import { Drawer, type DrawerView } from './drawer.js';
 import { CommentEditor } from './comment-editor.js';
@@ -63,10 +63,18 @@ function App() {
   const packRevision = usePackRevision();
   const { annotations, setAnnotations, syncState, flush, retry } = useReviewAnnotations();
   const workspace = useWorkspace(pack);
-  const { active, workflow, go } = workspace;
-  const graph = useMemo(() => workflow ? workflowGraph(pack.graph, workflow) : pack.graph, [workflow, packRevision]);
+  const { active, go } = workspace;
+  const graph = pack.graph;
   const [liveError, setLiveError] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState(() => initialExpandedGroups(pack));
+  const [openGroups, setExpanded] = useState(() => initialExpandedGroups(pack));
+  const inlineStep = !workspace.fullScreen && active.step ? workspace.stops.find(stop => stop.page === active) : undefined;
+  const trace = workspace.trace ?? workspace.previewStop ?? inlineStep;
+  const previewId = !trace && workspace.preview?.id;
+  const preview = useMemo(() => previewId ? revealElement(graph, previewId) : undefined, [graph, previewId]);
+  const stops = trace ? workspace.stops : undefined;
+  // Reveal the entire route once so changing the active step never rearranges the diagram.
+  const expanded = useMemo(() => preview ? [...new Set([...openGroups, ...preview.groups])] : stops ? [...new Set([...openGroups, ...stops.flatMap(stop =>
+    stop.endpoints.flatMap(id => revealElement(graph, id).groups))])] : openGroups, [openGroups, graph, stops, preview]);
   const [zoom, setZoom] = useState<Zoom>(pack.viewState.semanticZoom === 'technical' ? 'technical' : 'business');
   const [selected, setSelected] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -79,8 +87,7 @@ function App() {
   const [layoutKey, setLayoutKey] = useState('');
   const [layoutZoom, setLayoutZoom] = useState(zoom);
   const [layoutError, setLayoutError] = useState<string | null>(null);
-  const requestedKey = workflow ? `workflow:${workflow.id}:${zoom}` : `${[...expanded].sort().join('|')}:${zoom}`;
-  const acceptedSource = useRef<string | undefined>(undefined);
+  const requestedKey = `${[...expanded].sort().join('|')}:${zoom}${trace ? `:${workspace.flow!.id}` : ''}`;
   const previousLayout = useRef<{ key: string; diagram: DiagramModel } | null>(null);
   const acceptedLayout = useRef<DiagramModel | undefined>(undefined);
   const viewportAnchor = useRef<ViewportAnchor | null>(null);
@@ -155,12 +162,10 @@ function App() {
     const request = ++generation.current;
     // A swapped pack waits for its own measurement, so new cards never lay out with stale sizes.
     if (measurement?.key !== requestedKey || measurement.revision !== packRevision) return;
-    const sameSource = acceptedSource.current === workflow?.id;
-    const previous = previousLayout.current?.key === requestedKey ? previousLayout.current.diagram : sameSource ? acceptedLayout.current : undefined;
+    const previous = previousLayout.current?.key === requestedKey ? previousLayout.current.diagram : acceptedLayout.current;
     void buildDiagram(graph, expanded, measurement.geometry, previous, orientation).then(next => {
       if (request !== generation.current) return;
       previousLayout.current = null;
-      acceptedSource.current = workflow?.id;
       acceptedLayout.current = next;
       setDiagram(next);
       setLayoutKey(requestedKey);
@@ -174,8 +179,15 @@ function App() {
   }, [expanded, measurement, requestedKey, zoom, commentCounts, questionCounts, packRevision, graph]);
   useEffect(() => liveComments ? followLiveUpdates(setLiveError) : undefined, []);
   const hovered = useHoveredLink();
-  const highlight = useMemo(() => workflow ? null : projectHighlight(highlightFor(hovered ?? active.flowStep?.id, pack), diagram),
-    [hovered, active, diagram, workflow]);
+  const highlight = useMemo(() => projectHighlight(trace ? { nodes: trace.endpoints, edges: [trace.connection.id] }
+    : highlightFor(hovered ?? active.flowStep?.id, pack), diagram), [trace, hovered, active, diagram, packRevision]);
+  const shown = useMemo(() => trace ? { ...diagram, edges: diagram.edges.map(edge => {
+    if (!edge.childEdgeIds.includes(trace.connection.id)) return edge;
+    const reverse = trace.connection.reverse;
+    return { ...edge, label: trace.label, summary: trace.page.summary, bidirectional: false,
+      source: reverse ? edge.target : edge.source, target: reverse ? edge.source : edge.target,
+      points: reverse ? [...edge.points].reverse() : edge.points };
+  }) } : diagram, [trace, diagram]);
   const context = active.flowStep ? `step:${active.flowStep.id}` : active.goal || active.task ? `task:${active.id}` : selected;
   const addComment = (target: Annotation['target'], comment: string, selectedText?: string, quoteAnchor?: Annotation['quoteAnchor']) => {
     setAnnotations([
@@ -195,9 +207,8 @@ function App() {
     setDrawerOpen(true);
   };
   const select = (id: string | null) => {
-    if (!id) { go(workflow?.id ?? 'architecture'); return; }
+    if (!id) { if (!trace) go('architecture'); return; }
     if (id.startsWith('edge:')) {
-      if (workflow) { go(id.slice(5)); return; }
       setDrawerView('details');
       setDrawerOpen(true);
     } else {
@@ -273,21 +284,23 @@ function App() {
             </div>
           ) : <span className="hint">Comments stay in this browser. Approval is not recorded.</span>}
         </div>;
-  const measure = <MeasureDiagram diagram={projection} zoom={zoom} commentCounts={commentCounts} onMeasured={onMeasured} />;
+  const measure = <MeasureDiagram diagram={projection} stops={stops} zoom={zoom} commentCounts={commentCounts} onMeasured={onMeasured} />;
   const notices = <>
         {liveComments && syncState?.error && <div className="layout-error" role="alert">{syncState.error}</div>}
         {liveError && <div className="layout-error" role="alert">The map has a problem, so this page stopped updating: {liveError}</div>}
       </>;
   const canvas = <div className="systemCanvas">
         {layoutError && <div className="layout-error" role="alert">{layoutError}</div>}
-        <ReactFlowProvider key={workflow?.id ?? 'architecture'}>
+        <ReactFlowProvider>
           <Diagram
-            highlight={highlight}
-            reveal={reveal}
-            diagram={acceptedSource.current === workflow?.id ? diagram : { nodes: [], edges: [], nodeToVisible: {} }}
-            phase={active ? workspace.phase : undefined}
+            highlight={preview ? null : highlight}
+            reveal={preview ? undefined : reveal}
+            focusId={preview?.selection}
+            diagram={shown}
+            tracing={Boolean(trace)}
+            phase={workspace.phase}
             setPhase={active ? workspace.setPhase : undefined}
-            workflow={Boolean(workflow)}
+            inline={!!workspace.preview || !workspace.fullScreen}
             orientation={orientation}
             layoutKey={layoutKey}
             anchor={viewportAnchor.current}
@@ -302,7 +315,7 @@ function App() {
               viewportAnchor.current = null;
               setZoom(value);
             }}
-            selected={active?.step ? `edge:${active.id}` : selected}
+            selected={preview?.selection ?? selected}
             onSelect={select}
             onAnnotate={id => {
               select(id);
@@ -352,7 +365,7 @@ function App() {
           changeExpanded([...expanded, groupId], `group:${groupId}`);
         }}
       />;
-  const shell = `app shell layout${workspace.layout}${workspace.navigation ? ' visible' : ''}${drawerOpen ? ' reviewing' : ''}`;
+  const shell = `app shell${workspace.fullScreen ? ' fullScreen' : workspace.navigation ? ' visible' : ''}${drawerOpen ? ' reviewing' : ''}`;
   return (
     <div className={shell}>
       <AppTooltipLayer />
@@ -360,7 +373,7 @@ function App() {
         <div className="systemCanvas measuring">{measure}</div>
         <Workspace state={workspace} controls={controls} notices={notices} canvas={canvas} drawer={drawer}
           reviewOpen={drawerOpen} setReviewOpen={setDrawerOpen} openReview={openReview} onQuestion={onQuestion}
-          openQuestions={openQuestions} commentCount={annotations.length} />
+          answerText={review?.answerText} openQuestions={openQuestions} commentCount={annotations.length} />
       </HashLinkContext.Provider>
       {postedComments.content}
       {draft && (

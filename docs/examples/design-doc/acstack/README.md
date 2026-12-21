@@ -1,36 +1,30 @@
 # ACStack design review<a name="001"></a>
 
-Review designs in a local browser instead of posting copies on GitHub. Answers go straight into the plan, but the review server must stay on. Decide how reviewers should check a saved answer.
+Reviewers can save answers directly in the team's plan without posting a copy on GitHub. The review server must stay on. Should the page keep each saved answer visible for a final check?
 
 <!-- Generated from the map's nodes; regenerate with design-doc --markdown -->
 
 ## Overview
 
-## What changes for the team
+## Sam's review
 
-A developer can review a proposal and record decisions without publishing project details or copying answers by hand. The team keeps one plan, called a map, with a record for each part of the design and each question.
+[Sam asks the agent](#review.1) to design a team page. Should it show staff email addresses? Sam chooses to hide them. The [review server](#007) saves his answer with the question in the team's plan, called a map.
 
-### Opening a review
+### Checking the answer
 
-The developer asks the coding agent to start a review. ACStack checks the map and serves the design on the agent's computer. A reviewer on another computer needs a private connection to it. If a link in the design breaks, the agent must fix the map before the new version can appear.
+We recommend keeping "Hide email addresses" on the [review page](#008) so Sam can spot a mistake. Returning to the design immediately saves a click, but Sam would have to reopen the question to check his answer.
 
-### Recording a decision
-
-In [Sam's review](#review.1), he answers a question beside the [part of the design](#008) it affects. The server checks the version and saves the answer on the original question. If another reviewer has already changed it, the second reviewer must check the latest answer before trying again.
-
-The open choice is whether to keep the saved answer in view or return immediately to the design. Keeping it visible makes mistakes easier to spot but requires an extra action to resume reading.
-
-## Who can approve a design
+### Approving the design
 
 The reviewer approves one version after the agent accounts for every comment and the team settles outstanding design questions. A saved answer settles only its question. A new comment or design edit reopens review. Planned implementation work can remain open.
 
-## What can happen in parallel
-
-While the team decides how to group [tasks in the Plan](#017), developers can [prepare the steps](#015) for the [walk-through](#016). Both views must work before the team can [check them together](#021) against the [goal](#012).
-
 ## Scope of this example
 
-This example compares a team's hypothetical GitHub publishing process with ACStack's local review. The file layout is illustrative. In this repository, the command lives in `src/cli/design-doc.ts` and the review code in `src/design-doc/`. The team can still export a reading copy; it no longer uses that copy to collect decisions.
+The team's old GitHub process and the code layout are illustrative. In ACStack, the command lives in `src/cli/design-doc.ts` and the review code in `src/design-doc/`.
+
+### Parallel work
+
+While the team decides how to group [tasks in the Plan](#017), developers can [prepare the steps](#015) for the [walk-through](#016). Once both are ready, [check them together](#021) to see if [a newcomer can follow the design](#012).
 
 ### Goals
 
@@ -40,11 +34,11 @@ This example compares a team's hypothetical GitHub publishing process with ACSta
 
 - Status: in-progress
 
-**Hypothesis**
+**Why this matters**
 
 Agents waste less work when a person checks the plan before the code exists.
 
-**Done when**
+**How to verify it**
 
 - Every feature built through ACStack has an approved design first
 - The agent refuses to start building while approval is missing
@@ -56,27 +50,27 @@ Agents waste less work when a person checks the plan before the code exists.
 - Status: in-progress
 - Part of: Review before building
 
-**Hypothesis**
+**Why this matters**
 
 A reviewer approves faster and with fewer mistakes when the design starts with a plain summary and a worked example.
 
-**Done when**
+**How to verify it**
 
 - A first-time reviewer can explain the design back after one read
 
-#### Approval stays honest<a name="013"></a>
+#### Approval by version<a name="013"></a>
 
 *Approval always matches exactly what the reviewer saw.*
 
 - Status: done
 
-**Done when**
+**How to verify it**
 
-- Any change to the design after approval asks for approval again
+- Editing a workflow after approval requires the reviewer to approve the new version
 
 ## Architecture
 
-A local server connects the browser to the team's plan. Only the server can change project files. Reviewers no longer need a published copy.
+The review page sends Sam's answer to the review server on the agent's computer. Only the server can save it in the map. Sam needs a private connection if he reviews from another computer.
 
 ```mermaid
 flowchart TD
@@ -84,9 +78,9 @@ flowchart TD
     subgraph element_003["ACStack plugin"]
         element_004["Agent skills<br/>component · agent"]
         element_005["Agent session setup<br/>component · agent"]
-        subgraph element_006["CLI package"]
-            element_007["Review command and server<br/>service · cli, web"]
-            element_008["Browser review interface<br/>application · web"]
+        subgraph element_006["Command-line package"]
+            element_007["Review server<br/>service · cli, web"]
+            element_008["Review page<br/>application · web"]
         end
     end
     element_009["Map nodes<br/>store"]
@@ -132,7 +126,7 @@ flowchart TD
 
 - Requirement: Only the reviewer can approve the complete design.
 - Design response: The browser requests approval for the version on screen. The server rejects stale requests. The agent checks the recorded approval before relying on it.
-- Applies to: Agent skills, Review command and server, Browser review interface
+- Applies to: Agent skills, Review server, Review page
 
 ### Agent session setup<a name="005"></a>
 
@@ -143,7 +137,7 @@ flowchart TD
 - Channels: agent
 - Tech: Claude Code plugin hooks, Codex, pi extensions
 
-### CLI package<a name="006"></a>
+### Command-line package<a name="006"></a>
 
 *Bundles the review command, local server, and browser interface so reviewers need no separate web installation.*
 
@@ -154,9 +148,9 @@ flowchart TD
 - Technology: Node.js 22, TypeScript, commander
 - Previous summary: Bundle the commands to export and publish the design.
 
-### Review command and server<a name="007"></a>
+### Review server<a name="007"></a>
 
-*Checks and serves the design, records review decisions, and refuses writes from an outdated page.*
+*Shows the design in the browser and saves decisions on the map. It rejects answers from an outdated page.*
 
 - Kind: service
 - Change: changed
@@ -168,33 +162,33 @@ flowchart TD
 - Previous Interfaces: export
 - Previous summary: Export a Markdown copy for the developer to publish.
 
-## What the server checks before saving
+## Saving an answer
 
-The server checks that the reviewer is still looking at the current version and that the answer fits the question. It returns the updated status after the tracker records the answer.
+The server checks the version on Sam's screen and whether his answer fits the question. It confirms the save only after the [map](#009) records his answer.
 
 ### Two reviewers answer at once
 
-If a second reviewer submits an older version, the server refuses the write. The reviewer can read the saved answer and explicitly change it. The map keeps both entries.
+If a colleague answers first, the server rejects Sam's submission. Sam can read the saved answer and choose Change answer. The map keeps both entries.
 
-### A tracker fails during a write
+### A save fails
 
-A failed request does not confirm a save. Check the question on the map before trying again. If GitHub saved the answer but failed to close the issue, retrying the same answer lets the tracker finish without appending it twice.
+Check the question on the map before trying again. If GitHub saved the answer but failed to close the issue, retrying the same answer closes the issue without adding a duplicate.
 
 #### Offline review
 
 - Requirement: Reviewers can inspect a local map without uploading it or fetching browser assets.
 - Design response: The server reads local files and serves the design with bundled assets. Teams that keep their map in GitHub issues still need network access.
-- Applies to: Review command and server, Browser review interface, Map nodes
+- Applies to: Review server, Review page, Map nodes
 
 #### Approval authority
 
 - Requirement: Only the reviewer can approve the complete design.
 - Design response: The browser requests approval for the version on screen. The server rejects stale requests. The agent checks the recorded approval before relying on it.
-- Applies to: Agent skills, Review command and server, Browser review interface
+- Applies to: Agent skills, Review server, Review page
 
-### Browser review interface<a name="008"></a>
+### Review page<a name="008"></a>
 
-*Shows the design and sends feedback to the server. The team must decide how reviewers check a saved answer.*
+*Shows the design and sends answers to the review server. Should the saved answer stay visible?*
 
 - Kind: application
 - Change: added
@@ -203,25 +197,25 @@ A failed request does not confirm a save. Check the question on the map before t
 - Technology: React 19, TypeScript, @xyflow/react, react-markdown
 - Interfaces: Question form, Comment panel
 
-## Confirming an answer
+## Reading the design
 
-The browser waits for the server to confirm the save. We propose keeping the saved answer beside the question until the reviewer closes it. Returning to the design immediately would save a click but make an accidental choice harder to catch.
+Sam can expand a diagram to fill the window. If he selects the review server and closes the diagram, the document opens at the server's description.
 
-## Reviewing a mock
+## Checking an answer
 
-The sample order summary demonstrates two layouts a reviewer can compare. Choosing a layout settles that choice only. The reviewer still needs to approve the whole design.
+The page waits for the [review server](#007) to [confirm the save](#confirm). We propose keeping the saved answer beside the question until the reviewer closes it. Sam could then check that he chose to hide staff email addresses before moving on.
 
 #### Offline review
 
 - Requirement: Reviewers can inspect a local map without uploading it or fetching browser assets.
 - Design response: The server reads local files and serves the design with bundled assets. Teams that keep their map in GitHub issues still need network access.
-- Applies to: Review command and server, Browser review interface, Map nodes
+- Applies to: Review server, Review page, Map nodes
 
 #### Approval authority
 
 - Requirement: Only the reviewer can approve the complete design.
 - Design response: The browser requests approval for the version on screen. The server rejects stale requests. The agent checks the recorded approval before relying on it.
-- Applies to: Agent skills, Review command and server, Browser review interface
+- Applies to: Agent skills, Review server, Review page
 
 ### Map nodes<a name="009"></a>
 
@@ -240,7 +234,7 @@ A node is one record in the team's plan. The files tracker keeps one Markdown fi
 
 - Requirement: Reviewers can inspect a local map without uploading it or fetching browser assets.
 - Design response: The server reads local files and serves the design with bundled assets. Teams that keep their map in GitHub issues still need network access.
-- Applies to: Review command and server, Browser review interface, Map nodes
+- Applies to: Review server, Review page, Map nodes
 
 #### Table nodes
 
@@ -281,47 +275,46 @@ The blocked-by list in a node's front matter, one row per entry.
 
 The team is retiring the pull request it used for design feedback. This change leaves the optional GitHub issues tracker available for storing the map itself.
 
-## Workflows
+## Flows
 
-The agent opens a checked design. The reviewer answers in the browser and gets the saved result back. If the plan changed, the reviewer must check it again.
+Sam checks the team page design, answers a question, and approves the revised design. If someone answers first, Sam must read their answer before changing it.
 
-### Reviewing a design before building it<a name="review"></a>
+### Team page review<a name="review"></a>
 
-Sam wants a team page on his site. Before anyone builds it, he reviews the design, answers a question, and approves it.
+Sam wants visitors to see who works on his team without exposing staff email addresses.
 
 1. <a name="review.1"></a>**Sam asks the agent for a design** (Elements: Project developer, Agent skills)
 
     Sam describes the team page. The agent follows the ACStack skills to plan it.
 
     1. <a name="review.1.1"></a>**Session setup makes the skills available** (Elements: Agent session setup, Agent skills)
-2. <a name="review.2"></a>**The agent writes the design on the map** (Elements: Agent skills, Map nodes; Data: One element note per part, one question note per open choice)
+2. <a name="review.2"></a>**The agent writes the design on the map** (Elements: Agent skills, Map nodes; Data: One record for each part of the page and each open question)
 
-    Each part of the page becomes one note on the [map](#009). The agent asks whether to show email addresses.
+    The agent adds a question to the [map](#009). Should the page show staff email addresses?
 
-3. <a name="review.3"></a>**ACStack opens the review in Sam's browser** (Elements: Review command and server, Map nodes, Browser review interface)
-    1. <a name="review.3.1"></a>**Read the notes from the map** (Elements: Review command and server, Map nodes; Data: Element notes and the questions that target them)
-    2. <a name="review.3.2"></a>**Serve the page and keep it in sync** (Elements: Review command and server, Browser review interface)
-4. <a name="review.4"></a>**Sam answers the question and leaves comments** (Elements: Project developer, Browser review interface, Review command and server)
-    1. <a name="review.4.1"></a>**Answer the question** (Elements: Browser review interface, Review command and server, Map nodes; Data: An Answer section on the question note)
+3. <a name="review.3"></a>**ACStack opens the review in Sam's browser** (Elements: Review server, Map nodes, Review page)
+    1. <a name="review.3.1"></a>**Read the map** (Elements: Review server, Map nodes; Data: Design elements and their questions)
+    2. <a name="review.3.2"></a>**Serve the page and keep it in sync** (Elements: Review server, Review page)
+4. <a name="review.4"></a>**Sam chooses to hide staff email addresses** (Elements: Project developer, Review page, Review server)
+    1. <a name="review.4.1"></a>**Answer the question** (Elements: Review page, Review server, Map nodes; Data: An Answer section on the question record)
 
-        Sam chooses to hide email addresses. The agent sees the answer on the map.
+        Sam checks the saved answer. The agent sees it on the map.
 
-    2. <a name="review.4.2"></a>**Leave a comment and send it to the agent** (Elements: Browser review interface, Review command and server; Data: Saved comments in review.json)
+    2. <a name="review.4.2"></a>**Sam suggests a shared contact address** (Elements: Review page, Review server; Data: Saved comment in review.json)
 5. <a name="review.5"></a>**The agent revises the design** (Elements: Agent skills, Map nodes)
 
-    The agent works through every comment and records what it did with each one.
+    The agent adds the shared address and records how it handled Sam's comment.
 
-6. <a name="review.6"></a>**Sam approves, and building can start** (Elements: Project developer, Browser review interface, Review command and server)
-    1. <a name="review.6.1"></a>**Record approval of exactly what Sam saw** (Elements: Review command and server, Map nodes)
-    2. <a name="review.6.2"></a>**Optionally export a reading copy** (Elements: Project developer, Review command and server; Data: The Markdown companion)
+6. <a name="review.6"></a>**Sam approves the revised design** (Elements: Project developer, Review page, Review server)
+    1. <a name="review.6.1"></a>**Record approval of exactly what Sam saw** (Elements: Review server, Map nodes)
 
 ### Open a design (added)<a name="open"></a>
 
 The agent starts a local server. It checks the map and sends the design to the browser only if the links are valid.
 
-1. <a name="start"></a>**Start the review** (`start`, 004 to 007 via design-doc): The skill tells the agent to check the named map and keep the review command running while the reviewer works.
-2. <a name="read"></a>**Read the map** (`read`, 007 to 009 via Files tracker): The server reads the local records and checks their links. An unknown element stops the build and identifies what the agent must fix.
-3. <a name="display"></a>**Display the design** (`display`, 007 to 008 via Local review page): The server sends the checked design and browser controls together. The reviewer can read the brief and open a question without a public link.
+- **1.** <a name="start"></a>**Start the review** (`start`, 004 to 007 via design-doc): The skill tells the agent to check the named map and keep the review command running while the reviewer works.
+- **2.** <a name="read"></a>**Read the map** (`read`, 007 to 009 via Files tracker, after [1](#start)): The server reads the local records and checks their links. An unknown element stops the build and identifies what the agent must fix.
+- **3.** <a name="display"></a>**Display the design** (`display`, 007 to 008 via Local review page, after [2](#read)): The server sends the checked design and browser controls together. The reviewer can read the brief and open a question without a public link.
 
 ### Answer a question (added)<a name="answer"></a>
 
@@ -329,20 +322,20 @@ The server records the reviewer's answer on the map and returns the saved result
 
 Sam chooses to hide email addresses on the team page. If a colleague has already answered, Sam must check that answer first.
 
-1. <a name="submit"></a>**Submit the answer** (`submit`, 008 to 007 via POST /api/design-review): The browser sends the answer, question ID, and version on screen. If the version has changed, the reviewer must check the current decision before resubmitting.
-2. <a name="resolve"></a>**Resolve the question** (`resolve` under `submit`, 007 to 009 via Files tracker): The server checks the answer against the available choices and resolves the question with that answer. A correction appends a dated entry.
-3. <a name="confirm"></a>**Show the saved answer** (`confirm`, 007 to 008 via POST /api/design-review): The server returns the updated review status. The browser shows the recorded answer. The team must decide how long it stays in view.
+- **1.** <a name="submit"></a>**Submit the answer** (`submit`, 008 to 007 via POST /api/design-review): The browser sends the answer, question ID, and version on screen. If the version has changed, the reviewer must check the current decision before resubmitting.
+- **1.1.** <a name="resolve"></a>**Resolve the question** (`resolve` under `submit`, 007 to 009 via Files tracker): The server checks the answer against the available choices and resolves the question with that answer. A correction appends a dated entry.
+- **2.** <a name="confirm"></a>**Show the saved answer** (`confirm`, 007 to 008 via POST /api/design-review, after [1](#submit)): The server returns the updated review status. The browser shows the recorded answer. The team must decide how long it stays in view.
 
 ### Review a published copy (removed)<a name="published"></a>
 
 The developer used to publish a copy on GitHub and transfer decisions by hand. A later edit could leave the copy out of date.
 
-1. <a name="publish"></a>**Share the copy** (`publish`, 002 to 010 via Pull request): The developer opened a pull request with an exported design. Reviewers needed access to the repository.
-2. <a name="comment"></a>**Collect comments** (`comment`, 002 to 010 via Pull request): Developers left comments on the copy. The author had to match each answer to the right question on the map.
+- **1.** <a name="publish"></a>**Share the copy** (`publish`, 002 to 010 via Pull request): The developer opened a pull request with an exported design. Reviewers needed access to the repository.
+- **2.** <a name="comment"></a>**Collect comments** (`comment`, 002 to 010 via Pull request, after [1](#publish)): Developers left comments on the copy. The author had to match each answer to the right question on the map.
 
 ## Code structure
 
-The command starts a local server instead of a publishing script. Separate modules check decisions and write them to the plan, so the browser handles only the review screen.
+The review server checks the version Sam saw before it asks the tracker to save his answer. The tracker manages the map's records.
 
 ### cli/ (changed)<a name="cli"></a>
 
@@ -424,7 +417,7 @@ The command starts a local server instead of a publishing script. Separate modul
 
 ### What should reviewers see after saving an answer?<a name="020"></a>
 
-- About: Browser review interface
+- About: Review page
 - Answer format: Choose one
     - Keep the answer visible
     - Return to the design immediately

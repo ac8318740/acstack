@@ -32,6 +32,17 @@ const node = (o = {}) => ({ path: 'header0', selector: 'header', classes: ['px-4
 const inst = (o, className = '') => ({ component: 'Header', propsKey: '[]', className, nodes: [node(o)] });
 const pages = (a, b, c) => [{ page: '/a', instances: [a] }, { page: '/b', instances: [b] }, { page: '/c', instances: [c] }];
 check('compareInstances: identical pages give nothing', compareInstances(pages(inst(), inst(), inst())).length === 0);
+const action = (side, width = 600) => ({ ...inst(), controls: [{ key: 'Save', selector: 'button', side, width }] });
+const flip = compareInstances(pages(action('left'), action('left'), action('right')));
+check('same action on the opposite side goes to review', flip.length === 1 && flip[0].judge && flip[0].actual.includes('right'), flip);
+check('different container widths can change alignment', !compareInstances(pages(action('left'), action('left'), action('right', 300))).length);
+const oddFirst = pages(action('right'), action('left'), action('left'));
+for (const sample of [oddFirst, [...oddFirst].reverse(), oddFirst.slice(0, 2)]) {
+  const findings = compareInstances(sample, page => page === '/a');
+  check('alignment uses the majority or unchanged page regardless of load order', findings.length === 1 && findings[0].actual.includes('right'), findings);
+}
+const tied = compareInstances(oddFirst.slice(0, 2));
+check('tied changes have no preferred side', tied.length === 1 && !/left|right/.test(tied[0].expected), tied);
 const drift = compareInstances(pages(inst(), inst(), inst({ paddingLeft: '32px', classes: ['px-8'] })));
 check('compareInstances flags the odd page with its class cause', drift.length === 1 && /\/c$/.test(drift[0].selector) && /adds px-8/.test(drift[0].expected) && !drift[0].judge, drift);
 const override = compareInstances(pages(inst(), inst(), inst({ paddingLeft: '32px', classes: ['px-8'] }, 'px-8')));

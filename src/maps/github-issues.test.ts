@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { LABEL_MAX_CHARS, LABEL_MAX_WORDS } from './nodes.js';
 import { nodesFromIssues } from './github-issues.js';
+import { designFromNodes } from '../design-doc/doc.js';
 
 // ---------------------------------------------------------------------------
 // Building input
@@ -75,6 +76,19 @@ function thrownBy(fn: () => unknown): Error {
 // ---------------------------------------------------------------------------
 
 describe('parsing', () => {
+  it('keeps the issue header and title separate from collapsed design YAML', () => {
+    const config = '<details>\n<summary>Design element</summary>\n\n```yaml\nkind: component\nchannels: [cli]\n```\n</details>';
+    const nodes = nodesFromIssues(issuesJson(
+      issue({ number: 101, labels: ['kind:destination'] }),
+      issue({ number: 102, labels: ['kind:element'], state: 'CLOSED',
+        body: `map: demo · answers: #101 · label: App\n\nIntro\n\n${config}` }),
+    ), 'demo');
+    expect(nodes[1]).toMatchObject({ answers: '101', body: `Intro\n\n${config}`, status: 'resolved' });
+    expect(designFromNodes('demo', nodes).doc.items[0]).toMatchObject({
+      title: 'Issue 102', name: 'App', kind: 'component', channels: ['cli'], locked: true,
+    });
+  });
+
   it('takes the issue number as the node id', () => {
     const nodes = nodesFromIssues(githubPair());
     expect(nodes.map(n => n.id).join(' ')).toContain('101');

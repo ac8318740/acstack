@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AlignmentPack, PlanItem } from '../../packs.js';
 import type { Diagram } from '../alignment-graph.js';
-import { atAGlance, elementBacklinks, formatRoute, hoursLeft, highlightFor, parseRoute, planBacklinks, projectHighlight, readyItems, resolveLink, routeForSelection, splitForDrag, splitForKey, stepBacklinks, stillToDecide } from '../doc-model.js';
+import { traceConnection, elementBacklinks, formatRoute, hoursLeft, highlightFor, parseRoute, planBacklinks, projectHighlight, readyItems, resolveLink, routeForSelection, stepBacklinks, stillToDecide } from '../doc-model.js';
 
 const item = (id: string, extra: Partial<PlanItem> = {}): PlanItem => ({ id, kind: 'work', title: id, status: 'todo', blockedBy: [], critical: false, ...extra });
 // Hand-written pack: only the fields the reading model reads.
@@ -30,6 +30,19 @@ const pack = {
     ],
   },
 } as unknown as AlignmentPack;
+
+it('traces a return trip only on a two-way connection, preferring a direct route', () => {
+  expect(traceConnection(pack, 'api', 'web')).toBeUndefined();
+  const sample = structuredClone(pack);
+  sample.graph.edges[0].direction = 'bidirectional';
+  expect(traceConnection(sample, 'api', 'web')).toEqual({ id: 'web-api', reverse: true });
+  sample.graph.edges.push({ ...sample.graph.edges[0], id: 'reply', fromNodeId: 'api', toNodeId: 'web' });
+  expect(traceConnection(sample, 'api', 'web')).toEqual({ id: 'reply', reverse: false });
+  sample.graph.edges[0].change = 'added';
+  sample.graph.edges.at(-1)!.change = 'removed';
+  expect(traceConnection(sample, 'api', 'web', 0)?.id).toBe('reply');
+  expect(traceConnection(sample, 'api', 'web', 1)?.id).toBe('web-api');
+});
 
 describe('routes and links', () => {
   it('parses tab routes, round-trips ids, and defaults to the overview', () => {
@@ -102,34 +115,12 @@ describe('plan readiness', () => {
     const plan = pack.designDocument!.plan!;
     expect(readyItems(plan).map(item => item.id)).toEqual(['t-api', 'd-cache']);
     expect(plan.filter(stillToDecide).map(item => item.id)).toEqual(['d-cache', 't-web']);
-    expect(atAGlance(pack.designDocument, pack, id => id === 'q-cache')).toEqual({ parts: 3, tasksDone: 1, tasks: 3, hoursLeft: '4 h left, 1 item not estimated', openDecisions: 3 });
-    // An open question that is also a plan decision counts once.
-    const doc = { ...pack.designDocument!, questions: [...pack.designDocument!.questions!, { id: 'd-cache', question: 'Cache?', target: { type: 'node', id: 'api' } }] } as typeof pack.designDocument;
-    expect(atAGlance(doc, pack, id => id === 'q-cache').openDecisions).toBe(3);
+    expect(hoursLeft(plan)).toBe('4 h left, 1 item not estimated');
   });
 
   it('never reads missing estimates as zero hours', () => {
     expect(hoursLeft([item('a', { estimate: 2 }), item('b', { estimate: 1, status: 'done' })])).toBe('2 h left');
     expect(hoursLeft([item('a'), item('b')])).toBe('2 items not estimated');
     expect(hoursLeft([])).toBe('0 h left');
-  });
-});
-
-describe('split', () => {
-  it('steps through presets with the arrow keys and stops at the ends', () => {
-    expect(splitForKey('ArrowRight', 0.5)).toBe(0.75);
-    expect(splitForKey('ArrowRight', 0.75)).toBe(1);
-    expect(splitForKey('ArrowRight', 1)).toBe(1);
-    expect(splitForKey('ArrowLeft', 0.5)).toBe(0.25);
-    expect(splitForKey('ArrowLeft', 0.25)).toBe(0);
-    expect(splitForKey('ArrowLeft', 0)).toBe(0);
-    expect(splitForKey('ArrowLeft', 0.6)).toBe(0.5);
-    expect(splitForKey('x', 0.5)).toBeUndefined();
-  });
-
-  it('turns a drag into a share and snaps shut near the edges', () => {
-    expect(splitForDrag(500, 100, 800)).toBe(0.5);
-    expect(splitForDrag(130, 100, 800)).toBe(0);
-    expect(splitForDrag(880, 100, 800)).toBe(1);
   });
 });

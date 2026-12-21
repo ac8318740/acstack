@@ -3,46 +3,40 @@ status: open
 mode: hitl
 kind: destination
 label: "ACStack design review"
-summary: "Review designs in a local browser instead of posting copies on GitHub. Answers go straight into the plan, but the review server must stay on. Decide how reviewers should check a saved answer."
+summary: "Reviewers can save answers directly in the team's plan without posting a copy on GitHub. The review server must stay on. Should the page keep each saved answer visible for a final check?"
 blocked-by: []
 ---
 
 # ACStack design review
 
-## What changes for the team
+## Sam's review
 
-A developer can review a proposal and record decisions without publishing project details or copying answers by hand. The team keeps one plan, called a map, with a record for each part of the design and each question.
+[Sam asks the agent](#review.1) to design a team page. Should it show staff email addresses? Sam chooses to hide them. The [review server](#007) saves his answer with the question in the team's plan, called a map.
 
-### Opening a review
+### Checking the answer
 
-The developer asks the coding agent to start a review. ACStack checks the map and serves the design on the agent's computer. A reviewer on another computer needs a private connection to it. If a link in the design breaks, the agent must fix the map before the new version can appear.
+We recommend keeping "Hide email addresses" on the [review page](#008) so Sam can spot a mistake. Returning to the design immediately saves a click, but Sam would have to reopen the question to check his answer.
 
-### Recording a decision
-
-In [Sam's review](#review.1), he answers a question beside the [part of the design](#008) it affects. The server checks the version and saves the answer on the original question. If another reviewer has already changed it, the second reviewer must check the latest answer before trying again.
-
-The open choice is whether to keep the saved answer in view or return immediately to the design. Keeping it visible makes mistakes easier to spot but requires an extra action to resume reading.
-
-## Who can approve a design
+### Approving the design
 
 The reviewer approves one version after the agent accounts for every comment and the team settles outstanding design questions. A saved answer settles only its question. A new comment or design edit reopens review. Planned implementation work can remain open.
 
-## What can happen in parallel
-
-While the team decides how to group [tasks in the Plan](#017), developers can [prepare the steps](#015) for the [walk-through](#016). Both views must work before the team can [check them together](#021) against the [goal](#012).
-
 ## Scope of this example
 
-This example compares a team's hypothetical GitHub publishing process with ACStack's local review. The file layout is illustrative. In this repository, the command lives in `src/cli/design-doc.ts` and the review code in `src/design-doc/`. The team can still export a reading copy; it no longer uses that copy to collect decisions.
+The team's old GitHub process and the code layout are illustrative. In ACStack, the command lives in `src/cli/design-doc.ts` and the review code in `src/design-doc/`.
+
+### Parallel work
+
+While the team decides how to group [tasks in the Plan](#017), developers can [prepare the steps](#015) for the [walk-through](#016). Once both are ready, [check them together](#021) to see if [a newcomer can follow the design](#012).
 
 <details>
 <summary>Design doc</summary>
 
 ```yaml
 summaries:
-  architecture: A local server connects the browser to the team's plan. Only the server can change project files. Reviewers no longer need a published copy.
-  workflows: The agent opens a checked design. The reviewer answers in the browser and gets the saved result back. If the plan changed, the reviewer must check it again.
-  code: The command starts a local server instead of a publishing script. Separate modules check decisions and write them to the plan, so the browser handles only the review screen.
+  architecture: The review page sends Sam's answer to the review server on the agent's computer. Only the server can save it in the map. Sam needs a private connection if he reviews from another computer.
+  workflows: Sam checks the team page design, answers a question, and approves the revised design. If someone answers first, Sam must read their answer before changing it.
+  code: The review server checks the version Sam saw before it asks the tracker to save his answer. The tracker manages the map's records.
 concerns:
   - id: offline-review
     name: Offline review
@@ -56,8 +50,8 @@ concerns:
     response: The browser requests approval for the version on screen. The server rejects stale requests. The agent checks the recorded approval before relying on it.
 flows:
   - id: review
-    name: Reviewing a design before building it
-    example: Sam wants a team page on his site. Before anyone builds it, he reviews the design, answers a question, and approves it.
+    name: Team page review
+    example: Sam wants visitors to see who works on his team without exposing staff email addresses.
     steps:
       - title: Sam asks the agent for a design
         detail: Sam describes the team page. The agent follows the ACStack skills to plan it.
@@ -66,38 +60,35 @@ flows:
           - title: Session setup makes the skills available
             elements: ['005', '004']
       - title: The agent writes the design on the map
-        detail: Each part of the page becomes one note on the [map](#009). The agent asks whether to show email addresses.
-        data: One element note per part, one question note per open choice
+        detail: The agent adds a question to the [map](#009). Should the page show staff email addresses?
+        data: One record for each part of the page and each open question
         elements: ['004', '009']
       - title: ACStack opens the review in Sam's browser
         elements: ['007', '009', '008']
         steps:
-          - title: Read the notes from the map
-            data: Element notes and the questions that target them
+          - title: Read the map
+            data: Design elements and their questions
             elements: ['007', '009']
           - title: Serve the page and keep it in sync
             elements: ['007', '008']
-      - title: Sam answers the question and leaves comments
+      - title: Sam chooses to hide staff email addresses
         elements: ['002', '008', '007']
         steps:
           - title: Answer the question
-            detail: Sam chooses to hide email addresses. The agent sees the answer on the map.
-            data: An Answer section on the question note
+            detail: Sam checks the saved answer. The agent sees it on the map.
+            data: An Answer section on the question record
             elements: ['008', '007', '009']
-          - title: Leave a comment and send it to the agent
-            data: Saved comments in review.json
+          - title: Sam suggests a shared contact address
+            data: Saved comment in review.json
             elements: ['008', '007']
       - title: The agent revises the design
-        detail: The agent works through every comment and records what it did with each one.
+        detail: The agent adds the shared address and records how it handled Sam's comment.
         elements: ['004', '009']
-      - title: Sam approves, and building can start
+      - title: Sam approves the revised design
         elements: ['002', '008', '007']
         steps:
           - title: Record approval of exactly what Sam saw
             elements: ['007', '009']
-          - title: Optionally export a reading copy
-            data: The Markdown companion
-            elements: ['002', '007']
 workflows:
   - id: open
     title: Open a design

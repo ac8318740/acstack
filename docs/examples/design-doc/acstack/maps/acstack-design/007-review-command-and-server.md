@@ -2,25 +2,25 @@
 status: open
 mode: hitl
 kind: element
-label: "Review command and server"
-summary: "Checks and serves the design, records review decisions, and refuses writes from an outdated page."
+label: "Review server"
+summary: "Shows the design in the browser and saves decisions on the map. It rejects answers from an outdated page."
 answers: "001"
 blocked-by: []
 ---
 
-# Review command and server
+# Review server
 
-## What the server checks before saving
+## Saving an answer
 
-The server checks that the reviewer is still looking at the current version and that the answer fits the question. It returns the updated status after the tracker records the answer.
+The server checks the version on Sam's screen and whether his answer fits the question. It confirms the save only after the [map](#009) records his answer.
 
 ### Two reviewers answer at once
 
-If a second reviewer submits an older version, the server refuses the write. The reviewer can read the saved answer and explicitly change it. The map keeps both entries.
+If a colleague answers first, the server rejects Sam's submission. Sam can read the saved answer and choose Change answer. The map keeps both entries.
 
-### A tracker fails during a write
+### A save fails
 
-A failed request does not confirm a save. Check the question on the map before trying again. If GitHub saved the answer but failed to close the issue, retrying the same answer lets the tracker finish without appending it twice.
+Check the question on the map before trying again. If GitHub saved the answer but failed to close the issue, retrying the same answer closes the issue without adding a duplicate.
 
 <details>
 <summary>Design element</summary>

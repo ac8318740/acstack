@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createElement, type KeyboardEvent, type KeyboardEventHandler, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Diagram, MeasureDiagram } from '../diagram.js';
+import { diagramOverlap } from '../controls.js';
 import { Position, ReactFlowProvider, type ReactFlowProps } from '@xyflow/react';
 import { adoptUserNodes, updateAbsolutePositions } from '@xyflow/system';
 
@@ -16,6 +17,7 @@ const { mockPack } = vi.hoisted(() => ({ mockPack: {
 vi.mock('@xyflow/react', async importOriginal => ({
   ...await importOriginal<typeof import('@xyflow/react')>(),
   useReactFlow: () => ({ fitView: vi.fn() }),
+  useStore: (select: (state: { transform: number[] }) => unknown) => select({ transform: [0, 0, 0.4] }),
   useInternalNode: () => undefined, // SSR has no mounted nodes or DOM measurements.
   Controls: () => null, Background: () => null,
   Handle: (props: { type: string; position: string }) => createElement('span', { 'data-handle': props.type, 'data-position': props.position }),
@@ -31,6 +33,18 @@ vi.mock('@xyflow/react', async importOriginal => ({
 vi.mock('../pack.js', () => ({ pack: mockPack }));
 afterEach(() => { vi.unstubAllGlobals(); });
 
+it('reports the two overlapping labels, ignoring zero-sized and touching boxes', () => {
+  const card = (textContent: string, left: number, width = 100) => ({
+    querySelector: () => ({ textContent }),
+    getBoundingClientRect: () => ({ left, top: 0, width, height: 40, right: left + width, bottom: 40 }),
+  });
+  const boxes = [card('Sender', 0), card('Hidden', 20, 0), card('Queue', 100)];
+  const canvas = { querySelectorAll: () => boxes } as unknown as HTMLElement;
+  expect(diagramOverlap(canvas)).toBeUndefined();
+  boxes.push(card('Reads', 175));
+  expect(diagramOverlap(canvas)).toMatch(/Queue.*overlaps.*Reads.*shortening/);
+});
+
 it.each([{ expanded: [] }, { expanded: ['app-group'] }])('requests a model anchor for group toggles from $expanded', ({ expanded }) => {
   const setExpanded = vi.fn();
   const html = renderToStaticMarkup(createElement(Diagram, {
@@ -42,11 +56,30 @@ it.each([{ expanded: [] }, { expanded: ['app-group'] }])('requests a model ancho
   expect(html).toContain('aria-label="Zoom out"');
   expect(html).toContain('aria-label="Diagram viewport"');
   expect(html).toContain('Fit diagram');
+  expect(html).toContain('Restore reading size');
   expect(html).not.toContain(' title=');
   toggleGroup!('app-group');
   expect(setExpanded).toHaveBeenCalledExactlyOnceWith(expanded.length ? [] : ['app-group'], 'group:app-group');
   expect(flowProps).toMatchObject({ panOnScroll: true, zoomOnScroll: false, zoomOnPinch: true, panOnDrag: true });
 });
+it('lets readers scroll past inline diagrams and omits group controls on a flat map', () => {
+  const html = renderToStaticMarkup(createElement(Diagram, {
+    diagram: { nodeToVisible: {}, nodes: [], edges: [] }, inline: true,
+    expanded: [], setExpanded: vi.fn(), zoom: 'business', setZoom: vi.fn(),
+    selected: null, onSelect: vi.fn(), onAnnotate: vi.fn(), commentCounts: new Map(),
+  }));
+  expect(flowProps).toMatchObject({ panOnScroll: false, preventScrolling: false, panOnDrag: true });
+  const expanded = renderToStaticMarkup(createElement(Diagram, {
+    diagram: { nodeToVisible: {}, nodes: [], edges: [] },
+    expanded: [], setExpanded: vi.fn(), zoom: 'business', setZoom: vi.fn(),
+    selected: null, onSelect: vi.fn(), onAnnotate: vi.fn(), commentCounts: new Map(),
+  }));
+  expect(expanded).toContain('Show technical details');
+  expect(expanded).not.toContain('Expand all');
+  expect(html).not.toContain('Expand all');
+  expect(html).toContain('Fit diagram');
+});
+
 it('keeps selected frames below routes and cards without disabling selection', () => {
   renderToStaticMarkup(createElement(Diagram, {
     diagram: { nodeToVisible: {}, nodes: [
@@ -69,14 +102,18 @@ it('keeps selected frames below routes and cards without disabling selection', (
   expect(nodes.get('group:root')?.internals.z).toBeLessThan(nodes.get('group:app')!.internals.z);
 });
 it('measures full folded responsibilities, source metadata, and native controls without duplicate handles', () => {
-  const diagram = { nodeToVisible: { app: 'group:app-group' }, nodes: [{ id: 'group:app-group', refId: 'app-group', ownerNodeId: 'app', kind: 'folded-group' as const, label: 'App', summary: 'The full responsibility remains available on folded cards.', itemCount: 3, x: 0, y: 0, width: 300, height: 200 }], edges: [] };
+  const diagram = { nodeToVisible: { app: 'group:app-group' }, nodes: [{ id: 'group:app-group', refId: 'app-group', ownerNodeId: 'app', kind: 'folded-group' as const, technology: ['Node.js'], label: 'App', summary: 'The full responsibility remains available on folded cards.', itemCount: 3, x: 0, y: 0, width: 300, height: 200 }], edges: [] };
   const html = renderToStaticMarkup(createElement(MeasureDiagram, { diagram, zoom: 'technical', onMeasured: vi.fn() }));
   expect(html).toContain('aria-hidden="true"');
   expect(html).toContain('inert=""');
   expect(html).toContain('The full responsibility remains available on folded cards.');
   expect(html).toContain('3 items');
+  const overview = renderToStaticMarkup(createElement(MeasureDiagram, { diagram, zoom: 'business', onMeasured: vi.fn() }));
+  expect(overview).toContain('Node.js');
+  expect(overview).not.toContain('elements/app.yaml');
   expect(html).toContain('elements/app.yaml');
   expect(html).toContain('data-group-toggle="app-group"');
+  expect(html).not.toContain('class="card-controls"');
   expect(html).not.toContain('react-flow__handle');
 });
 
@@ -108,7 +145,7 @@ it('switches metadata and hides changed subtrees and routes without moving the l
     { ...base, id: 'item:app', refId: 'app', technology: ['React'], interfaces: ['Web'], before: { summary: 'Old app', technology: ['Qt'], interfaces: ['Desktop'] } },
     { ...base, id: 'group:new', refId: 'new', kind: 'group' as const, change: 'added' as const },
     { ...base, id: 'item:child', refId: 'child', parentId: 'group:new' },
-    { ...base, id: 'item:db', refId: 'db' },
+    { ...base, id: 'item:db', refId: 'db', location: 'Local', interfaces: ['Add task'], tables: ['tasks', 'lists', 'tags', 'owners'].map(name => ({ name, columns: [{ name: 'id', type: 'int' }] })) },
   ], edges: [
     { ...route, id: 'old', childEdgeIds: ['old'], target: 'item:db', change: 'removed' as const },
     { ...route, id: 'child', childEdgeIds: ['child'], target: 'item:child' },
@@ -117,8 +154,14 @@ it('switches metadata and hides changed subtrees and routes without moving the l
     diagram, phase, setPhase: vi.fn(), expanded: [], setExpanded: vi.fn(), zoom: 'business', setZoom: vi.fn(),
     selected: null, onSelect: vi.fn(), onAnnotate: vi.fn(), commentCounts: new Map(),
   }));
-  const measured = renderToStaticMarkup(createElement(MeasureDiagram, { diagram, zoom: 'business', onMeasured: vi.fn() }));
-  for (const text of ['Old app', 'Desktop', 'Qt', 'Web app', 'React']) expect(measured).toContain(text);
+  const simple = renderToStaticMarkup(createElement(MeasureDiagram, { diagram, zoom: 'business', onMeasured: vi.fn() }));
+  expect(simple).toContain('Web app');
+  for (const text of ['Desktop', 'Local', 'tasks']) expect(simple).toContain(text);
+  expect(simple).toContain('tasks, lists, tags +1 more');
+  expect(simple).not.toMatch(/Qt|React|elements\/app.yaml|Add task|owners/);
+  const measured = renderToStaticMarkup(createElement(MeasureDiagram, { diagram, zoom: 'technical', onMeasured: vi.fn() }));
+  for (const text of ['Old app', 'Desktop', 'Qt', 'Web app', 'React', 'Local', 'tasks', 'owners', 'Add task']) expect(measured).toContain(text);
+  for (const label of ['Interfaces', 'Technology', 'Location', 'Tables']) expect(measured).toContain(`<dt>${label}</dt>`);
   expect(render(0)).toContain('aria-label="Design state"');
   expect(flowProps.nodes?.[0].data).toMatchObject({ summary: 'Old app', interfaces: ['Desktop'], technology: ['Qt'] });
   expect(flowProps.nodes?.filter(n => n.hidden).map(n => n.id)).toEqual(['group:new', 'item:child']);
@@ -132,19 +175,10 @@ it('switches metadata and hides changed subtrees and routes without moving the l
   expect(flowProps.edges?.some(e => e.hidden)).toBe(false);
 });
 
-it('traces steps without offering version controls or unsupported step annotations', () => {
-  const diagram = { nodeToVisible: {}, nodes: [], edges: [{ id: 'link', source: 'item:app', target: 'item:data', label: '1. Read\n3. Retry', stepLabels: ['1. Read', '3. Retry'], childEdgeIds: ['read', 'retry'], points: [], path: '', workflow: true }] };
-  const measured = renderToStaticMarkup(createElement(MeasureDiagram, { diagram, zoom: 'business', onMeasured: vi.fn() }));
-  expect(measured).not.toContain('data-annotate-id');
-  expect(measured).not.toContain('Comment on');
-  expect(measured).toContain('<button type="button">1. Read</button><button type="button">3. Retry</button>');
-  const html = renderToStaticMarkup(createElement(Diagram, {
-    diagram, phase: 0, setPhase: vi.fn(), workflow: true, expanded: [], setExpanded: vi.fn(), zoom: 'business', setZoom: vi.fn(),
-    selected: 'edge:retry', onSelect: vi.fn(), onAnnotate: vi.fn(), commentCounts: new Map(),
-  }));
-  expect(html).not.toContain('Design state');
-  expect(html).not.toContain('Expand all');
-  expect(flowProps.edges?.[0].data).toMatchObject({ selected: true, selectId: 'edge:read', state: 'active' });
+it('marks architecture cards with the same reference used by workflow links', () => {
+  const diagram = { nodeToVisible: {}, nodes: [{ id: 'item:app', refId: 'app', label: 'App', kind: 'item' as const, summary: 'Runs', x: 0, y: 0, width: 300, height: 120 }], edges: [] };
+  const html = renderToStaticMarkup(createElement(MeasureDiagram, { diagram, zoom: 'business', onMeasured: vi.fn() }));
+  expect(html).toContain('>A1</span>');
 });
 
 it('renders endpoint arrows only at the real ends of a route with text gaps', () => {
@@ -195,6 +229,7 @@ it('keeps comment actions separate from card controls and relationship text', ()
   expect(html).toContain('aria-label="Comment on App"');
   expect(html).toContain('aria-label="Comment on Reads"');
   expect(html).toContain('class="label-content" tabindex="0"');
+  expect(html).toContain('width:max-content;max-width:196px');
   expect(html).not.toContain('class="card-controls"');
 });
 
