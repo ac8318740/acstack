@@ -144,6 +144,8 @@ agent-browser click @e5                                       # the state change
 agent-browser eval "acstackMeasure.jiggle({allow: ['.spinner']})"
 ```
 
+Compare related pages in the same tab without reloading. `jiggle-control` catches a control or its single-line label switching sides in the same named region, even if the page replaces the control. The cross-page check also flags side changes in shared components for review. Both checks skip ambiguous matches, such as two Save buttons, and containers that changed width.
+
 `allow` lists selectors meant to move. Check normal, pending, error, and narrow layouts (`agent-browser set viewport 390 844`).
 
 ## 4. Check behavior

@@ -605,9 +605,13 @@ const COMPARE = ['h', 'w', 'zIndex', 'fontSize', 'fontFamily', 'fontWeight', 'li
 export function compareInstances(pages, inScope = () => true) {
   const groups = new Map();
   const primitive = new Set();
+  const repeated = new Set();
   for (const { instances } of pages) {
     const n = new Map(); instances.forEach((i) => n.set(i.component, (n.get(i.component) || 0) + 1));
-    for (const [c, k] of n) if (k > 2) primitive.add(c);
+    for (const [c, k] of n) {
+      if (k > 1) repeated.add(c);
+      if (k > 2) primitive.add(c);
+    }
   }
   for (const { page, instances } of pages) for (const inst of instances.filter((i) => !primitive.has(i.component))) {
     const k = `${inst.component}|${inst.propsKey}`;
@@ -617,6 +621,30 @@ export function compareInstances(pages, inScope = () => true) {
   const out = [];
   for (const [, list] of groups) {
     if (list.length < 2) continue;
+    // A side switch can be intentional. Ask for review only when the action is unique.
+    const positions = new Map();
+    for (const { page, inst } of list) {
+      if (!inst.controls?.length || repeated.has(inst.component)) continue;
+      for (const { key, side, width, selector } of inst.controls) {
+        const slot = `${width}:${key}`;
+        if (!positions.has(slot)) positions.set(slot, []);
+        positions.get(slot).push({ side, page, selector });
+      }
+    }
+    const component = list[0].inst.component;
+    for (const actions of positions.values()) {
+      const left = actions.filter(a => a.side === 'left').length;
+      if (!left || left === actions.length) continue;
+      actions.sort((a, b) => a.page.localeCompare(b.page));
+      const ref = left * 2 === actions.length ? actions.find(a => !inScope(a.page, component))
+        : actions.find(a => a.side === (left * 2 > actions.length ? 'left' : 'right'));
+      for (const { page, side, selector } of actions) {
+        if (side === ref?.side) continue;
+        out.push({ judge: true, page, component, rule: 'cross-page', selector: `${component} ${selector} on ${page}`,
+          actual: `action on the ${side}`, expected: ref ? `${ref.side} as on ${ref.page}` : 'review inconsistent action placement across pages' });
+        if (!ref) break;
+      }
+    }
     const paths = list[0].inst.nodes.map((n) => n.path).filter((p) => list.every(({ inst }) => inst.nodes.some((n) => n.path === p)));
     for (const path of paths) {
       const nodes = list.map(({ page, inst }) => ({ page, component: inst.component, className: inst.className, n: inst.nodes.find((x) => x.path === path) }));

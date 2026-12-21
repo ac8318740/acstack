@@ -2,7 +2,7 @@
 // Both backends use the same frontier, critical path, and tree queries.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { parse as parseYaml } from 'yaml';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { z } from 'zod';
 import { replaceFileAtomically } from '../lib/atomic-file.js';
 import { MAPS_DIR } from '../lib/constants.js';
@@ -59,12 +59,14 @@ export interface GraphNode {
   blockedBy: string[];
   pinned: boolean;
   body?: string;
+  design?: unknown;
   file?: string;
   url?: string; // the issue's address, on the GitHub backend
 }
 
 export interface MapNode extends GraphNode {
-  body: string; // markdown after the title heading
+  body: string; // markdown after the optional title heading
+  titleFromLabel?: boolean;
   file: string; // filename within the map directory
 }
 
@@ -131,6 +133,7 @@ const frontmatterSchema = z.object({
   answers: idValue.optional(),
   'blocked-by': z.array(idValue).default([]),
   pinned: z.boolean().default(false),
+  design: z.record(z.unknown()).optional(),
 });
 
 export function normalizeId(id: string): string {
@@ -297,6 +300,12 @@ function frontmatterProblem(issue: z.ZodIssue): string {
   return `${issue.path.join('.')} ${issue.message}`;
 }
 
+function checkDesignKind(file: string, node: Pick<GraphNode, 'design' | 'kind' | 'answers'>): void {
+  if (node.design !== undefined && node.kind !== 'element' && !(node.kind === 'destination' && !node.answers)) {
+    throw new Error(`${file}: design requires an element or the root destination`);
+  }
+}
+
 function parseNodeFile(dir: string, file: string): MapNode {
   const raw = readFileSync(join(dir, file), 'utf-8').replace(/\r\n/g, '\n');
   const match = raw.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
@@ -311,28 +320,33 @@ function parseNodeFile(dir: string, file: string): MapNode {
     // first free-text quoted value a hand-edit can leave unbalanced.
     throw new Error(`${file}: ${(err as Error).message}`);
   }
+  // A design is reviewed, never claimed from the frontier. Keep tracking fields required for work.
+  if (frontmatter && typeof frontmatter === 'object' && 'design' in frontmatter) {
+    frontmatter = { status: 'open', mode: 'hitl', ...frontmatter };
+  }
   const parsed = frontmatterSchema.safeParse(frontmatter);
   if (!parsed.success) {
     throw new Error(`${file}: ${frontmatterProblem(parsed.error.issues[0])}`);
   }
-  // The title must be the first non-blank line after the frontmatter –
-  // scanning further would let a `# ` line inside the body win, and would
-  // silently drop any content sitting above the real heading.
+  checkDesignKind(file, parsed.data);
+  // Never scan past prose for a heading: it belongs to the body.
   const rest = match[2].replace(/^\n+/, '');
   const newline = rest.indexOf('\n');
   const firstLine = newline === -1 ? rest : rest.slice(0, newline);
   const titleMatch = firstLine.match(/^# (.+)$/);
-  if (!titleMatch) {
+  if (!titleMatch && !parsed.data.design) {
     throw new Error(`${file}: the first line after the frontmatter must be the "# title" heading`);
   }
-  const body = newline === -1 ? '' : rest.slice(newline + 1);
+  const body = titleMatch ? rest.slice(firstLine.length) : rest;
   const idMatch = file.match(/^(\d+)/);
   if (!idMatch) {
     throw new Error(`${file}: filename must start with the node number`);
   }
   return {
     id: normalizeId(idMatch[1]),
-    title: titleMatch[1].trim(),
+    title: titleMatch ? validateTitle(titleMatch[1]) : parsed.data.label,
+    ...(!titleMatch && { titleFromLabel: true }),
+    design: parsed.data.design,
     status: parsed.data.status,
     mode: parsed.data.mode,
     kind: parsed.data.kind,
@@ -361,6 +375,13 @@ export function loadNodes(root: string, map: string): MapNode[] {
       throw new Error(`duplicate node id ${node.id}: ${other} and ${node.file}`);
     }
     seen.set(node.id, node.file);
+  }
+  // Containment (design.parent) is independent of tracker provenance.
+  const implicit = nodes.filter(n => !n.answers && n.kind === 'element' && n.design !== undefined);
+  if (implicit.length) {
+    const roots = nodes.filter(n => !n.answers && n.kind !== 'element');
+    if (roots.length !== 1) throw new Error(`${implicit[0].file}: cannot infer answers: ${rootCountError(roots.length)}`);
+    for (const node of implicit) node.answers = roots[0].id;
   }
   return nodes;
 }
@@ -394,7 +415,12 @@ function serializeNode(node: MapNode): string {
       : 'blocked-by: []'
   );
   if (node.pinned) lines.push('pinned: true');
-  lines.push('---', '', `# ${node.title}`);
+  if (node.design !== undefined) {
+    checkDesignKind(node.file, node);
+    lines.push(stringifyYaml({ design: node.design }, { lineWidth: 0, blockQuote: false }).trimEnd());
+  }
+  lines.push('---');
+  if (!node.titleFromLabel) lines.push('', `# ${node.title}`);
   // Strip only newlines – trimming spaces would de-indent a body that
   // opens with indented markdown.
   const body = node.body.replace(/^\n+/, '').replace(/\n+$/, '');
@@ -554,7 +580,10 @@ export function updateNode(
   }
   if (chain) assertNotBlockedByOwnGoal(chain, node);
 
-  if (input.title !== undefined) node.title = validateTitle(input.title);
+  if (input.title !== undefined) {
+    node.title = validateTitle(input.title);
+    delete node.titleFromLabel;
+  }
   if (input.status !== undefined) node.status = input.status;
   if (input.mode !== undefined) node.mode = input.mode;
   if (input.kind !== undefined) node.kind = validateKind(input.kind);
@@ -568,7 +597,12 @@ export function updateNode(
   if (input.pinned !== undefined) node.pinned = input.pinned;
   if (input.body !== undefined) node.body = input.body;
   if (input.appendBody !== undefined) {
-    node.body = node.body.trim() ? node.body.trim() + '\n\n' + input.appendBody : input.appendBody;
+    node.body = node.body.trim() ? node.body.trimEnd() + '\n\n' + input.appendBody : input.appendBody;
+  }
+  if (node.titleFromLabel) {
+    node.title = node.label;
+    // A new first-line H1 would otherwise become the title on reload.
+    if (/^\n*# ./.test(node.body)) delete node.titleFromLabel;
   }
   // A new kind, parent, blocker, or reopened status can close a wait cycle
   // through a goal; criticalPath throws on one, so nothing reaches disk.

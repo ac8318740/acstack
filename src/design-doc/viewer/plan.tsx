@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import type { AlignmentPack, PlanItem } from '../packs.js';
 import { hoursLeft, planBacklinks, readyItems, stillToDecide } from './doc-model.js';
@@ -35,13 +35,14 @@ function planModel({ pack, active }: Props) {
     return <span>{id}</span>;
   }
   function links(ids: string[]) {
-    return [...new Set(ids)].map((id, i) => <Fragment key={id}>{i > 0 && ', '}{reference(id)}</Fragment>);
+    if (ids.length === 1) return reference(ids[0]);
+    return <ul>{[...new Set(ids)].map(id => <li key={id}>{reference(id)}</li>)}</ul>;
   }
-  return { plan, goals, tasks, selected, ready, dependents, metadata, links };
+  return { plan, goals, tasks, selected, dependents, metadata, links };
 }
 
 export function PlanDocument(props: Props) {
-  const { plan, goals, selected, ready, dependents, metadata, links } = planModel(props);
+  const { plan, goals, selected, dependents, metadata, links } = planModel(props);
   if (selected) {
     const { answers, blockers } = planBacklinks(selected, props.pack);
     return <>
@@ -50,31 +51,29 @@ export function PlanDocument(props: Props) {
       {selected.summary && <p className="lead" data-annotate-type="task" data-annotate-id={selected.id}>{selected.summary}</p>}
       <dl className="facts planFacts">
         <dt>Progress</dt><dd>{metadata(selected)}</dd>
-        {answers && <><dt>Answers</dt><dd>{links([answers])}</dd></>}
+        {answers && <><dt>{goals.some(goal => goal.id === answers) ? 'Goal' : props.pack.graph.nodes.some(node => node.id === answers) ? 'Architecture' : 'Related to'}</dt><dd>{links([answers])}</dd></>}
         {blockers.length > 0 && <><dt>Depends on</dt><dd>{links(blockers)}</dd></>}
         {dependents.length > 0 && <><dt>Needed for</dt><dd>{links(dependents.map(item => item.id))}</dd></>}
       </dl>
       <a className="return" href="#plan">All plan items</a>
     </>;
   }
-  const groups = new Map(goals.map(goal => [goal.id, [] as PlanItem[]]));
+  const groups = new Map([...goals, ...props.pack.graph.nodes].map(target => [target.id, [] as PlanItem[]]));
   const other: PlanItem[] = [];
   for (const item of plan) (groups.get(item.answers ?? '') ?? other).push(item);
-  function section(items: PlanItem[], goal?: string) {
+  function section(items: PlanItem[], target?: string) {
     if (!items.length) return null;
-    return <section key={goal} className="planGroup">
-      <h2>{goal ? links([goal]) : goals.length ? 'Other work' : 'All work'}</h2>
-      {items.length !== plan.length && <p>{progress(items)}</p>}
+    return <section key={target} className="planGroup">
+      <h2>{target ? links([target]) : items.length === plan.length ? 'All work' : 'Other work'}</h2>
+      {items.length > 1 && items.length !== plan.length && <p>{progress(items)}</p>}
       <div className="rows">{items.map(item => <a key={item.id} href={`#${item.id}`}>
         <div><b>{item.title}</b>{metadata(item)}</div><ChevronRight size={16} aria-hidden="true" />
       </a>)}</div>
     </section>;
   }
   return <>
-    <div className="eyebrow">Implementation</div>
     <h1>Plan</h1>
     <p className="lead">{plan.length ? progress(plan) : 'No work planned yet.'}</p>
-    {ready.size > 0 && <p className="planReady"><b>Ready now: </b>{links([...ready].map(item => item.id))}</p>}
     {[...groups].map(([id, items]) => section(items, id))}
     {section(other)}
   </>;
@@ -140,8 +139,8 @@ export function PlanCanvas(props: Props) {
     {selected && <div className="planSummary">
       <h2>{selected.title}</h2>{metadata(selected)}
       {selected.summary && <p>{selected.summary}</p>}
-      {!!selected.blockedBy.length && <p>Depends on: {links(selected.blockedBy)}</p>}
-      {!!dependents.length && <p>Needed for: {links(dependents.map(item => item.id))}</p>}
+      {!!selected.blockedBy.length && <div>Depends on: {links(selected.blockedBy)}</div>}
+      {!!dependents.length && <div>Needed for: {links(dependents.map(item => item.id))}</div>}
     </div>}
     <div ref={viewport} className="planViewport" role="region" aria-label="Task dependency graph" tabIndex={0}><div className="planGraph" style={{ width, height, zoom: scale }}>
       <svg width={width} height={height} aria-hidden="true">

@@ -195,6 +195,7 @@ function toJson(node: GraphNode): Record<string, unknown> {
     mode: node.mode,
     kind: node.kind,
     label: node.label,
+    design: node.design,
     summary: node.summary ?? null,
     estimate: node.estimate ?? null,
     answers: node.answers ?? null,

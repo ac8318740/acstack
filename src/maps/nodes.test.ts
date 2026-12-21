@@ -210,6 +210,59 @@ describe('create', () => {
 });
 
 describe('read', () => {
+  it('keeps design data, Markdown, and tracking through edits without a title heading', () => {
+    const dir = mapDir(root, 'demo');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, '001-root.md'), '---\nkind: destination\nlabel: Demo\ndesign: {}\n---\n');
+    writeFileSync(join(dir, '002-app.md'), [
+      '---', 'kind: element', 'label: App', 'answers: 1', 'design:', '  kind: component',
+      '  connections: [{to: "003", label: "A: B"}]', '---', '', '    indented text', '', '## Details',
+    ].join('\n'));
+    expect(getNode(root, 'demo', '1')).toMatchObject({ title: 'Demo', body: '', design: {}, status: 'open', mode: 'hitl', blockedBy: [] });
+    const design = { kind: 'component', connections: [{ to: '003', label: 'A: B' }] };
+    const child = getNode(root, 'demo', '2');
+    expect(child).toMatchObject({ title: 'App', answers: '001', design, body: '    indented text\n\n## Details' });
+    updateNode(root, 'demo', '2', { status: 'resolved', mode: 'afk', pinned: true, appendBody: 'More' });
+    updateNode(root, 'demo', '2', { label: 'Client' });
+    expect(getNode(root, 'demo', '2')).toMatchObject({
+      title: 'Client', design, status: 'resolved', mode: 'afk', pinned: true, answers: '001', body: `${child.body}\n\nMore`,
+    });
+    updateNode(root, 'demo', '2', { title: 'Long title', body: '# Nested' });
+    expect(getNode(root, 'demo', '2')).toMatchObject({ title: 'Long title', design, body: '# Nested' });
+    expect(() => updateNode(root, 'demo', '2', { kind: 'work' })).toThrow(/design/);
+    expect(getNode(root, 'demo', '2').kind).toBe('element');
+  });
+
+  it.each([
+    ['kind: work\nstatus: open\nmode: afk\ndesign: {}', /design/],
+    ['kind: element\ndesign: null', /design/],
+    ['kind: element\ndesign: []', /design/],
+    ['kind: destination\ndesign: {}\nstatus: bad', /status/],
+    ['kind: destination\ndesign: {}\nmode: null', /mode/],
+    ['kind: work', /status/],
+  ] as const)('rejects invalid design or tracking fields: %s', (fields, error) => {
+    const dir = mapDir(root, 'demo');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, '001-bad.md'), `---\nlabel: Bad\n${fields}\n---\n# Bad\n`);
+    expect(() => loadNodes(root, 'demo')).toThrow(error);
+  });
+
+  it('infers omitted design provenance only from a unique root, independently of containment', () => {
+    const dir = mapDir(root, 'demo');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, '001-app.md'), '---\nkind: element\nlabel: App\nsummary: Runs jobs\ndesign: {kind: service}\n---\n');
+    expect(() => loadNodes(root, 'demo')).toThrow(/root/);
+    const destination = '---\nkind: destination\nlabel: Demo\ndesign: {}\n---\n';
+    writeFileSync(join(dir, '003-demo.md'), destination);
+    writeFileSync(join(dir, '002-worker.md'), '---\nkind: element\nlabel: Worker\ndesign: {kind: component, parent: 1}\n---\n');
+    const [app, worker] = loadNodes(root, 'demo');
+    expect(app).toMatchObject({ title: 'App', answers: '003', summary: 'Runs jobs', design: { kind: 'service' } });
+    expect(worker).toMatchObject({ answers: '003', design: { parent: 1 } });
+    expect(frontier(loadNodes(root, 'demo'))).toEqual([]);
+    writeFileSync(join(dir, '004-other.md'), destination);
+    expect(() => loadNodes(root, 'demo')).toThrow(/root/);
+  });
+
   it('coerces an unquoted numeric answers field back to a padded id', () => {
     createNode(root, 'demo', { title: 'Root', kind: 'destination', label: 'Root' });
     const dir = mapDir(root, 'demo');

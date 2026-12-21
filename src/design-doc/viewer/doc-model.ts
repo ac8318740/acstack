@@ -1,8 +1,15 @@
-import type { AlignmentPack, FlowStep, PlanItem } from '../packs.js';
+import type { AlignmentEdge, AlignmentNode, AlignmentPack, DesignFlow, DesignGoal, FlowStep, PlanItem } from '../packs.js';
+import { workflowOrder } from '../workflow-order.js';
 import type { Diagram } from './alignment-graph.js';
 
-// The design doc's reading model: hash routes, cross-link resolution, backlinks, canvas highlights, and the split.
+// The design doc's reading model: hash routes, cross-link resolution, backlinks, and canvas highlights.
 // Everything here is pure over the pack, so the views stay thin and the rules stay testable.
+
+// Use the complete architecture order, even when groups are collapsed or a workflow uses only two nodes.
+export function architectureRef(pack: AlignmentPack, id: string) {
+  const index = pack.graph.nodes.findIndex(node => node.id === id);
+  return index < 0 ? undefined : `A${index + 1}`;
+}
 
 export const TABS = ['overview', 'architecture', 'workflow', 'plan', 'review'] as const;
 export type Tab = typeof TABS[number];
@@ -89,6 +96,13 @@ export function highlightFor(id: string | undefined, pack: AlignmentPack): Highl
   return none;
 }
 
+// A flow can visit the same connection several times, including in reverse.
+export function traceConnection(pack: AlignmentPack, from: string, to: string, phase = 2) {
+  const edge = pack.graph.edges.find(e => e.fromNodeId === from && e.toNodeId === to && present(e, phase))
+    ?? pack.graph.edges.find(e => e.direction === 'bidirectional' && e.toNodeId === from && e.fromNodeId === to && present(e, phase));
+  return edge && { id: edge.id, reverse: edge.fromNodeId !== from };
+}
+
 export type VisibleHighlight = { nodes: Set<string>; edges: Set<string> };
 
 /** Project a highlight onto what the diagram draws: hidden elements light their visible container. Null when nothing lights. */
@@ -108,8 +122,6 @@ export function projectHighlight({ nodes, edges }: Highlight, diagram: Diagram):
   }
   return result;
 }
-
-type Doc = NonNullable<AlignmentPack['designDocument']>;
 
 /** What links back to an element: steps naming it, plan items answering it, and questions on it or its outgoing connections. */
 export function elementBacklinks(id: string, pack: AlignmentPack) {
@@ -151,31 +163,152 @@ export function hoursLeft(plan: PlanItem[]): string {
   return hours ? `${hours} h left, ${missing}` : missing;
 }
 
-export function atAGlance(doc: Doc | undefined, pack: AlignmentPack, answered: (id: string) => boolean) {
-  const plan = doc?.plan ?? [];
-  const work = plan.filter(item => item.kind === 'work');
-  return {
-    parts: pack.graph.nodes.length,
-    tasksDone: work.filter(item => item.status === 'done').length,
-    tasks: work.length,
-    hoursLeft: hoursLeft(plan),
-    // A decision can be both an open question and a plan item; count it once.
-    openDecisions: new Set([...(doc?.questions ?? []).filter(question => !answered(question.id)), ...plan.filter(stillToDecide)].map(entry => entry.id)).size,
-  };
-}
-
-// Pane share of the body width, from all reading pane to all canvas.
-export const SPLIT_PRESETS = [1, 0.75, 0.5, 0.25, 0] as const;
-
-/** `ArrowRight` moves to the next preset with more pane, `ArrowLeft` to the next with more canvas; other keys return undefined. */
-export function splitForKey(key: string, pane: number): number | undefined {
-  if (key === 'ArrowRight') return [...SPLIT_PRESETS].reverse().find(preset => preset > pane + 0.01) ?? 1;
-  if (key === 'ArrowLeft') return SPLIT_PRESETS.find(preset => preset < pane - 0.01) ?? 0;
-  return undefined;
-}
-
-/** A dragged divider position as a pane share; near either edge it snaps shut. */
-export const splitForDrag = (x: number, left: number, width: number) => {
-  const share = width > 0 ? (x - left) / width : 0.5;
-  return share < 0.08 ? 0 : share > 0.92 ? 1 : Math.round(share * 1000) / 1000;
+type Journey = NonNullable<AlignmentPack['workflows']>[number];
+type Entry = NonNullable<AlignmentPack['structure']>[number];
+export type Page = {
+  id: string;
+  title: string;
+  summary: string;
+  parent?: string;
+  kind?: string;
+  change?: AlignmentNode['change'];
+  pack?: AlignmentPack;
+  document?: AlignmentPack['designDocument'];
+  goal?: DesignGoal;
+  task?: PlanItem;
+  flow?: DesignFlow;
+  flowStep?: FlowStep;
+  node?: AlignmentNode;
+  connections?: AlignmentEdge[];
+  workflow?: Journey;
+  sequence?: Page[];
+  step?: Journey['steps'][number];
+  order?: { number: string; after: string[] };
+  entry?: Entry;
+  children: Page[];
 };
+
+const kinds = { actor: 'Actor', store: 'Store', component: 'Component', service: 'Service', application: 'Application', 'external-system': 'External system' };
+
+export function buildPages(pack: AlignmentPack): Map<string, Page> {
+  const pages = new Map<string, Page>();
+  function add(page: Omit<Page, 'children'>) {
+    pages.set(page.id, { ...page, children: [] });
+  }
+  const { designDocument: document, graph, workflows, structure, summaries } = pack;
+  add({ id: 'brief', title: 'Design brief', summary: document?.summary ?? '', document, pack });
+  const goals = new Set(document?.goals?.map(goal => goal.id));
+  for (const goal of document?.goals ?? []) {
+    add({ id: goal.id, title: goal.label, summary: goal.summary, parent: goal.parent && goals.has(goal.parent) ? goal.parent : 'brief', goal });
+  }
+  if (workflows?.length || document?.flows?.length) add({ id: 'workflows', title: 'Flows', summary: summaries?.workflows ?? '' });
+  add({ id: 'architecture', title: 'Architecture', summary: summaries?.architecture ?? '' });
+  const groups = new Map(graph.groups.map(group => [group.id, group]));
+  for (const node of graph.nodes) {
+    const group = groups.get(node.groupId);
+    const owner = group?.ownerNodeId === node.id ? groups.get(group.parentGroupId ?? '') : group;
+    add({ id: node.id, title: node.label, summary: node.summary, parent: owner?.ownerNodeId ?? 'architecture', node,
+      kind: node.elementKind && kinds[node.elementKind], change: node.change ?? (node.before && 'changed'), connections: [] });
+  }
+  for (const edge of graph.edges) {
+    pages.get(edge.fromNodeId)?.connections?.push(edge);
+    if (edge.toNodeId !== edge.fromNodeId) pages.get(edge.toNodeId)?.connections?.push(edge);
+  }
+  if (pages.has('workflows')) {
+    for (const workflow of workflows ?? []) {
+      add({ ...workflow, parent: 'workflows', workflow });
+      const order = workflowOrder(workflow.steps);
+      for (const step of workflow.steps) add({
+        id: step.id, title: step.title, summary: step.summary === step.title ? '' : step.summary,
+        parent: step.parent ?? workflow.id, step, order: order.get(step.id), change: workflow.change,
+      });
+    }
+    // A released flow can have the same ID as a section, e.g. "plan".
+    function addSteps(steps: FlowStep[], parent: string) {
+      for (const flowStep of steps) {
+        const id = `flow:${flowStep.id}`;
+        add({ id, title: flowStep.title, summary: '', parent, flowStep });
+        if (flowStep.steps) addSteps(flowStep.steps, id);
+      }
+    }
+    for (const flow of document?.flows ?? []) {
+      const id = `flow:${flow.id}`;
+      add({ id, title: flow.name, summary: '', parent: 'workflows', flow });
+      addSteps(flow.steps, id);
+    }
+  }
+  if (structure?.length) {
+    add({ id: 'code', title: 'Code structure', summary: summaries?.code ?? '' });
+    for (const entry of structure) add({ id: entry.id, title: entry.name, parent: entry.parent, summary: entry.summary,
+      kind: entry.kind, change: entry.change ?? (entry.before && 'changed'), entry });
+  }
+  if (document?.plan?.length) {
+    add({ id: 'plan', title: 'Plan', summary: '' });
+    for (const task of document.plan) add({ id: task.id, title: task.title, summary: task.summary ?? '', parent: 'plan', task });
+  }
+  // Parent order in the map is independent of containment.
+  for (const page of pages.values()) if (page.parent) pages.get(page.parent)?.children.push(page);
+  // Playback follows source order, including nested steps. The tree shows containment instead.
+  for (const page of pages.get('workflows')?.children ?? []) {
+    page.sequence = page.flow ? flowSteps(page.flow.steps).map(step => pages.get(`flow:${step.id}`)!)
+      : page.workflow!.steps.map(step => pages.get(step.id)!);
+  }
+  // Descendants disappear with their container, even if their own metadata changed.
+  for (const page of pages.values()) if (page.node) {
+    const container = trail(pages, page).find(part => part.change === 'added' || part.change === 'removed');
+    if (container) page.change = container.change;
+  }
+  return pages;
+}
+
+export function trail(pages: Map<string, Page>, active: Page) {
+  const path = [active];
+  while (path[0].parent) {
+    const parent = pages.get(path[0].parent);
+    if (!parent || path.includes(parent)) break;
+    path.unshift(parent);
+  }
+  return path;
+}
+export const present = (page: Pick<Page, 'change'>, phase: number) => !(phase === 0 && page.change === 'added' || phase === 1 && page.change === 'removed');
+export const title = (page: Page, phase: number) => phase === 0 ? page.entry?.before?.name ?? page.title : page.title;
+export const summary = (page: Page, phase: number) => phase === 0 ? page.entry?.before?.summary ?? page.node?.before?.summary ?? page.summary : page.summary;
+
+export function stepElements(page: Page) {
+  return page.step?.from && page.step.to ? [page.step.from, page.step.to] : page.flowStep?.elements ?? [];
+}
+
+export function traceStops(flow: Page | undefined, pages: Map<string, Page>, pack: AlignmentPack, phase: number) {
+  if (!flow || !present(flow, phase)) return [];
+  const version = flow.change === 'added' ? 1 : flow.change === 'removed' ? 0 : phase;
+  return (flow.sequence ?? []).flatMap(page => {
+    const endpoints = stepElements(page);
+    if (!page.step || !endpoints.length) return [];
+    const connection = traceConnection(pack, endpoints[0], endpoints[1], version);
+    if (!connection) return [];
+    const { number, after } = page.order!;
+    const parallel = pages.get(page.parent!)!.children.filter(other => other !== page &&
+      other.order?.after.length === after.length && other.order.after.every(id => after.includes(id)));
+    return [{ page, connection, label: `${number}. ${page.title}`, endpoints, parallel }];
+  });
+}
+
+export function pageRoute(hash: string, pages: Map<string, Page>, pack: AlignmentPack) {
+  const direct = pages.get(decodeId(hash));
+  if (direct) return { active: direct };
+  const route = parseRoute(hash, pack);
+  const id = route.tab === 'workflow' ? (route.id ? `flow:${route.id}` : 'workflows') : route.id ?? route.tab;
+  return { active: pages.get(id) ?? pages.get('brief')!, reviewRoute: route.tab === 'review' ? route : undefined };
+}
+
+export function codePath(pages: Map<string, Page>, page: Page, phase: number) {
+  return trail(pages, page).slice(1).map(part => title(part, phase)).join('');
+}
+export function references(entry: Entry, version: number, field: 'elements' | 'steps') {
+  return (version === 0 ? entry.before?.[field] : undefined) ?? entry[field] ?? [];
+}
+
+export function hasDiagram(page: Page) {
+  return Boolean(page.id === 'architecture' || page.node || page.workflow || page.step ||
+    page.flowStep?.elements.length || page.flowStep?.edges.length || page.id === 'plan' || page.task || page.id === 'code' || page.entry);
+}

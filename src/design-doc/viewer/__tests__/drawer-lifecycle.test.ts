@@ -618,7 +618,7 @@ it('lists approval blockers in a modal that links to each one, and sends capture
     blockers = [blocker];
     await act(() => Promise.resolve(handlers(button('Re-approve')!).onClick!()));
     expect(posts.at(-1)).toEqual({ lock: 'app', capture: { variant: 'compact' }, expected });
-    expect(button('Review 1 question')!.attributes['data-primary']).toBe('false');
+    expect(button('Review 1 question')!.attributes['data-primary']).toBe('true');
     act(() => handlers(button('Review 1 question')!).onClick!());
     expect(onReview).toHaveBeenCalledOnce();
     expect(posts).toHaveLength(1);

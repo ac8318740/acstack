@@ -1,121 +1,72 @@
-# Element and design-wide config
+# Describe a component on the architecture diagram
 
-Reference for [SKILL.md](SKILL.md): the YAML an element node and the root carry, and how to write each field.
+Give each person, system, or component one `kind: element` node. In the [small example](SKILL.md#write-a-small-design-on-the-files-tracker), `Reader` and `Catalog` are labels on the diagram. Their summaries explain what each does.
 
-## Element config
+## Name the component and its interfaces
 
-- Put the element's config in one collapsed block, so the node stays readable on GitHub:
-
-````markdown
-<details>
-<summary>Design element</summary>
+Put these fields under the node's `design` on the files tracker or in the [collapsed element block](map-config.md#github-and-existing-maps) on GitHub. This example describes a store:
 
 ```yaml
-kind: store            # actor | component | application | service | store | external-system
-parent: "003"          # optional: the element that contains this one
-location: PostgreSQL on Supabase  # required on a store or external system
+kind: store
+alias: orders
+location: PostgreSQL on Supabase, shop.sales
 technology: [PostgreSQL]
-interfaces: [Orders query]
-icon: database
-change: added          # optional: added | changed | removed, against the current system
-tables:                # optional, stores only: the database tables this store holds
-    - name: orders
-      summary: One row per checkout
-      columns:
-          - {name: id, type: uuid, key: primary}
-          - {name: customer_id, type: uuid, references: customers.id}
-          - {name: status, type: text, notes: "pending, paid, or shipped"}
-          - {name: shipped_at, type: timestamptz, nullable: true}
-    - name: customers
-      summary: One row per customer
-      columns:
-          - {name: id, type: uuid, key: primary}
+interfaces: [{id: find-orders, name: Read shop.sales.orders}]
+tables:
+  - name: orders
+    summary: One row per checkout
+    columns:
+      - {name: id, type: uuid, key: primary}
+      - {name: customer_id, type: uuid, references: customers.id}
+      - {name: status, type: text, notes: "pending, paid, or shipped"}
+      - {name: shipped_at, type: timestamptz, nullable: true}
+  - name: customers
+    summary: One row per customer
+    columns:
+      - {name: id, type: uuid, key: primary}
 ```
-</details>
-````
 
-- Choose `kind` by responsibility:
-    - `actor` for a person or autonomous participant outside the system, `external-system` for another system
-    - `application` for user-facing software, `service` for software serving callers
-    - `store` for persisted data, `component` for an internal part such as a built-in agent
-- Give every `store` and `external-system` a `location` naming its technology and where it lives (for example "PostgreSQL on Supabase" or "Stripe API")
-- List platforms, packages, and libraries in `technology`. Existing `tech` lists also work. Name operations and contracts in `interfaces`, separate from the ways users reach the software (`channels`)
-- Optionally choose a supported `icon` such as `server`, `database`, `user-round`, `terminal`, or `panels-top-left`. Omit it when the default fits
-- Describe a database store's tables in `tables`
-    - Each column needs a `name` and `type`; add `key: primary`, `nullable: true`, `references: <table>.<column>`, and `notes` where they help
-    - Table names are unique across the design, so a `references` value names one column; `--check` fails on one that names nothing
-- Keep the top level to seven elements or fewer; nest related elements under a parent
-- Name elements and connections with plain, specific words the reviewer already uses, such as "Order files" rather than "Persistence layer"
-    - Keep sequence in `workflows` so several journeys can reuse a connection
-- For an existing system, mark affected elements, connections, workflows, and code entries with `change: added`, `changed`, or `removed`. Leave unchanged items unmarked
-    - Give proposed values directly. For changed elements, put previous values of `summary`, `technology`, or `interfaces` in `before`
-    - Keep removed items and links for comparison. Check that each version makes sense on its own
-- Use `parent` only for genuine containment, not dependencies or shared concerns
-    - Each component represents one entity, shown as either a collapsed card or an expanded container, never both
-    - Let nesting express containment without a duplicate "Contains" arrow
-    - Never connect an ancestor and its descendant; nesting already expresses containment
-    - Show interactions between the responsible components rather than between a container and its contents
-- Declare each connection once, on the element that acts
-    - Read every arrow as source → verb → target: `Checkout CLI → Reads → Order files`
-    - Reading files points from the reader to the store, not along the returned data
-    - Use a second connection, declared on the other element, when the opposite action needs a different label
-    - Use `bidirectional` only when the same label describes both directions
-- Use `channels` for software interfaces: `web`, `mobile`, `desktop`, `cli`, `agent`, `email`, `sms`, and `voice`
-    - Put interface labels on the software that provides them, not on an actor that uses them
-- Reference elements by node id. Quote ids so YAML keeps them as text
-- Keep peer elements at comparable levels of abstraction, and model only real entities
-- Put supporting explanations under nested, literal Markdown headings that name their contents
-    - Each level summarizes its children; keep the opening synthesis before the first heading so it stays visible
-    - The viewer folds H1-H6 sections through the next same-level or higher-level heading; skipped levels nest under the nearest parent
-- Element and root prose support Markdown, GFM tables, fenced Mermaid diagrams, and nested `<details>` sections
-    - Leave blank lines around Markdown inside HTML disclosure sections
-    - Mermaid renders offline in an isolated frame; scripts and unsafe HTML are stripped
+Choose `design.kind` by responsibility:
 
-### Mocks on an element
+| Kind | What it represents | What to put in `location` |
+| --- | --- | --- |
+| `actor` | A person or autonomous participant outside the system | Usually omit |
+| `external-system` | Someone else's system | Required: provider and interface |
+| `application` | User-facing software | Where it runs |
+| `service` | Software serving callers | Where it runs |
+| `component` | An internal part such as a built-in agent | Module or entry point |
+| `store` | Persisted data | Required: platform, database, and schema, or storage service and bucket, directory, or device scope |
 
-Give each new or retained interface this design builds (`web`, `mobile`, `desktop`, or `cli`) an entry under `mocks:`. For a loose element, `--check` fails without it. See [mocks.md](mocks.md) for file rules, examples, and sample data.
+Use verified names or clearly proposed ones. Never guess missing identifiers or include credentials. Keep the label short and concrete (e.g., "Order files"). Give the card one sentence explaining its responsibility. Put technical facts in their own fields:
 
-## Design-wide config on the root
+- Use a unique `alias` such as `orders` in design references, or quote a node number such as `"003"`. Keep node numbers in tracker links and Markdown links.
+- List platforms, packages, and libraries in `technology`. Existing `tech` lists also work. The overview shows location and table names. Without a location it shows interfaces or, failing that, technology.
+- For each operation in `interfaces`, give a stable `id` and a readable `name`. Use the ID in `via` on a workflow step. Keep it unique across the two endpoints. For a plain string interface, `via` must match that string exactly.
+- The icon defaults to the role or channel. Override `icon` only when another symbol such as `server`, `database`, `user-round`, `terminal`, or `panels-top-left` fits better.
+- Only stores take `tables`. Give each column a `name` and `type`. Add `key: primary`, `nullable: true`, `references: <table>.<column>`, and `notes` where helpful. Keep table names unique across the design. `--check` rejects missing reference targets.
 
-The root's title, summary, and body form the brief. Put worked examples and shared requirements in its single `Design doc` block. Add [summaries, directed workflows, and code structure](map-config.md) in that same block.
+## Show containment and interactions
 
-````markdown
-<details>
-<summary>Design doc</summary>
+Aim for seven or fewer top-level elements. Keep peers at comparable levels of detail. Use `parent` only for genuine containment. A component appears as a collapsed card or an expanded container. Never connect an ancestor to its descendant. Nesting already shows containment.
+
+Declare each connection once, on the element that acts. For example, a checkout service can declare:
 
 ```yaml
-flows:
-    - id: checkout
-      name: A customer places an order
-      example: Priya buys two mugs and pays by card.
-      steps:
-          - title: Priya presses Pay
-            elements: ["002", "004"]   # who acts; the diagram lights them and the arrow between them
-            data: Cart with 2 mugs, total £24
-          - title: The checkout service records the order
-            elements: ["004", "005"]
-            steps:                     # optional detail, up to three levels deep
-                - title: Inserts a pending row in orders
-                  elements: ["005"]
-concerns:
-    - id: offline-review
-      name: Offline review
-      elements: ["007", "008"]
-      requirement: Reviewers can inspect the design without uploading project details.
-      response: The server embeds validated graph data with bundled browser assets.
+connections:
+  - {to: orders, direction: one-way, label: Reads orders from}
 ```
-</details>
-````
 
-- Name at least two affected elements per concern
-- Keep kind, concern, and channel separate: what an entity is, what requirement spans entities, and how interactions occur
+- Read the arrow as source → verb → target. Check the label on its own, too. Use a complete action such as "Reads orders" rather than "Reads from the".
+- Reading points from the reader to the store, regardless of which way the data returns. Connect the components that interact. Keep sequence in [workflows](map-config.md) so several journeys can reuse a connection.
+- Use a second connection on the other element when the opposite action needs a different label. Use `bidirectional` only when the same label fits both directions.
+- For an existing system, [compare before and after](map-config.md#compare-before-and-after).
 
-## Worked examples with `flows`
+## Show the interface
 
-Each flow walks one concrete case through the design, so the reader sees every hand-off.
+List `channels` on the software that provides them: `web`, `mobile`, `desktop`, `cli`, `agent`, `email`, `sms`, or `voice`. Give each new or retained interface this design builds (`web`, `mobile`, `desktop`, or `cli`) an entry under `mocks`. For a loose element, `--check` fails without it. See [mocks.md](mocks.md) for file rules, examples, and sample data.
 
-- Make `example` a real case with names and values, not a category ("Priya buys two mugs", not "a user makes a purchase")
-- Give each step a plain `title` that names who does what, the `elements` that act, and the `data` that moves
-- Keep the top level to the steps a newcomer needs; nest the mechanics under `steps`
-- Steps are numbered by position, so link to one as `#<flow>.<n>`, for example `[payment](#checkout.2)`
-- Add a flow for each journey a reviewer would ask about; one good flow beats three thin ones
+## Add supporting detail
+
+Keep the opening synthesis before the first heading so it stays visible. Use nested, literal Markdown headings. Each level summarizes its children. The brief shows headings and text together. In element details, the viewer folds each heading through the next same-level or higher-level heading.
+
+Root and element prose support Markdown, GitHub-style tables, fenced Mermaid diagrams, and nested `<details>` sections. Leave blank lines around Markdown inside HTML disclosures. Mermaid renders offline in an isolated frame. The viewer strips scripts and unsafe HTML.

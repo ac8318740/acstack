@@ -35,10 +35,10 @@ const SEEDED_SLACK = 1.1;
 
 export type PlacedDiagram = Diagram & { bands: Record<string, number> };
 
-type Link = { from: string; to: string; label: { main: number; cross: number } };
+type Link = { from: string; to: string; pair: string; label: { main: number; cross: number } };
 // One container's children, ranked along the flow; order inside a rank is decided per layout.
-type Ranked = { ranks: string[][]; links: Link[]; gaps: number[] };
-type Layout = { width: number; height: number; bands: number; at: Map<string, Point> };
+type Ranked = { ranks: string[][]; links: Link[]; gaps: number[]; external: Map<string, { in: number; out: number }> };
+type Layout = { width: number; height: number; bands: number; at: Map<string, Point>; outputs?: Map<string, string> };
 type Placed = { nodes: DiagramNode[]; bands: Record<string, number> };
 type Need = { before: string; after: string; gap: number };
 
@@ -51,7 +51,7 @@ type Need = { before: string; after: string; gap: number };
  * across it. The result is never more than 5% wider or taller than a fresh layout (8% when only the
  * order is kept as a starting point); past that it is the fresh layout, so repeated toggles cannot grow it.
  */
-export function placeDiagram(projection: Diagram, measured: MeasuredGeometry, orientation: DiagramOrientation, previous?: { bands?: Record<string, number>; nodes?: DiagramNode[] }): PlacedDiagram {
+export function placeDiagram(projection: Diagram, measured: MeasuredGeometry, orientation: DiagramOrientation, previous?: { bands?: Record<string, number>; nodes?: DiagramNode[] }, wrap = true): PlacedDiagram {
   const horizontal = orientation === 'left-to-right';
   const byId = new Map(projection.nodes.map(node => [node.id, node]));
   const parentOf = (id: string): string => {
@@ -74,7 +74,6 @@ export function placeDiagram(projection: Diagram, measured: MeasuredGeometry, or
   };
   const edges = projection.edges.filter(edge => byId.has(edge.source) && byId.has(edge.target));
   const own = (id: string) => measured.nodes[id] ?? { width: byId.get(id)!.width, height: byId.get(id)!.height };
-  const header = (id: string) => own(id).height;
   const main = (size: { width: number; height: number }) => (horizontal ? size.width : size.height);
   const cross = (size: { width: number; height: number }) => (horizontal ? size.height : size.width);
 
@@ -96,7 +95,7 @@ export function placeDiagram(projection: Diagram, measured: MeasuredGeometry, or
       if (to && !from) external.set(to, { in: (external.get(to)?.in ?? 0) + 1, out: external.get(to)?.out ?? 0 });
       if (from && to && from !== to) {
         const label = measured.labels[edge.id] ?? { width: 0, height: 0 };
-        links.push({ from, to, label: { main: main(label), cross: cross(label) } });
+        links.push({ from, to, pair: [edge.source, edge.target].sort().join(' '), label: { main: main(label), cross: cross(label) } });
       }
     }
     ranked.set(container, rankChildren(kidsOf.get(container) ?? [], links, external));
@@ -104,33 +103,50 @@ export function placeDiagram(projection: Diagram, measured: MeasuredGeometry, or
 
   // Lays out every container deepest first, ordering each rank by `key` where one is known.
   const layoutAll = (key: Map<string, number>, places: typeof was, centred = false, anchor: Anchor = 'stretch') => {
-    const size = new Map<string, { width: number; height: number }>();
+    const size = new Map<string, Pick<DiagramNode, 'width' | 'height' | 'headerWidth' | 'headerHeight'>>();
     const layouts = new Map<string, Layout>();
     const layout = (container: string) => {
       for (const kid of kidsOf.get(container) ?? []) {
         if (!isContainer(kid)) { size.set(kid, own(kid)); continue; }
         layout(kid);
         const inner = layouts.get(kid)!;
-        size.set(kid, { width: Math.max(own(kid).width, inner.width + 2 * PAD), height: header(kid) + inner.height + 2 * PAD });
+        const width = Math.max(own(kid).width, inner.width + 2 * PAD);
+        // Measure conservatively, then reserve the full row so arrows clear the right-aligned toggle.
+        let header = own(kid);
+        for (const option of measured.nodes[kid]?.headers ?? []) {
+          if (option.width <= width && option.height <= header.height) header = { ...option, width };
+        }
+        size.set(kid, { width, height: header.height + inner.height + 2 * PAD, headerWidth: header.width, headerHeight: header.height });
       }
       const sized = (id: string) => ({ main: main(size.get(id)!), cross: cross(size.get(id)!) });
-      layouts.set(container, wrapRanks(ranked.get(container)!, sized, key, horizontal, previous?.bands?.[container], isContainer, centred, places, anchor));
+      layouts.set(container, wrapRanks(ranked.get(container)!, sized, key, horizontal, previous?.bands?.[container], isContainer, centred, places, anchor, wrap));
     };
     layout('');
-    const placed: DiagramNode[] = [];
+    const placed = new Map<string, DiagramNode>();
     const position = (container: string, x: number, y: number) => {
-      const { at } = layouts.get(container)!;
+      const { at, outputs } = layouts.get(container)!;
       for (const kid of kidsOf.get(container) ?? []) {
         const node: DiagramNode = { ...byId.get(kid)!, x: x + at.get(kid)!.x, y: y + at.get(kid)!.y, ...size.get(kid)! };
-        placed.push(node);
+        placed.set(kid, node);
         if (isContainer(kid)) {
-          node.headerHeight = header(kid);
-          position(kid, node.x + PAD, node.y + header(kid) + PAD);
+          position(kid, node.x + PAD, node.y + node.headerHeight! + PAD);
         }
+      }
+      // Align an external leaf with the card that calls it, staying inside its group's column.
+      const axis = horizontal ? 'x' : 'y';
+      for (const [group, leaf] of outputs ?? []) {
+        if (!isContainer(group) || isContainer(leaf)) continue;
+        const sources = new Set(edges.filter(edge => edge.target === leaf).map(edge => edge.source));
+        if (sources.size !== 1) continue;
+        const source = placed.get([...sources][0]);
+        const frame = placed.get(group)!, target = placed.get(leaf)!;
+        if (!source || main(target) > main(frame)) continue;
+        const start = source[axis] + (main(source) - main(target)) / 2;
+        target[axis] = Math.max(frame[axis], Math.min(start, frame[axis] + main(frame) - main(target)));
       }
     };
     position('', 0, 0);
-    return { nodes: placed, bands: Object.fromEntries([...layouts].map(([id, placedLayout]) => [id, placedLayout.bands])) };
+    return { nodes: [...placed.values()], bands: Object.fromEntries([...layouts].map(([id, placedLayout]) => [id, placedLayout.bands])) };
   };
 
   // Barycentre sweeps over the whole diagram: each node is ordered by where its neighbours sit,
@@ -168,7 +184,7 @@ export function placeDiagram(projection: Diagram, measured: MeasuredGeometry, or
   // Kept places (each way of resizing a card), kept order, and the previous order as a start, in that order of
   // preference; the one keeping the most cards on their previous sides of each other wins, and a fresh layout when
   // none stays near a fresh layout's size.
-  const fresh = placeDiagram(projection, measured, orientation, { bands: previous.bands });
+  const fresh = placeDiagram(projection, measured, orientation, { bands: previous.bands }, wrap);
   const extent = (nodes: DiagramNode[]) => [Math.max(...nodes.map(node => node.x + node.width)) - Math.min(...nodes.map(node => node.x)), Math.max(...nodes.map(node => node.y + node.height)) - Math.min(...nodes.map(node => node.y))];
   const tries: [() => Placed, number][] = [
     ...ANCHORS.map((anchor): [() => Placed, number] => [() => arrange(was, seed, anchor), FIT_SLACK]),
@@ -228,13 +244,13 @@ function rankChildren(kids: string[], links: Link[], external: Map<string, { in:
     const widest = stackedLabels(touching, 'main');
     return Math.max(RANK_GAP, widest ? widest + 2 * LABEL_MARGIN : 0, (passing.length + 1) * LANE + 2 * 8);
   });
-  return { ranks, links, gaps };
+  return { ranks, links, gaps, external };
 }
 
 // Wraps the ranks into bands and keeps the band count that fits the screen best, or the previous
 // count while it stays within the slack. Each child sits across the flow at the average centre of
 // its already placed neighbours, in `key` order where known.
-function wrapRanks({ ranks, links, gaps }: Ranked, size: (id: string) => { main: number; cross: number }, key: Map<string, number>, horizontal: boolean, keep: number | undefined, isGroup: (id: string) => boolean, centred: boolean, was: Map<string, { centre: number; size: number }>, anchor: Anchor): Layout {
+function wrapRanks({ ranks, links, gaps, external }: Ranked, size: (id: string) => { main: number; cross: number }, key: Map<string, number>, horizontal: boolean, keep: number | undefined, isGroup: (id: string) => boolean, centred: boolean, was: Map<string, { centre: number; size: number }>, anchor: Anchor, wrap: boolean): Layout {
   const neighbours = new Map<string, string[]>();
   for (const { from, to } of links) {
     neighbours.set(from, [...(neighbours.get(from) ?? []), to]);
@@ -243,13 +259,13 @@ function wrapRanks({ ranks, links, gaps }: Ranked, size: (id: string) => { main:
   const rankOf = new Map(ranks.flatMap((members, index) => members.map(id => [id, index] as const)));
   // A link that skips ranks gets an empty slot in each rank it passes, ordered and placed like a card in line
   // with its nearer end, so the arrow can run straight through instead of round the whole rank.
-  const slots = new Map<string, { near: string; key?: number }>();
+  const slots = new Map<string, { near: string; far: string; key?: number }>();
   const members = ranks.map(rank => [...rank]);
   links.forEach(({ from, to }, n) => {
     const a = rankOf.get(from)!, b = rankOf.get(to)!;
     for (let r = Math.min(a, b) + 1; r < Math.max(a, b); r++) {
       const kf = key.get(from), kt = key.get(to), id = `\u0000${n}:${r}`;
-      slots.set(id, { near: a < b ? from : to, key: kf === undefined || kt === undefined ? undefined : kf + ((kt - kf) * (r - a)) / (b - a) });
+      slots.set(id, { near: a < b ? from : to, far: a < b ? to : from, key: kf === undefined || kt === undefined ? undefined : kf + ((kt - kf) * (r - a)) / (b - a) });
       members[r].push(id);
     }
   });
@@ -270,6 +286,7 @@ function wrapRanks({ ranks, links, gaps }: Ranked, size: (id: string) => { main:
   const layoutBands = (bands: number) => {
     const perBand = Math.ceil(ranks.length / bands);
     const at = new Map<string, Point>();
+    const bandOf = (id: string) => Math.floor(rankOf.get(id)! / perBand);
     let crossOffset = 0, mainMax = 0;
     const reversed: string[] = [];
     for (let first = 0; first < ranks.length; first += perBand) {
@@ -306,6 +323,9 @@ function wrapRanks({ ranks, links, gaps }: Ranked, size: (id: string) => { main:
           let next = keep ? -Infinity : 0, last: { id: string; end: number } | undefined;
           const keys = new Map(members[index].map(id => [id, sortKey(id)]));
           for (const id of [...members[index]].sort((a, b) => keys.get(a)! - keys.get(b)!)) {
+            // A link turning into another band never runs straight through these ranks.
+            const slot = slots.get(id);
+            if (slot && bandOf(slot.near) !== bandOf(slot.far)) continue;
             const { main, cross } = sizeOf(id);
             const want = kept.has(id) ? kept.get(id)! * squeeze : ideal(id);
             let start = Math.max(next, want === undefined ? Math.max(next, 0) : want - cross / 2);
@@ -321,7 +341,7 @@ function wrapRanks({ ranks, links, gaps }: Ranked, size: (id: string) => { main:
             if (want === undefined && !slots.has(id)) (unanchored[index] ??= []).push(id);
             next = slots.has(id) ? start + LANE : start + cross + CARD_GAP + (before ? 0 : room);
             crossMax = Math.max(crossMax, start + cross);
-            const along = mainAt + (width - main) / 2;
+            const along = wrap ? mainAt + (width - main) / 2 : mainAt;
             at.set(id, horizontal ? { x: along, y: start } : { x: start, y: along });
           }
           mainAt += width + (index < first + perBand - 1 ? gaps[index] : 0);
@@ -382,12 +402,24 @@ function wrapRanks({ ranks, links, gaps }: Ranked, size: (id: string) => { main:
       if (horizontal) point.x = mainMax - point.x - sizeOf(id).main;
       else point.y = mainMax - point.y - sizeOf(id).main;
     }
+    // A lone shared destination can sit under either parent. Leave the busier exit clear.
+    const last = ranks.at(-1)!;
+    if (external.size && last.length === 1 && (ranks.length - 1) % perBand === 0) {
+      const id = last[0], axis = horizontal ? 'x' : 'y';
+      const parents = links.filter(link => link.to === id && bandOf(link.from) === bandOf(id) - 1);
+      const exits = (link: Link) => external.get(link.from)?.out ?? 0;
+      if (parents.length > 1 && Math.min(...parents.map(exits)) < Math.max(...parents.map(exits))) {
+        const { from } = parents.sort((a, b) => exits(a) - exits(b))[0];
+        const start = at.get(from)![axis] + (size(from).main - size(id).main) / 2;
+        at.get(id)![axis] = Math.max(0, Math.min(start, mainMax - size(id).main));
+      }
+    }
     const width = horizontal ? mainMax : crossOffset, height = horizontal ? crossOffset : mainMax;
-    const bandOf = (id: string) => Math.floor(rankOf.get(id)! / perBand);
     const split = links.filter(link => bandOf(link.from) !== bandOf(link.to)).length;
     return { width, height, bands, at, score: screenFit(width, height) * (1 + CROSS_BAND_COST * split) };
   };
   if (!ranks.length) return { width: 0, height: 0, bands: 1, at: new Map() };
+  if (!wrap) return layoutBands(1);
   // A band holds at least two ranks: a band of one rank turns every arrow back.
   // Band counts sharing a ranks-per-band share one layout.
   const byPerBand = new Map<number, ReturnType<typeof layoutBands>>();
@@ -396,9 +428,62 @@ function wrapRanks({ ranks, links, gaps }: Ranked, size: (id: string) => { main:
     if (!byPerBand.has(perBand)) byPerBand.set(perBand, layoutBands(bands));
     return { ...byPerBand.get(perBand)!, bands };
   });
+  const grid = terminalGrid(ranks, links, size, horizontal);
+  if (grid) options.push(grid);
   const best = options.reduce((winner, option) => (option.score < winner.score ? option : winner));
-  const kept = keep ? options[keep - 1] : undefined;
+  const kept = options.filter(option => option.bands === keep).sort((a, b) => a.score - b.score)[0];
   return kept && kept.score <= best.score * KEEP_BANDS_SLACK ? kept : best;
+}
+
+// When a chain branches into independent outputs, give each output the column of its source.
+// Otherwise a side branch stacks beside the next stage and leaves a hole in the final band.
+function terminalGrid(ranks: string[][], links: Link[], size: (id: string) => { main: number; cross: number }, horizontal: boolean) {
+  const sources = new Set(links.map(link => link.from));
+  const chain = ranks.map(rank => rank.filter(id => sources.has(id))).filter(rank => rank.length);
+  const ends = ranks.flat().filter(id => !sources.has(id));
+  if (ends.length < 2 || chain.length < ends.length || chain.some(rank => rank.length !== 1)) return;
+  const columns = ends.length;
+  const spine = chain.flat();
+  const outputs = new Map<string, string>();
+  for (const id of ends) {
+    const parents = new Set(links.filter(link => link.to === id).map(link => link.from));
+    const [parent] = parents;
+    if (parents.size !== 1 || outputs.has(parent) || !spine.slice(-columns).includes(parent)) return;
+    outputs.set(parent, id);
+  }
+  const rows: string[][] = [];
+  for (let end = spine.length; end > 0; end -= columns) rows.unshift(spine.slice(Math.max(0, end - columns), end));
+  rows.forEach((row, index) => { if (index % 2) row.reverse(); });
+  rows.push(rows.at(-1)!.map(id => outputs.get(id)!));
+  const rowOf = new Map(rows.flatMap((row, index) => row.map(id => [id, index] as const)));
+  const split = links.filter(link => rowOf.get(link.from) !== rowOf.get(link.to));
+  const at = new Map<string, Point>();
+  let depth = 0, breadth = 0;
+  const inRow = links.filter(link => rowOf.get(link.from) === rowOf.get(link.to));
+  const tracks = ends.map((_, column) => {
+    const ids = rows.flatMap(row => row.slice(column, column + 1));
+    const width = Math.max(...ids.map(id => size(id).main));
+    const between = inRow.filter(link => ids.includes(link.from) || ids.includes(link.to));
+    if (column) breadth += Math.max(RANK_GAP, stackedLabels(between, 'main', true) + 2 * LABEL_MARGIN);
+    breadth += width;
+    return { start: breadth - width, width };
+  });
+  rows.forEach((row, index) => {
+    const entering = split.filter(link => rowOf.get(link.to) === index);
+    if (index) depth += Math.max(BAND_GAP, stackedLabels(entering, 'cross') + 2 * LABEL_MARGIN, (entering.length + 1) * LANE + 16);
+    row.forEach((id, column) => {
+      const track = tracks[column];
+      // Keep the approach compact when an expanded group makes a column wider.
+      const align = index >= rows.length - 2 ? 0.5 : 1 - column / (columns - 1);
+      const start = track.start + (track.width - size(id).main) * align;
+      at.set(id, horizontal ? { x: start, y: depth } : { x: depth, y: start });
+    });
+    depth += Math.max(...row.map(id => size(id).cross));
+  });
+  const width = horizontal ? breadth : depth, height = horizontal ? depth : breadth;
+  // The last drop runs directly to its output without a turn back.
+  const turns = split.filter(link => outputs.get(link.from) !== link.to);
+  return { width, height, at, outputs, bands: rows.length, score: screenFit(width, height) * (1 + CROSS_BAND_COST * turns.length) };
 }
 
 // Where each span starts once the spans begin at 0 and every stretch no span covers shrinks to CARD_GAP, as far as
@@ -440,12 +525,12 @@ export function orderKept(before: Pick<Diagram, 'nodes'>, after: Pick<Diagram, '
   return pairs ? same / pairs : 1;
 }
 
-// The deepest label stack in a gap: labels of links joining the same two children share one
-// stretch of the gap, so they stack along `axis`; other labels sit side by side.
-function stackedLabels(links: Link[], axis: 'main' | 'cross'): number {
+// A shared stretch needs room for every label. In aligned rows the arrows from distinct
+// children can use separate lanes, even when they cross the same group boundary.
+function stackedLabels(links: Link[], axis: 'main' | 'cross', aligned = false): number {
   const stacks = new Map<string, number>();
   for (const link of links) {
-    const pair = [link.from, link.to].sort().join(' ');
+    const pair = aligned ? link.pair : [link.from, link.to].sort().join(' ');
     stacks.set(pair, (stacks.get(pair) ?? 0) + link.label[axis]);
   }
   return Math.max(0, ...stacks.values());

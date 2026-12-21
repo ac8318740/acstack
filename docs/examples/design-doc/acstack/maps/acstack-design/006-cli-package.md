@@ -2,13 +2,13 @@
 status: open
 mode: hitl
 kind: element
-label: "CLI package"
+label: "Command-line package"
 summary: "Bundles the review command, local server, and browser interface so reviewers need no separate web installation."
 answers: "001"
 blocked-by: []
 ---
 
-# CLI package
+# Command-line package
 
 <details>
 <summary>Design element</summary>

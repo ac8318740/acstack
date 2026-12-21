@@ -159,7 +159,7 @@ Operators transfer files manually.
 The team must choose who can authorize an import before enabling writes.
 ```
 
-In the design UI, the YAML summary stays visible while Markdown headings become closed nested sections. Each parent states what its children explain.
+The brief shows the summary and supporting text together. In element details, the viewer folds text under each heading. Each parent states what its children explain.
 
 The authorization blocker remains visible before any section opens. The final section explains the decision needed. The Markdown starts with a heading because a preamble would only repeat the summary.
 

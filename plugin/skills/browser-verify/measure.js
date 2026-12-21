@@ -442,12 +442,36 @@
   function boxes(scope) {
     return new Map(elements(scope).map((el) => { const r = el.getBoundingClientRect(); return [el, { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }]; }));
   }
+  // Match actions within a named region or a shared component, never by DOM position.
+  function controlSlots(elements, root) {
+    const slots = new Map();
+    for (const el of elements) {
+      if (!el.matches('a[href],button,[role=button],[role=link],input,select,textarea')) continue;
+      const region = el.parentElement?.closest(':is(nav,header,footer,form,section,aside,dialog,[role])[aria-label]');
+      const container = region && (!root || root.contains(region)) ? region : root;
+      const name = el.getAttribute('data-testid') || (['prev', 'next'].includes(el.rel) && el.rel) ||
+        el.ariaLabel || el.getAttribute('name') || el.textContent.trim();
+      if (!container || !name || name.length > 80) continue;
+      const key = JSON.stringify([container.tagName, container.role, container.ariaLabel, el.role || el.tagName, name]);
+      if (slots.has(key)) { slots.set(key, null); continue; }
+      const bar = container.getBoundingClientRect();
+      const mid = bar.left + bar.width / 2;
+      // A stretched button can keep its box while its label moves to the opposite edge.
+      const lines = el.childElementCount ? [] : textRects(el);
+      const rect = lines.length === 1 ? lines[0] : el.getBoundingClientRect();
+      const side = rect.right < mid - TOL ? 'left' : rect.left > mid + TOL ? 'right' : null;
+      const r = { x: rect.left + scrollX, y: rect.top + scrollY, w: rect.width, h: rect.height };
+      slots.set(key, side && { el, r, side, width: px(bar.width) });
+    }
+    return slots;
+  }
   // opts.control (an element or selector) marks the element the user is about to act on; then
   // observers also record shifts and resizes that are gone again by the time the page settles.
   function snapshot(opts = {}) {
     if (before?.stop) before.stop();
     const control = typeof opts.control === 'string' ? document.querySelector(opts.control) : opts.control || null;
     before = { scope: opts.scope, boxes: boxes(opts.scope), control, during: new Set() };
+    before.slots = controlSlots(before.boxes.keys());
     const seenSize = new Map();
     const ro = new ResizeObserver((entries) => {
       for (const e of entries) {
@@ -493,6 +517,12 @@
       const p = moved.get(el.parentElement);
       return !(p && near(p.d.dx, d.dx) && near(p.d.dy, d.dy) && near(d.dw, 0) && near(d.dh, 0));
     });
+    // Ignore text width and vertical reflow. Flag only a complete switch of sides.
+    if (before.slots.size) for (const [key, next] of controlSlots(after.keys())) {
+      const prev = before.slots.get(key);
+      if (!prev || !next || prev.side === next.side || !near(prev.width, next.width) || moved.has(next.el)) continue;
+      starts.push([next.el, { a: prev.r, b: next.r, switched: true }]);
+    }
     const snap = before;
     snap.stop();
     before = null;
@@ -502,8 +532,8 @@
     const stripes = before ? insetOverlaps(elements(before.scope)) : [];
     const { starts } = await changes();
     const allow = (opts.allow || []).join(',');
-    return { violations: stripes.concat(starts.filter(([el]) => !(allow && el.closest(allow))).map(([el, { a, b }]) =>
-      ({ rule: 'jiggle', selector: cssPath(el), actual: box(b), expected: box(a) }))) };
+    return { violations: stripes.concat(starts.filter(([el]) => !(allow && el.closest(allow))).map(([el, { a, b, switched }]) =>
+      ({ rule: switched ? 'jiggle-control' : 'jiggle', selector: cssPath(el), actual: box(b), expected: box(a) }))) };
   }
 
   // Interaction: after the user acts on snapshot's control, sort every change.
@@ -530,8 +560,9 @@
     };
     const FEEDBACK = '[aria-invalid="true"],[role="alert"]';
     const submits = ctl.form && ctl.type === 'submit'; // submitting expectedly grows fields with messages
-    for (const [el, { a, b }] of starts) {
-      if (el === ctl) add('suspect', 'jiggle-control', el, a, b, 'the control moved or resized when used');
+    for (const [el, { a, b, switched }] of starts) {
+      if (switched) add('suspect', 'jiggle-control', el, a, b, 'the control switched sides in the same region');
+      else if (el === ctl) add('suspect', 'jiggle-control', el, a, b, 'the control moved or resized when used');
       else if (el.matches(FEEDBACK) || el.querySelector(FEEDBACK) || (submits && ctl.form.contains(el) && b.h > a.h + TOL))
         add('expected', 'feedback', el, a, b, 'shows validation or an alert');
       else if (ctl.contains(el)) add('expected', 'own-content', el, a, b, 'inside the control');
@@ -660,10 +691,13 @@
         if (typeof f.memoizedProps?.children === 'string') props.push(['children', f.memoizedProps.children]);
         const nodes = [];
         const seen = new Map(); // tag -> count, so paths survive page children placed between own nodes
+        const hosts = [];
         for (const el of ownHosts(f)) {
           const tag = el.tagName.toLowerCase();
           seen.set(tag, (seen.get(tag) || 0) + 1);
-          if (nodes.length >= 40 || !visible(el)) continue;
+          if (!visible(el)) continue;
+          hosts.push(el);
+          if (nodes.length >= 40) continue;
           const r = el.getBoundingClientRect(); const s = getComputedStyle(el); const p = el.parentElement;
           const node = { path: `${tag}${seen.get(tag)}`, selector: cssPath(el), text: el.textContent.trim().slice(0, 80),
             w: px(r.width), h: px(r.height), x: px(r.left + scrollX), parentW: p ? px(p.clientWidth) : null,
@@ -672,14 +706,13 @@
           for (const k of SNAP_PROPS) node[k] = s[k];
           nodes.push(node);
         }
-        if (opts.mark && !document.querySelector('[data-acstack-scope]')) { // the element holding all its visible markup
-          const shown = ownHosts(f).filter(visible);
-          let top = shown[0];
-          while (top && !shown.every((el) => top.contains(el))) top = top.parentElement;
-          top?.setAttribute('data-acstack-scope', '');
-        }
+        let top = hosts[0];
+        while (top && !hosts.every((el) => top.contains(el))) top = top.parentElement;
+        if (opts.mark && !document.querySelector('[data-acstack-scope]')) top?.setAttribute('data-acstack-scope', '');
+        const controls = [...controlSlots(hosts, top)].flatMap(([key, slot]) => slot ?
+          [{ key, selector: cssPath(slot.el), width: slot.width, side: slot.side }] : []);
         const cls = f.memoizedProps?.className;
-        out.push({ component: name, propsKey: JSON.stringify(props.sort()), className: typeof cls === 'string' ? cls : '', nodes });
+        out.push({ component: name, propsKey: JSON.stringify(props.sort()), className: typeof cls === 'string' ? cls : '', nodes, controls });
       }
       for (let c = f.child; c; c = c.sibling) stack.push(c);
     }

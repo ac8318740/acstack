@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { parse } from 'yaml';
 import { z } from 'zod';
-import { AlignmentPackSchema, DesignChangeSchema, DesignKindSchema, designMetadata, DesignSummariesSchema, DesignTableSchema, flowSteps, StructureSchema, WorkflowSchema, type AlignmentPack, type DesignFlow, type DesignGoal, type DesignTable, type DiagramOrientation, type FlowStep, type MockSummary, type MapQuestion, type PlanItem } from './packs.js';
+import { AlignmentPackSchema, DesignChangeSchema, DesignKindSchema, designMetadata, DesignSummariesSchema, DesignTableSchema, flowSteps, slug, StructureSchema, WorkflowSchema, type AlignmentPack, type DesignFlow, type DesignGoal, type DesignTable, type DiagramOrientation, type FlowStep, type MockSummary, type MapQuestion, type PlanItem } from './packs.js';
 import { DIAGRAM_END, DIAGRAM_START } from '../maps/diagram.js';
 import { DESIGN_ROOT_GROUP } from './review-protocol.js';
+import { flattenWorkflow, workflowOrder } from './workflow-order.js';
 import { MockEntrySchema, type MockEntry } from './mocks.js';
 import { bareId, compareIds, criticalPath, isSettled, normalizeId, type GraphNode } from '../maps/nodes.js';
 
@@ -13,9 +14,18 @@ const identity = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/);
 const reference = z.union([z.string(), z.number()]).transform(value => bareId(String(value)));
 export { DesignKindSchema };
 export const DesignChannelSchema = z.enum(['web', 'mobile', 'desktop', 'cli', 'agent', 'email', 'sms', 'voice']);
+const interfaces = z.array(z.union([text, z.object({ id: slug, name: text }).strict()])).max(100).superRefine((list, ctx) => {
+  const ids = new Set<string>();
+  for (const entry of list) {
+    const id = typeof entry === 'string' ? entry : entry.id;
+    if (ids.has(id) && list.some(value => typeof value !== 'string' && value.id === id)) ctx.addIssue({ code: 'custom', message: `Duplicate interface ID ${id}` });
+    ids.add(id);
+  }
+}).optional();
 const ElementConfigSchema = z.object({
   kind: DesignKindSchema, parent: reference.optional(), channels: z.array(DesignChannelSchema).max(8).default([]),
-  ...designMetadata,
+  ...designMetadata, alias: slug.optional(), interfaces,
+  before: designMetadata.before.unwrap().extend({ interfaces }).optional(),
   connections: z.array(z.object({ to: reference, direction: z.enum(['one-way', 'bidirectional']), label: text, change: DesignChangeSchema.optional() }).strict()).max(200).default([]),
   // Files in the element folder, `<project folder>/maps/<map>/elements/<id>/`; see design-mocks.ts.
   mocks: z.array(MockEntrySchema).max(50).default([]),
@@ -28,6 +38,59 @@ const ElementConfigSchema = z.object({
   // A store's database tables; names are unique across the design so `references: table.column` is unambiguous.
   tables: z.array(DesignTableSchema).max(100).optional(),
 }).strict();
+type ElementConfig = z.infer<typeof ElementConfigSchema>;
+const interfaceName = (entry: string | { name: string }) => typeof entry === 'string' ? entry : entry.name;
+function defaultIcon({ kind, channels }: ElementConfig): ElementConfig['icon'] {
+  if (kind === 'actor') return 'user-round';
+  if (kind === 'store') return 'database';
+  if (kind === 'external-system') return 'globe';
+  if (channels.length) return ({ web: 'panels-top-left', cli: 'terminal', agent: 'bot', mobile: 'smartphone', desktop: 'monitor', email: 'mail', sms: 'message-square', voice: 'mic' } as const)[channels[0]];
+  return kind === 'service' ? 'server' : kind === 'application' ? 'panels-top-left' : 'box';
+}
+
+// Resolve against the two endpoint contracts before projecting their display names into the pack.
+function resolveInterfaces(workflows: AlignmentPack['workflows'], configs: Map<string, ElementConfig>) {
+  for (const workflow of workflows ?? []) for (const step of workflow.steps) {
+    const { from, to, via } = step;
+    if (!from || !to || !via) continue;
+    const path = `workflows.${workflow.id}.steps.${step.id}.via`;
+    function lookup(phase: 'before' | 'after') {
+      const choices: string[] = [];
+      const matches = [];
+      const names = new Map<string, Set<string>>();
+      for (const id of [from!, to!]) {
+        const config = configs.get(id);
+        if (!config) throw new Error(`${path}: unknown element ${id}`);
+        const endpoint = config.alias ? `${config.alias} (${id})` : id;
+        const list = (phase === 'before' ? config.before?.interfaces : undefined) ?? config.interfaces ?? [];
+        const keys = list.map(entry => typeof entry === 'string' ? entry : entry.id);
+        list.forEach((entry, index) => {
+          const name = interfaceName(entry);
+          if (!names.has(name)) names.set(name, new Set());
+          names.get(name)!.add(keys[index]);
+        });
+        choices.push(`${endpoint}: ${keys.join(', ') || 'none'}`);
+        const entry = list[keys.indexOf(via!)];
+        if (entry) matches.push({ id, name: interfaceName(entry), stable: typeof entry !== 'string' });
+      }
+      if (!matches.length || (matches.length > 1 && matches.some(match => match.stable))) {
+        throw new Error(`${path}: ${matches.length ? 'ambiguous' : 'unknown'} interface ${via} (${phase}); choices: ${choices.join('; ')}`);
+      }
+      const { name } = matches[0];
+      if (names.get(name)!.size > 1) throw new Error(`${path}: ambiguous interface name "${name}" (${phase}); give ${[...names.get(name)!].join(' and ')} distinct names`);
+      return matches[0];
+    }
+    const previous = workflow.change === 'added' ? undefined : lookup('before');
+    const current = workflow.change === 'removed' ? undefined : lookup('after');
+    if (previous && current && (current.stable || previous.stable)) {
+      if (previous.id !== current.id || previous.stable !== current.stable) throw new Error(`${path}: interface ${via} changes identity between ${from} and ${to}`);
+      if (previous.name !== current.name) step.beforeVia = previous.name;
+    }
+    step.via = (current ?? previous)!.name;
+  }
+  return workflows;
+}
+
 // One step of a flow as authored; its id and edges are derived.
 type StepConfig = { title: string; detail?: string; data?: string; elements: string[]; steps?: StepConfig[] };
 const StepConfigSchema: z.ZodType<StepConfig, z.ZodTypeDef, unknown> = z.lazy(() => z.object({
@@ -46,11 +109,12 @@ const RootConfigSchema = z.object({
 function rootConfigSchema(resolve: (id: string) => string) {
   const endpoint = reference.transform(resolve);
   const elements = z.array(endpoint).max(200).optional();
-  const step = WorkflowSchema.shape.steps.element.extend({ from: endpoint, to: endpoint });
+  const step = WorkflowSchema.shape.steps.element.omit({ beforeVia: true }).extend({ from: endpoint.optional(), to: endpoint.optional() });
   const before = StructureSchema.shape.before.unwrap().extend({ elements });
   return RootConfigSchema.extend({
     summaries: DesignSummariesSchema.optional(),
-    workflows: z.array(WorkflowSchema.extend({ steps: z.array(step).min(1).max(200) })).max(100).optional(),
+    workflows: z.array(z.object({ id: WorkflowSchema.shape.id, steps: z.array(z.unknown()) }).passthrough()
+      .transform(flattenWorkflow).pipe(WorkflowSchema.extend({ steps: z.array(step).min(1).max(200) }))).max(100).optional(),
     structure: z.array(StructureSchema.extend({ elements, before: before.optional() })).max(1000).optional(),
   });
 }
@@ -70,7 +134,7 @@ export const ROOT_SUMMARY = 'Design doc';
 export const QUESTION_SUMMARY = 'Design question';
 
 type Relationship = { id: string; from: string; to: string; direction: 'one-way' | 'bidirectional'; label: string; change?: z.infer<typeof DesignChangeSchema> };
-type Element = Pick<z.infer<typeof ElementConfigSchema>, keyof typeof designMetadata> & {
+type Element = Pick<AlignmentPack['graph']['nodes'][number], keyof typeof designMetadata> & {
   id: string; title: string; name: string; summary: string; kind: z.infer<typeof DesignKindSchema>; parent?: string;
   channels: z.infer<typeof DesignChannelSchema>[]; relationships: Relationship[]; detailText?: string; source?: string; resolved: boolean; locked: boolean; configDigest: string;
   // `mockSummaries` is filled once the files are checked, by loadMapDesign.
@@ -96,7 +160,7 @@ function configBlock(node: GraphNode, summary: string): { config?: unknown; rest
   if (flags !== blocks.length) throw new Error(`Node ${node.id}: malformed ${summary} block; use <details>, <summary>${summary}</summary>, and one fenced yaml block`);
   if (blocks.length > 1) throw new Error(`Node ${node.id}: more than one ${summary} block`);
   const rest = body.replace(pattern, '').replace(new RegExp(`${DIAGRAM_START}[\\s\\S]*?${DIAGRAM_END}`, 'g'), '').trim();
-  if (!blocks.length) return { rest };
+  if (!blocks.length) return { config: node.design, rest };
   try { return { config: parse(blocks[0][1]) as unknown, rest }; }
   catch (error) { throw new Error(`Node ${node.id}: invalid ${summary} YAML: ${error instanceof Error ? error.message : String(error)}`); }
 }
@@ -212,6 +276,11 @@ export function designFromNodes(map: string, nodes: readonly GraphNode[]): { doc
   if (roots.length !== 1) throw new Error(`Map ${map} needs exactly one root node`);
   const root = roots[0];
   for (const node of nodes) {
+    if (node.design !== undefined) {
+      if (node.kind !== 'element' && node.kind !== 'destination') throw new Error(`Node ${node.id}: design needs an element or destination`);
+      if (!node.design || typeof node.design !== 'object' || Array.isArray(node.design)) throw new Error(`Node ${node.id}: design must be a mapping`);
+      if ([ROOT_SUMMARY, ELEMENT_SUMMARY, QUESTION_SUMMARY].some(title => node.body?.includes(`<summary>${title}</summary>`))) throw new Error(`Node ${node.id}: use either design frontmatter or a collapsed design block, not both`);
+    }
     if (node.kind !== 'element' && (node.body ?? '').includes(`<summary>${ELEMENT_SUMMARY}</summary>`)) throw new Error(`Node ${node.id}: a ${ELEMENT_SUMMARY} block needs kind element`);
   }
   const included = nodes.filter(node => node.kind === 'element' && node.status !== 'out-of-scope');
@@ -219,7 +288,18 @@ export function designFromNodes(map: string, nodes: readonly GraphNode[]): { doc
   if (included.length > 200) throw new Error(`Map ${map} has more than 200 design elements`);
   const excluded = new Set(nodes.filter(node => node.kind === 'element' && node.status === 'out-of-scope').map(node => node.id));
   const byId = new Map(nodes.map(node => [node.id, node]));
-  const resolve = (value: string) => byId.has(value) ? value : normalizeId(value);
+  const aliases = new Map<string, string>();
+  const configs = included.map(node => {
+    const { config, rest } = configBlock(node, ELEMENT_SUMMARY);
+    if (config === undefined) throw new Error(`Node ${node.id}: kind element needs a ${ELEMENT_SUMMARY} block`);
+    const value = parsed(node, ELEMENT_SUMMARY, ElementConfigSchema, config);
+    if (value.alias) {
+      if (aliases.has(value.alias) || byId.has(value.alias)) throw new Error(`Node ${node.id}: duplicate alias ${value.alias}`);
+      aliases.set(value.alias, node.id);
+    }
+    return { node, config, rest, value };
+  });
+  const resolve = (value: string) => aliases.get(value) ?? (byId.has(value) ? value : normalizeId(value));
   const ids = new Set(included.map(node => node.id));
   const element = (owner: GraphNode, value: string, role: string): string => {
     const id = resolve(value);
@@ -227,13 +307,12 @@ export function designFromNodes(map: string, nodes: readonly GraphNode[]): { doc
     if (!ids.has(id)) throw new Error(`Node ${owner.id}: ${role} ${id} is not a design element on this map`);
     return id;
   };
-  const items: Element[] = included.map(node => {
-    const { config, rest } = configBlock(node, ELEMENT_SUMMARY);
-    if (config === undefined) throw new Error(`Node ${node.id}: kind element needs a ${ELEMENT_SUMMARY} block`);
-    const value = parsed(node, ELEMENT_SUMMARY, ElementConfigSchema, config);
+  const items: Element[] = configs.map(({ node, config, rest, value }) => {
     // Keep the original YAML field order and defaults for existing locks. Icons only affect presentation.
     const approvedConfig = value.icon ? { ...config as object, icon: undefined } : config;
     const parent = value.parent === undefined ? undefined : element(node, value.parent, 'parent');
+    const bindings = [value.parent, ...value.connections.map(edge => edge.to)]
+      .filter((id): id is string => !!id && aliases.has(id)).map(resolve);
     if (value.tables && value.kind !== 'store') throw new Error(`Node ${node.id}: tables belong on a store, not a ${value.kind}`);
     if (parent === node.id) throw new Error(`Node ${node.id}: cannot contain itself`);
     if (node.status === 'fog') warnings.push(`Element ${node.id} is fog; it shows as loose`);
@@ -245,9 +324,10 @@ export function designFromNodes(map: string, nodes: readonly GraphNode[]): { doc
         return { id: `${node.id}-${to}`, from: node.id, to, direction: edge.direction, label: edge.label, change: edge.change };
       }),
       detailText: rest || undefined, source: node.url ?? (node.file && `maps/${map}/${node.file}`), resolved: node.status === 'resolved', locked: node.status === 'resolved', // Approval covers the requirement prose too; `rest` already leaves out regenerated diagrams.
-      configDigest: digest({ config: approvedConfig, title: node.title, name: node.label, summary: node.summary ?? node.title, detail: rest }), mocks: value.mocks,
+      configDigest: digest({ config: approvedConfig, bindings: bindings.length ? bindings : undefined, title: node.title, name: node.label, summary: node.summary ?? node.title, detail: rest }), mocks: value.mocks,
       ...(value.location && { location: value.location }), ...(value.change && { change: value.change }),
-      technology: value.technology, interfaces: value.interfaces, icon: value.icon, before: value.before,
+      technology: value.technology, interfaces: value.interfaces?.map(interfaceName), icon: value.icon ?? defaultIcon(value),
+      before: value.before && { ...value.before, interfaces: value.before.interfaces?.map(interfaceName) },
       ...(value.tech && { tech: value.tech }), ...(value.tables && { tables: value.tables }),
     };
   });
@@ -297,7 +377,8 @@ export function designFromNodes(map: string, nodes: readonly GraphNode[]): { doc
   }
   const rootBlock = configBlock(root, ROOT_SUMMARY);
   const rootConfig = parsed(root, ROOT_SUMMARY, rootConfigSchema(resolve), rootBlock.config);
-  const { summaries, workflows, structure } = rootConfig;
+  const { summaries, structure } = rootConfig;
+  const workflows = resolveInterfaces(rootConfig.workflows, new Map(configs.map(({ node, value }) => [node.id, value])));
   const relationships = items.flatMap(item => item.relationships);
   const flowIds = new Set<string>();
   const flows: DesignFlow[] = rootConfig.flows.map(flow => {
@@ -406,7 +487,75 @@ export function designCheck(doc: DesignDoc): { blocking: string[]; warnings: str
   const shown: [string, string][] = [[doc.id, doc.name], ...doc.items.map((item): [string, string] => [item.id, item.name]), ...doc.goals.map((goal): [string, string] => [goal.id, goal.label]),
     ...doc.plan.map((item): [string, string] => [item.id, item.title]), ...doc.questions.map((question): [string, string] => [question.id, question.question])];
   for (const [id, label] of shown) if (/^\d+$/.test(label) || label === id) warnings.push(`Node ${id} has the label "${label}", which reads as an id; give it a name a reader understands`);
+  checkExplanations(doc, warnings);
   return { blocking, warnings };
+}
+
+function checkExplanations(doc: DesignDoc, warnings: string[]) {
+  const normalized = (value: string) => value.toLowerCase().trim().replace(/\s+/g, ' ').replace(/[.!?。]+$/, '');
+  const terms = new Map<string, string>();
+  const explained = new Set<string>();
+  function prose(owner: string, value: string) {
+    // Check reader-facing language, not paths, interface declarations, or code examples.
+    const plain = value.replace(/`[^`]*`|\]\([^)]*\)/g, ' ');
+    for (const match of plain.matchAll(/\b(?:[A-Z]{3,8}|[Ww]ebhook|[Ii]dempotency|[Ss]harding)\b/g)) {
+      const term = match[0];
+      const index = match.index;
+      const after = plain.slice(index + term.length);
+      if ((plain[index - 1] === '(' && after.startsWith(')')) || /^\s*(?:\(|: |, (?:a|an|the) | (?:means|stands for) )/.test(after)) explained.add(term);
+      if (!terms.has(term)) terms.set(term, owner);
+    }
+  }
+  function summary(owner: string, title: string, text: string, parent?: { id: string; summary: string }) {
+    prose(owner, title);
+    prose(owner, text);
+    if (normalized(text) === normalized(title)) warnings.push(`${owner}: the summary repeats the title; explain the outcome or responsibility`);
+    else if (parent && normalized(text) === normalized(parent.summary)) warnings.push(`${owner}: the summary repeats parent ${parent.id}; explain what this part adds`);
+  }
+  summary(`Node ${doc.rootId}`, doc.name, doc.summary);
+  prose(`Node ${doc.rootId}`, doc.detailText ?? '');
+  for (const [section, text] of Object.entries(doc.summaries ?? {})) if (text) prose(section, text);
+  const items = new Map(doc.items.filter(item => item.change !== 'removed').map(item => [item.id, item]));
+  const used = new Set(flowSteps(doc.flows.flatMap(flow => flow.steps)).flatMap(step => step.elements));
+  for (const item of items.values()) {
+    if (item.parent) used.add(item.parent);
+    summary(`Element ${item.id}`, item.name, item.summary, item.parent ? items.get(item.parent) : undefined);
+    prose(`Element ${item.id}`, item.detailText ?? '');
+  }
+  for (const workflow of doc.workflows ?? []) {
+    if (workflow.change === 'removed') continue;
+    const owner = `Workflow ${workflow.id}`;
+    summary(owner, workflow.title, workflow.summary);
+    prose(owner, workflow.example ?? '');
+    const steps = new Map(workflow.steps.map(step => [step.id, step]));
+    const first = workflow.steps.find(step => step.from);
+    const actorStarts = first?.from && items.get(first.from)?.kind === 'actor';
+    let returnsResult = Boolean(workflow.steps.at(-1)?.outcome);
+    for (const step of workflow.steps) {
+      if (step.from) used.add(step.from);
+      if (step.to) {
+        used.add(step.to);
+        const target = items.get(step.to);
+        if (target?.kind === 'actor' || (step !== first && target?.channels.some(channel => USER_FACING.has(channel)))) returnsResult = true;
+      }
+      // A short step can use its title alone.
+      if (step.title === step.summary) prose(`Step ${step.id}`, step.title);
+      else summary(`Step ${step.id}`, step.title, step.summary, step.parent ? steps.get(step.parent) : undefined);
+    }
+    const repeatsTrigger = workflow.steps.length > 1 && normalized(workflow.summary) === normalized(workflow.steps[0].summary);
+    if (normalized(workflow.summary) !== normalized(workflow.title) && (repeatsTrigger || (actorStarts && !returnsResult))) {
+      warnings.push(`${owner}: check the outcome; show what the person sees or what changes after the trigger`);
+    }
+  }
+  const entries = new Map((doc.structure ?? []).filter(entry => entry.change !== 'removed').map(entry => [entry.id, entry]));
+  for (const entry of entries.values()) {
+    summary(`Code ${entry.id}`, entry.name, entry.summary, entries.get(entry.parent));
+    for (const id of entry.elements ?? []) used.add(id);
+  }
+  if (doc.flows.length || doc.workflows?.some(workflow => workflow.change !== 'removed')) {
+    for (const item of items.values()) if (!used.has(item.id) && item.kind !== 'actor') warnings.push(`Element ${item.id}: no flow, workflow, or code entry references it; link its role or check whether it belongs`);
+  }
+  for (const [term, owner] of terms) if (!explained.has(term)) warnings.push(`${owner}: explain "${term}" at first use or replace it with everyday words`);
 }
 
 const ANSWER_HEADING = /^## Answer(?: \(changed \d{4}-\d{2}-\d{2}\))?[ \t]*$/m;
@@ -457,13 +606,30 @@ function linkedSections(doc: DesignDoc, flows: string[], anchor: (id: string) =>
   const sections: string[] = [];
   const change = (value?: string) => value ? ` (${value})` : '';
   if (flows.length || doc.workflows?.length || doc.summaries?.workflows) {
-    sections.push(doc.workflows?.length || doc.summaries?.workflows ? '## Workflows' : '## Workflow');
+    sections.push('## Flows');
     if (doc.summaries?.workflows) sections.push(markdownText(doc.summaries.workflows));
     sections.push(...flows);
     for (const workflow of doc.workflows ?? []) {
       sections.push(`### ${markdownText(workflow.title)}${change(workflow.change)}${anchor(workflow.id)}`, markdownText(workflow.summary));
       if (workflow.example) sections.push(markdownText(workflow.example));
-      sections.push(workflow.steps.map((step, i) => `${i + 1}. ${anchor(step.id)}**${markdownText(step.title)}** (\`${step.id}\`${step.parent ? ` under \`${step.parent}\`` : ''}, ${step.from} to ${step.to}${step.via ? ` via ${markdownText(step.via)}` : ''}): ${markdownText(step.summary)}`).join('\n'));
+      const order = workflowOrder(workflow.steps);
+      sections.push(workflow.steps.map(step => {
+        const { number, after } = order.get(step.id)!;
+        const details = [`\`${step.id}\`${step.parent ? ` under \`${step.parent}\`` : ''}`];
+        if (step.from && step.to) details.push(`${step.from} to ${step.to}${step.via ? ` via ${markdownText(step.via)}` : ''}`);
+        if (step.beforeVia) details.push(`previously via ${markdownText(step.beforeVia)}`);
+        if (after.length) details.push(`after ${after.map(id => `[${order.get(id)!.number}](#${id})`).join(', ')}`);
+        else if (step.after) details.push('independent');
+        const explanation = step.summary === step.title ? '' : `: ${markdownText(step.summary)}`;
+        const lines = [`- **${number}.** ${anchor(step.id)}**${markdownText(step.title)}** (${details.join(', ')})${explanation}`];
+        for (const [label, value] of [
+          ['How it works', step.mechanism], ['What happens next', step.outcome], ['Exceptions', step.exceptions],
+          ['Alternatives', step.alternatives], ['Technical details', step.technicalDetails],
+        ]) {
+          if (value) lines.push(`    - ${label}: ${markdownText(value)}`);
+        }
+        return lines.join('\n');
+      }).join('\n'));
     }
   }
   if (doc.structure?.length || doc.summaries?.code) {
@@ -481,6 +647,14 @@ function linkedSections(doc: DesignDoc, flows: string[], anchor: (id: string) =>
       if (entry.before?.name) details.push(`Previous name: ${markdownText(entry.before.name)}`);
       if (entry.before?.summary) details.push(`Previous responsibility: ${markdownText(entry.before.summary)}`);
       if (entry.constraint) details.push(`Constraint: ${markdownText(entry.constraint)}`);
+      for (const action of entry.implementation ?? []) details.push(`Implementation: ${markdownText(action)}`);
+      for (const { target, label } of entry.dependencies ?? []) details.push(`Depends on [${target}](#${target}): ${markdownText(label)}`);
+      for (const { signature, status, results } of entry.interfaces ?? []) {
+        const outcomes = (results ?? []).map(({ result, when }) => `    - ${markdownText(result)} when ${markdownText(when)}`);
+        details.push([`Interface (${status}): ${markdownText(signature)}`, ...outcomes].join('\n'));
+      }
+      if (entry.rationale) details.push(`Rationale: ${markdownText(entry.rationale)}`);
+      if (entry.failures) details.push(`Failures: ${markdownText(entry.failures)}`);
       sections.push(`### ${markdownText(path)}${change(entry.change)}${anchor(entry.id)}`, details.map(line => `- ${line}`).join('\n'));
     }
   }
@@ -520,7 +694,7 @@ export function renderDesignDocMarkdown(doc: DesignDoc, orientation: DiagramOrie
   const name = (id: string) => markdownText(doc.items.find(item => item.id === id)?.name ?? id);
   const goal = (item: DesignGoal) => [`#### ${markdownText(item.label)}${anchor(item.id)}`, `*${markdownText(item.summary)}*`,
     `- Status: ${item.status}${item.parent ? `\n- Part of: ${markdownText(doc.goals.find(goal => goal.id === item.parent)?.label ?? '')}` : ''}`,
-    ...(item.hypothesis ? [`**Hypothesis**\n\n${item.hypothesis}`] : []), ...(item.doneWhen ? [`**Done when**\n\n${item.doneWhen}`] : [])].join('\n\n');
+    ...(item.hypothesis ? [`**Why this matters**\n\n${item.hypothesis}`] : []), ...(item.doneWhen ? [`**How to verify it**\n\n${item.doneWhen}`] : [])].join('\n\n');
   const table = (value: DesignTable) => [`#### Table ${markdownText(value.name)}`, ...(value.summary ? [markdownText(value.summary)] : []),
     ['| Column | Type | Key | Nullable | References | Notes |', '| --- | --- | --- | --- | --- | --- |',
       ...value.columns.map(column => `| ${[column.name, column.type, column.key ?? '', column.nullable ? 'yes' : '', column.references ?? '', column.notes ?? ''].map(markdownText).join(' | ')} |`)].join('\n')].join('\n\n');
