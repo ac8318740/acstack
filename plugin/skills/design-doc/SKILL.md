@@ -5,51 +5,120 @@ description: Write or review a map's design document, reconcile comments, or che
 
 # Author and review a design doc
 
-Start with the decision. Let reviewers trace it from the brief through architecture, workflows, code, and the implementation plan. The map supplies the whole design and receives the reviewer's answers.
+Start with what people will be able to do. Let reviewers trace it from the brief through architecture, workflows, code, and the implementation plan. The map supplies the whole design and receives the reviewer's answers.
 
-```mermaid
-flowchart LR
-    A[Agree on the design scope] --> B[Write element nodes on the map]
-    B --> C[Check, then review in the browser]
-    C -->|contradiction| B
-    C --> D[Reviewer comments and answers]
-    D --> E[Reconcile comments]
-    D -->|answers resolve question nodes| F[Pick up follow-ups at the next frontier]
-    F --> B
-    E -->|revise| B
-    E -->|ready| G[Approve the exact revision]
-    G --> H[Implement, then archive the map with its reviews]
-```
+For a new design, find the map and start with the [three-file example](#write-a-small-design-on-the-files-tracker). For an existing draft, [check the design](#check-then-review-in-the-browser) or [reconcile feedback](#reconcile-feedback-and-approve).
 
 ## Agree on the design scope
 
-- Read the writing and visual-docs skills before authoring prose
+- Before drafting or revising, read the [writing](../writing/SKILL.md) and [visual-docs](../visual-docs/SKILL.md) skills and load the shared writing standard
 - Inspect entry points, data owners, and failure handling. Distinguish verified behavior from proposals and unknowns
 - Agree on the outcome, scope, and decisions the review must settle. Keep open choices visible. Never invent behavior to complete a diagram
-- In the [worked map](../../../docs/examples/design-doc/acstack/maps/acstack-design/001-acstack-design-review.md), follow `answer` to `resolve`, the [server](../../../docs/examples/design-doc/acstack/maps/acstack-design/007-review-command-and-server.md), and `design-map.ts` to see who owns a write
 
-## Let readers stop at any level
+## Find the map before writing
 
-Give every level a ten-second summary. With its children closed, the reader should know the conclusion, how it works, its main limits, and any open choice.
+Run these commands inside the target Git checkout. If Git cannot find the repository, change to the correct checkout. Do not initialize a repository for the user.
 
-Group siblings so they answer one question at the same level, without gaps or overlap. Give shared behavior one owner and link to it. Stop when a child would only repeat its parent.
+```sh
+git rev-parse --show-toplevel
+~/.claude/acstack/bin/acstack project-data path
+```
+
+Read `project.yaml` in the printed folder. All worktrees share that folder. Stop on resolution or configuration errors.
+
+- If the file is absent, draft in conversation and ask for `/acstack:setup` before saving. `config set` needs an existing `project.yaml`.
+- If `workflow.maps.tracker` is unset, follow [map](../map/SKILL.md) to confirm the tracker first.
+
+- **files**: List `<project folder>/maps/`. Inspect the chosen map with `~/.claude/acstack/bin/acstack node walk --map <name> --full`. Use the [files tracker](../map/trackers/files.md) and the example below. Keep map files outside Git.
+- **github**: Check `gh` authentication and run `gh label list --search "map:" --json name`. Follow the [GitHub tracker](../map/trackers/github.md) for issue headers, labels, links, and writes. Use [collapsed blocks](map-config.md#github-and-existing-maps) in issue bodies. Never create a local copy as a substitute.
+
+Use the named map or the only map. Ask if several fit. If none exists, use `/acstack:map` to agree on a new one. This is a skill. The CLI uses `node` commands for map operations.
+
+## Write a small design on the files tracker
+
+For a new `book-search` map, save these files under `<project folder>/maps/book-search/`. In an existing map, extend its root and use free node numbers. Never overwrite existing nodes with the example.
+
+`001-search.md` gives the brief and one workflow:
+
+```markdown
+---
+kind: destination
+label: Book search
+summary: Readers can find books by title without knowing the author.
+design:
+  workflows:
+    - id: search
+      title: Find a book
+      summary: Readers see matching titles and authors, or a message if nothing matches.
+      example: Jo searches for Dune and sees Dune by Frank Herbert.
+      steps:
+        - {id: request, title: Search by title, from: reader, to: catalog, via: lookup}
+        - id: results
+          title: Show matching books
+          from: catalog
+          to: reader
+          summary: The catalog lists matching books.
+          mechanism: It keeps books whose titles contain the search text and pairs each title with its author.
+          outcome: Jo can tell which author wrote each book.
+          exceptions: If no title matches, Jo sees a prompt to try a shorter phrase.
+---
+
+Jo can [check the author](#results) before choosing a book.
+```
+
+`002-reader.md` names the person who starts the search:
+
+```markdown
+---
+kind: element
+label: Reader
+summary: Chooses a book from the search results.
+design:
+  kind: actor
+  alias: reader
+  connections:
+    - {to: catalog, direction: one-way, label: Searches}
+---
+```
+
+`003-catalog.md` names the service that answers:
+
+```markdown
+---
+kind: element
+label: Catalog
+summary: Finds books whose titles contain the search text.
+design:
+  kind: service
+  alias: catalog
+  interfaces: [{id: lookup, name: Search by title}]
+  connections:
+    - {to: reader, direction: one-way, label: Shows results to}
+---
+```
+
+Run `~/.claude/acstack/bin/acstack design-doc book-search --check`. Expect a warning about missing work until you [plan the work](#plan-the-work-on-the-map).
+
+The YAML between `---` lines is frontmatter. With `design:`, the title defaults to `label`, status to `open`, and mode to `hitl` (human decision). An element without `answers` points to the sole root. Other node kinds still need normal tracker fields and a `# Title`.
+
+## Write for a first-time reviewer
+
+Answer one question at each level. Give readers enough to stop there: the conclusion, how it works, its main limits, and any open choice. Aim for a ten-second summary.
 
 | Page | Reader's question | What to write |
 | --- | --- | --- |
 | Design brief | What changes, who benefits, and what must we decide? | Give a nontechnical executive the whole proposal and its main trade-off in the root `summary`. Use everyday words and a concrete example. Put supporting arguments in the body and success criteria in goal nodes. |
 | Architecture | Who owns each result? | Give each element a responsibility a product lead can understand. Link to interfaces, technology, tables, and mocks for detail. |
-| Workflows | What happens in practice? | Walk an operations lead through a real case. Name each actor, action, handoff, and result in time order. |
+| Flows | What happens in practice? | Walk an operations lead through a real case. Name each actor, action, handoff, and result in time order. |
 | Code structure | Where does the system enforce the promise? | Give an engineering lead the relevant packages and directories. Connect modules to elements, steps, and constraints. |
 | Plan | What can we start, and what must wait? | Give implementers the tasks, goals, dependencies, and open decisions on the map. |
 
-## Write element nodes on the map
-
-A design doc belongs to one map. Use `/acstack:map` to chart it if none exists.
+## Describe the components
 
 - Create one node per design element with `kind: element`
     - Its `label` is the name the diagram draws
     - Its `summary` is the element's standalone responsibility, not a code fragment or a list of implementation steps
-    - Its body prose is the element's detail; the config block below holds its structure
+    - Put supporting detail in the Markdown body. Use `design.kind` for the role, `alias` for a stable reference, and `connections` for actions between elements
 - Approving the design approves every element, and an approved element is a requirement
     - The CLI's warnings and status call an approved element `locked` and an unapproved one `loose`; the viewer shows neither
     - Create elements open
@@ -59,41 +128,64 @@ A design doc belongs to one map. Use `/acstack:map` to chart it if none exists.
     - Editing an approved element's config, title, name, summary, or detail changes its approval digest. The element stops being a requirement and shows "Changed since approval" with Re-approve. The generated diagram and decorative icon do not affect approval
     - The tracker node stays resolved; the digest alone marks the element as changed until the user re-approves it
 - Elements never appear on the frontier. Questions about them do
-- Write each element for a newcomer who still needs enough detail to build it
-    - Start with plain words, then give the technical names they will meet in the code
-- Read [elements.md](elements.md) for the `Design element` block, store tables, and worked examples. Read [mocks.md](mocks.md) for interfaces this design builds or retains
+- See [elements.md](elements.md) for roles, connections, interfaces, and tables. Read [mocks.md](mocks.md) for interfaces this design builds or retains
 
 ## Connect workflows and code to the architecture
 
-Use one `Design doc` block on the root. All fields are optional. The viewer does not scan the repository to fill gaps.
+Extend the root's `design` with one `workflows` entry per outcome. Put the concrete case in `example`. The same steps drive the flowchart and the walkthrough on Architecture. The viewer does not scan the repository to fill gaps.
 
-- Write `summaries` for Architecture, Workflows, and Code structure. Put shared requirements and responses in `concerns`
-- Use `workflows` for directed interactions with stable step IDs. Use `flows` for worked examples with participants, data, and nested steps. Both appear under Workflows
-- Use `structure` for affected code. Link modules to elements and directed steps. Trace each changed module back to the outcome it supports
-- Follow [map-config.md](map-config.md) for field names, before and after values, and link rules
+For each substantive step, explain the action (`summary`), how it works (`mechanism`), and what changes for the recipient (`outcome`). Use plain text. Include relevant failures and recovery in `exceptions`, other choices and their trade-offs in `alternatives`, and implementation specifics in `technicalDetails`. Omit inapplicable fields. Never invent details to fill them.
+
+- [Group steps and show parallel work](map-config.md#group-steps-and-show-parallel-work). Read the overview with groups closed, then check each branch through its next shared result.
+- [Explain failure and recovery](map-config.md#explain-failure-and-recovery). Show what the person sees and what they can do next.
+- [Compare before and after](map-config.md#compare-before-and-after). Check both versions independently.
+- [Link code and shared requirements](map-config.md#link-code-and-shared-requirements). Trace each changed module back to the outcome it supports.
+
+For every code design, write a short overview in `summaries.code`. Explain how the affected packages and modules work together.
+
+Always show the full path from the target repository root to every entry in `structure`. Include all parent directories and packages, even when nothing changes. Omit unrelated branches. In a monorepo, start at the Git root even if the design covers only one package.
+
+Then [describe each affected module](map-config.md#describe-each-affected-module) in this order:
+
+1. State its responsibility, where that responsibility ends, and the rules it must preserve.
+2. Show its role through links to the relevant elements and workflow steps. Name the other modules it needs and why. Never invent links or infer dependencies from a shared step.
+3. Give the caller's contract, including which interfaces exist today, possible results, and failure behavior. Then explain the implementation and why it fits.
+
+Include every applicable detail. Check existing behavior against the code, mark proposals explicitly, and raise unresolved choices on the map.
+
+For a larger example, follow `answer` to `resolve` in the [worked map](../../examples/design-doc/acstack/maps/acstack-design/001-acstack-design-review.md), then to the [server](../../examples/design-doc/acstack/maps/acstack-design/007-review-command-and-server.md) and `design-map.ts`.
 
 ## Plan the work on the map
 
-The Plan orders work by dependency. A task number gives a reading order. Only a dependency makes one task wait for another.
+The Plan orders work by dependency. Task numbers give a reading order. Only a dependency makes one task wait for another.
 
-- Create `kind: goal` nodes under the root or another goal. Write `## Hypothesis` and `## Done when` in the body. Progress comes from the work beneath each goal
+For example, on the files tracker, add a check for the catalog (`003`) to the small design:
+
+```sh
+~/.claude/acstack/bin/acstack node create --map book-search --kind work \
+  --title 'Check search results' --label 'Check search results' --mode afk \
+  --answers 003 --summary 'Check that Jo can find Dune by title.'
+```
+
+- Use `kind: goal` for a distinct outcome. Name what people can do and put the expected behavior in the summary. Skip goals that repeat the brief
+    - Use `## Hypothesis` only for an assumption that needs testing. Use `## Done when` for a concrete check. The reader sees these as "Why this matters" and "How to verify it". Progress comes from the work beneath each goal
 - Create a `kind: work` node for each task. Point `answers:` at the element or goal it delivers
 - List only real prerequisites in `blocked-by`. Leave independent tasks parallel
-    - In the worked map, preparing steps and deciding how to group tasks can proceed together. [Checking both views](../../../docs/examples/design-doc/acstack/maps/acstack-design/021-check-both-views.md) waits for both implementations
+    - In the worked map, preparing steps and deciding how to group tasks can proceed together. [Checking both views](../../examples/design-doc/acstack/maps/acstack-design/021-check-both-views.md) waits for both implementations
 - Add `estimate` in hours when you can judge effort. The critical path marks the longest chain of outstanding dependencies
 - A decision or research node that blocks work shows in the Plan as still to decide, and a fog node as not yet clear
 - Update the map as fog clears; the Plan renumbers itself
 
 ## Link pages and find gaps
 
-- Give each node a readable label. Link by ID: `[server](#007)`, `[save the answer](#resolve)`, `[tracker module](#tracker)`, or `[Sam's first step](#review.1)` for a positional flow step
+- Give each node a readable label. Link by ID: `[server](#007)`, `[save the answer](#resolve)`, or `[tracker module](#tracker)`. Use node numbers for elements in prose and `answers`, even when the design uses aliases
 - Trace each promise from the brief through the responsible elements, steps, and code. At each handoff, what does the sender provide, what does the receiver check, and how does the sender know it worked?
 - What happens if input is invalid, someone else acts first, or a connection fails after a write? Who notices, retries, or repairs it? What prevents loss or duplication?
 - Check factual gaps against the source or create `kind: research`, `mode: afk` nodes. For a product choice, state the impact in the affected summary and create a `kind: decision`, `mode: hitl` node
 
 ### Questions for the reviewer
 
-Point `answers:` at the responsible element, even for a question about a step or module. The [confirmation question](../../../docs/examples/design-doc/acstack/maps/acstack-design/020-answer-confirmation.md) targets the browser because the choice changes what the reviewer sees after a save.
+Point `answers:` at the responsible element, even for a question about a step or module. The [confirmation question](../../examples/design-doc/acstack/maps/acstack-design/020-answer-confirmation.md) targets the browser because the choice changes what the reviewer sees after a save.
 
 - A hitl question that targets an element shows beside it in the viewer
 - Agents settle `afk` research on the map. The viewer lists open research targeting an element as an approval blocker without a reviewer answer form
@@ -117,6 +209,28 @@ highlights: ["Refreshes the preview after a conflict"]  # passages quoted from t
 
 - Each highlight must appear exactly once in the target element's prose; quote a longer passage when it repeats
 
+## Required writing checks
+
+Make all three passes before sharing a draft and after every revision. Fix the map itself so the browser and Markdown copy agree.
+
+1. **Check the order.** Read just the title, summary, and first heading. Can a newcomer say who the product is for, what they normally do, and what result they get?
+    - Walk through ordinary use before exceptions, recovery, or implementation. Lead with an exception only if solving it is the purpose of the design.
+    - Explain choices where they affect the reader's understanding. Never promote an edge case to the opening just because it is the only unresolved decision.
+2. **Explain the design in plain language.** Read the titles, labels, and summaries with details closed.
+    - Use short, literal titles and labels ("Review server"). Put the explanation in the summary ("The server rejects answers from an outdated page").
+    - Name the person or system taking each action. Read the summary aloud. If it sounds like a checklist, explain what happens to one person and why it matters.
+    - Define unfamiliar terms on first use. Replace internal shorthand with what the reviewer sees, including what can go wrong and what each choice would change.
+    - Check every "you", "here", and "this". Distinguish the person reviewing the proposal from the person using the product. Name the app, device, account, or file a limit applies to and what happens if it changes.
+    - The viewer lists open questions and goals. Explain the trade-off once, without repeating the question.
+3. **Follow one example through the design.** Pick a result the brief promises. Start with what someone does and end with what they see. Keep the same person, object, and action as you explain how it works.
+    - In the brief, link the words that describe the result to the relevant workflow or step. Use `[the checkmark survives a reload](#restore-task)` rather than "Learn more". Use real IDs from this map in Markdown fields, never in plain summaries.
+    - Read consecutive steps aloud. The result of one should explain why the next happens. Name who acts, what changes, and what the next person or component receives. Explain the consequence of failure where it happens.
+    - Use the same component names on the diagram and in prose. Introduce a technical name by connecting it to the example: "The task list shows a checkmark when `tasks.finished` is true." Explain what the code owns rather than repeating its path.
+    - Check the links in both directions. From the result, find the step, responsible component, code, and planned check where they exist. From the check, can a reader tell which promise would break? Fix missing links in `elements`, `steps`, or `answers` at the source. Never invent a connection to complete the chain.
+    - Close the diagram. Can a newcomer still explain the result and its main limit? Cut repeated introductions and competing examples.
+
+Run the writing skill's prose lint where available. Review warnings in context. Neither lint nor `--check` can tell you whether a newcomer could explain the decision.
+
 ## Check, then review in the browser
 
 ```sh
@@ -124,9 +238,9 @@ highlights: ["Refreshes the preview after a conflict"]  # passages quoted from t
 ~/.claude/acstack/bin/acstack design-doc <map> --markdown /tmp/design-review.md
 ```
 
-- `--check` validates the design and prints warnings without serving it
+- `--check` only validates the design and prints warnings. The second command writes a Markdown copy and starts the live review server
 - The build fails on contradictions:
-    - an element without a config block, or a config block on another kind
+    - an element without design settings, `design` on the wrong node kind, or frontmatter and a collapsed design block on the same node
     - an unknown, out-of-scope, or self connection, or the same connection declared twice
     - a containment cycle, or a connection between an ancestor and its descendant
     - an element with no connection or parent, unless it is the only element
@@ -150,7 +264,8 @@ highlights: ["Refreshes the preview after a conflict"]  # passages quoted from t
     - a reader-facing node whose label is only digits or repeats its id
     - a prose link to a node no page shows, such as a settled decision, which reads as plain text
     - more than seven elements at the top level
-- Fix contradictions before asking the user to review
+- For a workflow error, find the named step. Check the connection direction and `via` against the listed endpoint interfaces. Fix the source and rerun `--check` before asking for review
+- Review clarity warnings about repeated text, unexplained terms, missing outcomes, or unreferenced components. Fix unclear prose and missing links without inventing behavior
 - Keep the command running while the reviewer works
 - The open page updates live: the server watches the map folder, element folders, and fixtures, and pushes each rebuild
     - Selection, the diagram's viewport, drafts, and open modals stay; mock frames reload with their scroll and state
@@ -165,8 +280,10 @@ highlights: ["Refreshes the preview after a conflict"]  # passages quoted from t
 ## Review the design and saved feedback
 
 - Review through the running server rather than an exported HTML file
-- Use Ctrl+← and Ctrl+→ to switch between Document, Split, and Canvas. Ctrl+Shift+← toggles navigation and Ctrl+Shift+→ toggles review
-- Read each page with detail closed. If an essential decision or consequence disappears, revise the summary
+- Read each diagram with its explanation. Select Expand diagram to fill the window. Select a node, then Exit full screen to read about that node
+    - Ctrl+← and Ctrl+→ move through pages in sidebar order. In a full-screen flow or architecture trace, they move between steps. Esc returns to the document.
+    - Ctrl+Shift+← toggles navigation and Ctrl+Shift+→ toggles review.
+- Check every file tree path against the repository root from `git rev-parse --show-toplevel`. Verify existing paths against the checkout and proposed paths against the design. Restore any missing parents before review.
 - Follow a step to its architecture and code. Check success and failure paths. Compare previous and proposed responsibilities, interfaces, and links
 - Read every relationship aloud as source → verb → target
 - Open Questions or select a question indicator on the affected element

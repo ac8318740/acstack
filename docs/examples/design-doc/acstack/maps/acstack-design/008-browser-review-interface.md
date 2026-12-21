@@ -2,21 +2,21 @@
 status: open
 mode: hitl
 kind: element
-label: "Browser review interface"
-summary: "Shows the design and sends feedback to the server. The team must decide how reviewers check a saved answer."
+label: "Review page"
+summary: "Shows the design and sends answers to the review server. Should the saved answer stay visible?"
 answers: "001"
 blocked-by: []
 ---
 
-# Browser review interface
+# Review page
 
-## Confirming an answer
+## Reading the design
 
-The browser waits for the server to confirm the save. We propose keeping the saved answer beside the question until the reviewer closes it. Returning to the design immediately would save a click but make an accidental choice harder to catch.
+Sam can expand a diagram to fill the window. If he selects the review server and closes the diagram, the document opens at the server's description.
 
-## Reviewing a mock
+## Checking an answer
 
-The sample order summary demonstrates two layouts a reviewer can compare. Choosing a layout settles that choice only. The reviewer still needs to approve the whole design.
+The page waits for the [review server](#007) to [confirm the save](#confirm). We propose keeping the saved answer beside the question until the reviewer closes it. Sam could then check that he chose to hide staff email addresses before moving on.
 
 <details>
 <summary>Design element</summary>

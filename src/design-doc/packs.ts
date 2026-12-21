@@ -104,14 +104,18 @@ export const DESIGN_ICONS = [
 export const DesignKindSchema = z.enum(['actor', 'component', 'store', 'external-system', 'service', 'application']);
 export const DesignChangeSchema = z.enum(['added', 'changed', 'removed']);
 const text = z.string().trim().min(1).max(16000);
-const slug = z.string().regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/).max(80);
+export const slug = z.string().regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/).max(80);
 export const DesignSummariesSchema = z.object({ architecture: text.optional(), workflows: text.optional(), code: text.optional() }).strict();
 const labels = z.array(text).max(100);
 export const designMetadata = {
   technology: labels.optional(), interfaces: labels.optional(), icon: z.enum(DESIGN_ICONS).optional(),
   before: z.object({ summary: text.optional(), technology: labels.optional(), interfaces: labels.optional() }).strict().optional(),
 };
-const step = z.object({ id: slug, title: text, summary: text, from: text, to: text, via: text.optional(), parent: slug.optional() }).strict();
+const step = z.object({
+  id: slug, title: text, summary: text, from: text.optional(), to: text.optional(), via: text.optional(), beforeVia: text.optional(),
+  mechanism: text.optional(), outcome: text.optional(), exceptions: text.optional(), alternatives: text.optional(), technicalDetails: text.optional(),
+  parent: slug.optional(), after: z.array(slug).max(199).optional(),
+}).strict();
 export const WorkflowSchema = z.object({
   id: slug, title: text, summary: text, example: text.optional(), change: DesignChangeSchema.optional(), steps: z.array(step).min(1).max(200),
 }).strict();
@@ -120,6 +124,12 @@ const links = { elements: z.array(text).max(200).optional(), steps: z.array(slug
 export const StructureSchema = z.object({
   id: slug, parent: slug, name: segment, kind: z.enum(['Package', 'Directory', 'Module']), summary: text,
   change: DesignChangeSchema.optional(), constraint: text.optional(), ...links,
+  implementation: labels.optional(), rationale: text.optional(), failures: text.optional(),
+  dependencies: z.array(z.object({ target: slug, label: text }).strict()).max(999).optional(),
+  interfaces: z.array(z.object({
+    signature: text, status: z.enum(['existing', 'proposed']),
+    results: z.array(z.object({ result: text, when: text }).strict()).max(100).optional(),
+  }).strict()).max(100).optional(),
   before: z.object({ name: segment.optional(), summary: text.optional(), ...links }).strict().optional(),
 }).strict();
 
@@ -238,11 +248,21 @@ function validatePages({ graph, workflows = [], structure = [], designDocument }
   for (const node of graph.nodes) reserve(node.id);
   for (const workflow of workflows) {
     reserve(workflow.id);
-    const earlier = new Set<string>();
+    const parents = new Set(workflow.steps.map(step => step.parent));
+    const earlier = new Map<string, string | undefined>();
     for (const step of workflow.steps) {
       reserve(step.id);
       if (step.parent && !earlier.has(step.parent)) fail(`Step ${step.id}: parent ${step.parent} must be an earlier step in ${workflow.id}`);
-      earlier.add(step.id);
+      if (step.after && new Set(step.after).size !== step.after.length) fail(`Step ${step.id}: duplicate dependency in after`);
+      for (const id of step.after ?? []) {
+        if (!earlier.has(id) || earlier.get(id) !== step.parent) fail(`Step ${step.id}: after must reference an earlier sibling, got ${id}`);
+      }
+      if (step.beforeVia && (!step.via || workflow.change === 'added' || workflow.change === 'removed')) fail(`Step ${step.id}: beforeVia requires via in both versions`);
+      if (!step.from || !step.to) {
+        if (step.from || step.to || !parents.has(step.id)) fail(`Step ${step.id}: from and to are required together unless the step has children and omits both`);
+        if (step.via) fail(`Step ${step.id}: via requires from and to`);
+      }
+      earlier.set(step.id, step.parent);
     }
   }
   const entries = new Map(structure.map(entry => [entry.id, entry]));
@@ -284,13 +304,15 @@ function validatePages({ graph, workflows = [], structure = [], designDocument }
     const steps = new Set<string>();
     for (const workflow of workflows) {
       if (workflow.change === absent) continue;
-      for (const { id, from, to, via } of workflow.steps) {
+      for (const { id, from, to, via: current, beforeVia } of workflow.steps) {
+        const via = phase === 'before' ? beforeVia ?? current : current;
         steps.add(id);
+        if (!from || !to) continue;
         if (!nodes.has(from) || !nodes.has(to) || !connections.has(`${from}\0${to}`)) fail(`Step ${id}: missing connection from ${from} to ${to} (${phase})`);
-        if (via && ![nodes.get(from), nodes.get(to)].some(node => {
-          const interfaces = phase === 'before' ? node?.before?.interfaces ?? node?.interfaces : node?.interfaces;
-          return interfaces?.includes(via);
-        })) fail(`Step ${id}: unknown interface ${via} (${phase})`);
+        if (via) {
+          const choices = [nodes.get(from), nodes.get(to)].flatMap(node => (phase === 'before' ? node?.before?.interfaces ?? node?.interfaces : node?.interfaces) ?? []);
+          if (!choices.includes(via)) fail(`workflows.${workflow.id}.steps.${id}.via: unknown interface ${via} (${phase}) on ${from} or ${to}; choices: ${choices.join(', ') || 'none'}`);
+        }
       }
     }
     const paths = new Set<string>();
@@ -305,6 +327,16 @@ function validatePages({ graph, workflows = [], structure = [], designDocument }
       paths.add(key);
       for (const id of previous?.elements ?? entry.elements ?? []) if (!nodes.has(id)) fail(`Structure ${entry.id}: unknown element ${id} (${phase})`);
       for (const id of previous?.steps ?? entry.steps ?? []) if (!steps.has(id)) fail(`Structure ${entry.id}: unknown step ${id} (${phase})`);
+      // Design details describe the proposal, except on entries that only exist before removal.
+      if (!entry.dependencies || (phase === 'before' && entry.change !== 'removed')) continue;
+      if (entry.dependencies.length && entry.kind !== 'Module') fail(`Structure ${entry.id}: only modules can declare dependencies`);
+      const targets = new Set<string>();
+      for (const { target } of entry.dependencies) {
+        const dependency = entries.get(target);
+        if (target === entry.id || dependency?.kind !== 'Module' || dependency.change === absent) fail(`Structure ${entry.id}: dependency ${target} must be another module (${phase})`);
+        if (targets.has(target)) fail(`Structure ${entry.id}: duplicate dependency ${target}`);
+        targets.add(target);
+      }
     }
   }
 }

@@ -1,13 +1,12 @@
-.planGroup, .planReady, .planFacts, .planCanvas { overflow-wrap: anywhere; }
-.planReady { margin-top: var(--s); }
+.planGroup, .planFacts, .planCanvas { overflow-wrap: anywhere; }
+:is(.planFacts, .planCanvas) ul { list-style: none; padding: 0; }
 .planGroup small, .planCanvas small { display: block; margin-top: var(--space-4); font-size: var(--size-sm); color: var(--secondary); }
 .planGroup p { font-size: var(--size-sm); }
 :is(.planGroup, .planCanvas, .planFacts) small strong { color: var(--ink); font-weight: 500; }
-:is(.planReady, .planFacts, .planGroup h2, .planCanvas) a:not(.planNode) { text-decoration: underline; text-underline-offset: var(--space-2); text-decoration-color: var(--box-border); }
-.board.planCanvas { display: block; max-width: none; }
+:is(.planFacts, .planGroup h2, .planCanvas) a:not(.planNode) { text-decoration: underline; text-underline-offset: var(--space-2); text-decoration-color: var(--box-border); }
+.board.planCanvas { display: block; max-width: none; margin: 0; }
 .planSummary { border-top: var(--line); padding-block: var(--m); }
 .planSummary p { margin-top: var(--s); }
-.layout1 .planSummary { display: none; }
 .planViewport { overflow: auto; height: 75dvh; }
 .planGraph { margin: auto; position: relative; }
 .planGraph svg > path { stroke: var(--secondary); stroke-width: 1.5; }

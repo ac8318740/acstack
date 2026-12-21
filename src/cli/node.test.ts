@@ -194,6 +194,16 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 describe('node read', () => {
+  it('returns design frontmatter alongside prose in JSON after an update', () => {
+    const dir = join(root, '.acstack', 'maps', 'm');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, '001-demo.md'), '---\nkind: destination\nlabel: Demo\ndesign: {concerns: []}\n---\nIntro\n');
+    const update = runCli(['node', 'update', '001', '--map', 'm', '--pinned', 'true'], { cwd: root });
+    expect(update.status).toBe(0);
+    const result = runCli(['node', 'read', '001', '--map', 'm', '--json'], { cwd: root });
+    expect(JSON.parse(result.stdout)).toMatchObject({ title: 'Demo', body: 'Intro', design: { concerns: [] }, pinned: true });
+  });
+
   it('strips the generated block by default', () => {
     writeNodeFile(root, 'm', {
       id: '001',

@@ -1,65 +1,88 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, ChevronRight, PanelLeft, PanelRight } from 'lucide-react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowLeft, ChevronRight, Minimize2, PanelLeft, PanelRight } from 'lucide-react';
 import type { AlignmentPack, MapQuestion } from '../packs.js';
 import type { DrawerView } from './drawer.js';
-import { decodeId, parseRoute, splitForDrag, splitForKey } from './doc-model.js';
+import { ArchitectureCanvas, type Preview } from './architecture-preview.js';
+import { buildPages, hasDiagram, pageRoute, present, stepElements, title, traceStops, trail as trailFor, type Page } from './doc-model.js';
 import { PlanCanvas } from './plan.js';
-import { buildPages, journeySteps, CodeCanvas, CodeLinks, DesignDocument, DesignTree, WorkflowList, trail as trailFor, type Page } from './design-pages.js';
-import { revealDestination, Switcher } from './controls.js';
+import { ModuleDiagram, moduleConnections } from './module-diagram.js';
+import { CodeCanvas, DesignDocument, DesignTree } from './design-pages.js';
+import { WorkflowDiagram } from './workflow.js';
+import { revealDestination } from './controls.js';
+import { Dropdown } from './dropdown.js';
 
 // Hash links work in a standalone file too. Mark visits so Back never leaves the design.
 function useVisits() {
   const [visit, setVisit] = useState(() => ({ index: 0, id: location.hash.slice(1) }));
   const positions = useRef<number[]>([]);
-  const scrollPane = () => document.querySelector(innerWidth <= 760 ? '.layout1 main' : 'main > article') ?? document.querySelector('main > article');
+  const visited = useRef<string[]>([visit.id]);
   useEffect(() => {
     let index = 0;
     history.replaceState({ ...history.state, reviewVisit: index }, '');
     function navigate() {
-      positions.current[index] = scrollPane()?.scrollTop ?? 0;
       if (history.state?.reviewVisit == null) {
         index++;
         positions.current.length = index;
         history.replaceState({ ...history.state, reviewVisit: index }, '');
       } else index = history.state.reviewVisit;
-      setVisit({ index, id: location.hash.slice(1) });
+      visited.current[index] = location.hash.slice(1);
+      setVisit({ index, id: visited.current[index] });
     }
     window.addEventListener('hashchange', navigate);
     return () => window.removeEventListener('hashchange', navigate);
   }, []);
-  useLayoutEffect(() => {
-    const article = scrollPane();
-    if (article) article.scrollTop = positions.current[visit.index] ?? 0;
-  }, [visit]);
-  return visit;
+  const restorePosition = useCallback((article: HTMLElement | null) => {
+    if (!article) return;
+    article.scrollTop = positions.current[visit.index] ?? 0;
+    return () => { positions.current[visit.index] = article.scrollTop; };
+  }, [visit.index]);
+  return { ...visit, restorePosition, previous: visited.current[visit.index - 1] };
 }
 
 export function useWorkspace(pack: AlignmentPack) {
   const pages = useMemo(() => buildPages(pack), [pack]);
   const visit = useVisits();
-  const raw = decodeId(visit.id);
-  const route = useMemo(() => parseRoute(visit.id, pack), [visit, pack]);
-  const id = route.tab === 'workflow' ? (route.id ? `flow:${route.id}` : 'workflows') : route.id ?? route.tab;
-  const active = pages.get(raw) ?? pages.get(id) ?? pages.get('brief')!;
-  const reviewRoute = route.tab === 'review' && !pages.has(raw) ? route : undefined;
+  const { active, reviewRoute } = useMemo(() => pageRoute(visit.id, pages, pack), [visit.id, pages, pack]);
+  const previous = visit.previous == null ? undefined : pageRoute(visit.previous, pages, pack).active;
   const trail = trailFor(pages, active);
-  const journey = trail.find(page => page.workflow || page.flow);
-  const workflow = journey?.workflow;
   const [phase, setPhase] = useState(2);
   const [only, setOnly] = useState(() => Boolean(pack.structure?.some(entry => entry.change || entry.before)));
-  const [layout, setLayout] = useState(0);
+  const [fullScreen, setFullScreen] = useState(false);
+  const [tracing, setTracing] = useState(false);
+  const [preview, setPreview] = useState<Preview>();
+  const flow = trail.find(page => page.workflow);
+  const stops = useMemo(() => traceStops(flow, pages, pack, phase), [flow, pages, pack, phase]);
+  const index = stops.findIndex(stop => trailFor(pages, stop.page).includes(active));
+  const trace = tracing && fullScreen && index >= 0 ? stops[index] : undefined;
+  useEffect(() => { if (!fullScreen || !flow) setTracing(false); }, [fullScreen, flow]);
   const [navigation, setNavigation] = useState(() => innerWidth >= 1000);
   useEffect(() => {
+    if (!hasDiagram(active)) setFullScreen(false);
     if (innerWidth < 1000) setNavigation(false);
-    setPhase(value => {
-      if ((value === 0 && active.change === 'added') || (value === 1 && active.change === 'removed')) return 2;
-      return value;
-    });
+    setPhase(value => present(active, value) ? value : 2);
   }, [active]);
   const go = (id: string) => {
     if (pages.has(id) && location.hash !== `#${id}`) location.hash = id;
   };
-  return { pack, pages, active, trail, journey, workflow, reviewRoute, phase, setPhase, only, setOnly, layout, setLayout, navigation, setNavigation, go, canGoBack: visit.index > 0 };
+  const order = useMemo(() => {
+    if (fullScreen) return flow?.sequence ?? [];
+    // Follow the sidebar hierarchy even when a child precedes its parent in the source.
+    const result: Page[] = [];
+    function visit(page: Page) {
+      if (present(page, phase) || page === active) result.push(page);
+      page.children.forEach(visit);
+    }
+    for (const page of pages.values()) if (!page.parent) visit(page);
+    return result;
+  }, [pages, phase, active, fullScreen, flow]);
+  const position = trace ? index : order.indexOf(active);
+  function move(offset: number) {
+    const next = trace ? stops[position + offset]?.page : order[position + offset];
+    return next && (() => go(next.id));
+  }
+  return { pack, pages, active, trail, flow, stops, index, trace, setTracing, preview, setPreview, previewStop: preview && stops.find(stop => stop.page.id === preview.step), reviewRoute, restorePosition: visit.restorePosition,
+    phase, setPhase, only, setOnly, fullScreen, setFullScreen, navigation, setNavigation, go, previous,
+    stepBack: move(-1), stepNext: move(1) };
 }
 
 type WorkspaceProps = {
@@ -68,42 +91,17 @@ type WorkspaceProps = {
   reviewOpen: boolean; setReviewOpen: (open: boolean) => void;
   openReview: (view: DrawerView) => void; onQuestion: (id: string) => void;
   openQuestions: MapQuestion[]; commentCount: number;
+  answerText?: (id: string) => string | undefined;
 };
 
-const splitKey = 'acstack-design-doc:split';
-function Splitter() {
-  const [share, setShare] = useState(() => {
-    try { const saved = Number(localStorage.getItem(splitKey)); if (saved >= .15 && saved <= .85) return saved; } catch { /* Storage is optional. */ }
-    return .46;
-  });
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    ref.current?.parentElement?.style.setProperty('--share', `${share * 100}%`);
-    try { localStorage.setItem(splitKey, String(share)); } catch { /* Keep the current split in memory. */ }
-  }, [share]);
-  const resize = (value: number) => setShare(Math.min(.85, Math.max(.15, value)));
-  return <div ref={ref} className="splitter" role="separator" tabIndex={0} aria-label="Document width" aria-orientation="vertical"
-    aria-valuemin={15} aria-valuemax={85} aria-valuenow={Math.round(share * 100)}
-    onPointerDown={event => event.currentTarget.setPointerCapture(event.pointerId)}
-    onPointerMove={event => {
-      if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-      const { left, width } = event.currentTarget.parentElement!.getBoundingClientRect();
-      resize(splitForDrag(event.clientX, left, width));
-    }} onKeyDown={event => {
-      if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
-      const value = splitForKey(event.key, share);
-      if (value !== undefined) { event.preventDefault(); resize(value); }
-    }} />;
-}
-
-export function Workspace({ state, controls, canvas, drawer, notices, reviewOpen, setReviewOpen, openReview, onQuestion, openQuestions, commentCount }: WorkspaceProps) {
-  const { trail, layout, setLayout, navigation, setNavigation, journey, go, phase } = state;
+export function Workspace({ state, controls, canvas, drawer, notices, reviewOpen, setReviewOpen, openReview, onQuestion, openQuestions, commentCount, answerText }: WorkspaceProps) {
+  const { trail, fullScreen, setFullScreen, navigation, setNavigation, phase } = state;
   const active = state.active;
   const [jump, setJump] = useState<{ page: string; owner: string; entry?: string }>();
   useEffect(() => {
-    if (!jump || active.id !== jump.page || layout === 2) return;
+    if (!jump || active.id !== jump.page || fullScreen) return;
     const paper = document.querySelector('.paper');
-    const step = active.steps?.find(s => s.from === jump.owner || s.to === jump.owner);
+    const step = active.sequence?.find(s => stepElements(s).includes(jump.owner));
     const targetId = step?.id ?? jump.entry ?? jump.owner;
     const target = active.id === jump.owner ? paper?.querySelector<HTMLElement>('[data-view-mocks]')
       : paper?.querySelector<HTMLAnchorElement>(`a[href="#${CSS.escape(targetId)}"]`);
@@ -113,9 +111,35 @@ export function Workspace({ state, controls, canvas, drawer, notices, reviewOpen
       setJump(undefined);
     });
     return () => cancelAnimationFrame(frame);
-  }, [jump, active, layout]);
-  const showCanvas = layout === 0 ? () => setLayout(innerWidth <= 760 ? 2 : 1) : undefined;
-  const pageProps = { ...state, active, showCanvas, openReview, openQuestions, onQuestion };
+  }, [jump, active, fullScreen]);
+  const [openSteps, setOpenSteps] = useState(new Set<string>());
+  const [dependencies, setDependencies] = useState(false);
+  const showCanvas = () => {
+    setDependencies(false);
+    if (active.step && active.children.length) setOpenSteps(previous => new Set(previous).add(active.id));
+    setReviewOpen(false);
+    setFullScreen(true);
+  };
+  const previous = useRef(false);
+  useLayoutEffect(() => {
+    if (previous.current !== fullScreen) {
+      const target = document.querySelector<HTMLElement>(fullScreen ? '.exitDiagram' : '.paper h1');
+      if (target) {
+        if (!fullScreen) target.tabIndex = -1;
+        target.focus({ preventScroll: true });
+      }
+      previous.current = fullScreen;
+    }
+  }, [fullScreen]);
+  const { flow, stops, index, trace, stepBack, stepNext } = state;
+  const openTrace = (id: string) => {
+    showCanvas();
+    state.setTracing(true);
+    state.go(id);
+  };
+  const traceFlow = index < 0 ? undefined : () => openTrace(stops[index].page.id);
+  const showDependencies = () => { showCanvas(); setDependencies(true); };
+  const pageProps = { ...state, active, showCanvas, showDependencies, traceFlow, answerText, openReview, openQuestions, onQuestion, openSteps, setOpenSteps };
   const count = openQuestions.length + commentCount;
   const toggleNav = () => {
     if (innerWidth < 1000) setReviewOpen(false);
@@ -131,15 +155,17 @@ export function Workspace({ state, controls, canvas, drawer, notices, reviewOpen
         (event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable], [role="textbox"]'))) return;
       if (event.key === 'Escape') {
         if (reviewOpen) setReviewOpen(false);
+        else if (fullScreen) setFullScreen(false);
         if (innerWidth < 1000) setNavigation(false);
       }
-      if (!event.ctrlKey || event.altKey || event.metaKey || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      if (!event.ctrlKey || event.altKey || event.metaKey || event.isComposing || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      if (!event.shiftKey && (reviewOpen || (fullScreen && !flow))) return;
       event.preventDefault();
       if (event.repeat) return;
       const right = event.key === 'ArrowRight';
-      if (!event.shiftKey) setLayout(current => Math.max(0, Math.min(2, current + (right ? 1 : -1))));
-      else if (right) toggleReview();
-      else toggleNav();
+      if (event.shiftKey && right) toggleReview();
+      else if (event.shiftKey && !fullScreen) toggleNav();
+      else if (!event.shiftKey) (right ? stepNext : stepBack)?.();
     }
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
@@ -147,25 +173,20 @@ export function Workspace({ state, controls, canvas, drawer, notices, reviewOpen
   useLayoutEffect(() => {
     const crumbs = document.querySelector('.crumbs');
     if (crumbs) crumbs.scrollLeft = crumbs.scrollWidth;
-  }, [active]);
-  const back = state.canGoBack && <button type="button" className="designBack" onClick={() => history.back()}><ArrowLeft size={15} /> Back</button>;
-  const name = (page: Page) => (phase === 0 && page.entry?.before?.name) || page.title;
-  const showCode = trail[0].id === 'code';
+    if (!fullScreen) document.querySelector('#navigation [aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
+  }, [active, fullScreen]);
+  const name = (page: Page) => title(page, phase);
+  const back = !active.step && !active.flowStep && state.previous && <button type="button" className="designBack" onClick={() => history.back()}><ArrowLeft size={15} /><span>Back to {name(state.previous)}</span></button>;
   function canvasView() {
+    if (trace) return canvas;
+    if (active.workflow || active.step) return <WorkflowDiagram {...pageProps} expanded />;
     if (trail[0].id === 'plan') return <PlanCanvas pack={state.pack} active={active} />;
-    if (showCode) return <CodeCanvas {...pageProps} go={id => { setLayout(1); go(id); }} />;
-    if (active.id === 'workflows') return <WorkflowList {...pageProps} />;
-    if (!journey) return canvas;
-    return <div className="board paired">
-      <section className="sequence">
-        <h2><a href={`#${journey.id}`}>{journey.title}</a></h2>
-        {journeySteps(journey).map((step, i) => <button type="button" key={step.id} aria-pressed={active.id === step.id} onClick={() => go(step.id)}>
-          <span>{i + 1}</span>{step.title}
-        </button>)}
-        {layout === 2 && <><p>{active.summary}</p>{active.step && <CodeLinks {...pageProps} />}</>}
-      </section>
-      {canvas}
-    </div>;
+    if (trail[0].id === 'code') {
+      const go = (id: string) => { setFullScreen(false); state.go(id); };
+      return dependencies && moduleConnections(state.pages, active, phase).length
+        ? <ModuleDiagram {...pageProps} go={go} /> : <CodeCanvas {...pageProps} go={go} />;
+    }
+    return canvas;
   }
   return <>
     <div className="drawerRail leftRail">
@@ -179,7 +200,6 @@ export function Workspace({ state, controls, canvas, drawer, notices, reviewOpen
           <a href={`#${item.id}`} aria-current={item === active ? 'page' : undefined}>{name(item)}</a>
         </Fragment>)}
       </div>
-      <div title="Ctrl + Left / Right"><Switcher label="Layout" labels={['Document', 'Split', 'Canvas']} selection={layout} onChange={setLayout} /></div>
       {controls}
     </header>
     <div className="drawerRail rightRail">
@@ -190,21 +210,43 @@ export function Workspace({ state, controls, canvas, drawer, notices, reviewOpen
     {navigation && <>
       <button type="button" className="scrim" aria-label="Close navigation" onClick={() => setNavigation(false)} />
       <nav id="navigation" aria-label="Design pages" onClick={event => { if (innerWidth < 1000 && (event.target as Element).closest('a')) setNavigation(false); }}>
-        <div className="navTitle">Design review</div>
+        <div className="navTitle" title="Previous page: Ctrl + Left. Next page: Ctrl + Right.">Design review</div>
         <DesignTree {...pageProps} />
       </nav>
     </>}
-    <main className="canvas">
+    <ArchitectureCanvas.Provider value={{ canvas, preview: state.preview, focus: state.setPreview, openTrace: state.previewStop && openTrace }}>
+    <main className="canvas" aria-keyshortcuts="Control+ArrowLeft Control+ArrowRight">
       {notices}
-      {layout === 2 ? back : <article key={`document:${active.id}`}>
+      {fullScreen ? <aside aria-label="Design canvas">
+        <div className="diagramHeader"><strong aria-live="polite">{name(flow ?? active)}</strong>
+          {traceFlow && <button className="traceToggle" onClick={trace ? () => state.setTracing(false) : traceFlow}>{trace ? 'Show flowchart' : 'Trace on architecture'}</button>}
+          <button type="button" className="exitDiagram" aria-keyshortcuts="Escape" onClick={() => setFullScreen(false)}><Minimize2 size={16} /> Exit full screen</button>
+        </div>
+        {trace && <div className="traceBar">
+          <div className="traceNav">
+            <button disabled={!stepBack} onClick={stepBack} title="Back (Ctrl + Left)">Back</button>
+            <Dropdown label="Jump to flow step" value={trace.page.id} onChange={state.go}
+              options={stops.map(stop => ({ value: stop.page.id, label: stop.label }))} />
+            <span style={{ minWidth: `${2 * String(stops.length).length + 3}ch` }}>{index + 1} of {stops.length}</span>
+            <button disabled={!stepNext} onClick={stepNext} title="Next (Ctrl + Right)">Next</button>
+          </div>
+          {/* Stack the explanations so the tallest step sets the height for the whole flow. */}
+          <div className="traceExplanation" aria-live="polite" aria-atomic="true">
+            {stops.map(stop => <div key={stop.page.id} aria-hidden={stop !== trace}>
+              <b>{stop.endpoints.map(id => state.pages.get(id)?.title).join(' → ')}</b> {stop.page.summary}
+              {stop.parallel.length > 0 && <small> In parallel with {stop.parallel.map(page => page.order!.number).join(', ')}.</small>}
+            </div>)}
+          </div>
+        </div>}
+        {canvasView()}
+      </aside> : <article key={`document:${active.id}`} ref={state.restorePosition}>
         <div className="paper">
           {back && <div className="backRow">{back}</div>}
-          <DesignDocument {...pageProps}>{active.id === 'architecture' && layout === 0 ? canvas : null}</DesignDocument>
+          <DesignDocument {...pageProps}>{canvas}</DesignDocument>
         </div>
       </article>}
-      {layout === 1 && <Splitter />}
-      {layout !== 0 && <aside aria-label="Design canvas" key={`canvas:${journey?.id ?? trail[0].id}`}>{canvasView()}</aside>}
     </main>
+    </ArchitectureCanvas.Provider>
     <div id="review-panel" hidden={!reviewOpen} onClickCapture={event => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !(event.target instanceof Element)) return;
       const link = event.target.closest<HTMLAnchorElement>('[data-mock-owner] a');
@@ -214,7 +256,7 @@ export function Workspace({ state, controls, canvas, drawer, notices, reviewOpen
       if (page === active.id) event.preventDefault();
       const entry = page === 'code' ? link.closest('section')?.querySelector<HTMLAnchorElement>('.crossLinks a')?.hash.slice(1) : undefined;
       if (page === 'code') state.setOnly(false);
-      if (layout === 2 || (layout === 1 && page === 'code')) setLayout(0);
+      setFullScreen(false);
       state.setPhase(2);
       setJump({ page, owner, entry });
     }}>{drawer}</div>

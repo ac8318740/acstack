@@ -180,7 +180,7 @@ export function DesignApproval({ compact = false, onReview }: { compact?: boolea
     const decisionsOnly = blockers.length > 0 && blockers.every(item => item.kind === 'question' && approval.answerable.includes(item.nodeId));
     const action = decisionsOnly ? `Review ${blockers.length} ${blockers.length === 1 ? 'question' : 'questions'}`
       : changed.length ? 'Reapproval required' : blockers.length ? `Review required (${blockers.length})` : 'Approve design';
-    return <button type="button" className="approvalStatus" data-primary={!approval.disabled && !blockers.length}
+    return <button type="button" className="approvalStatus" data-primary={!approval.disabled && (decisionsOnly || !blockers.length)}
       disabled={approval.disabled} onClick={decisionsOnly && onReview ? onReview : approval.open} data-tooltip={approval.reason}>
       {approval.approved || approval.pending ? label : action}
     </button>;

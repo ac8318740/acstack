@@ -2,14 +2,14 @@
 status: open
 mode: hitl
 kind: goal
-label: "Approval stays honest"
+label: "Approval by version"
 summary: "Approval always matches exactly what the reviewer saw."
 answers: "001"
 blocked-by: []
 ---
 
-# Approval stays honest
+# Approval by version
 
 ## Done when
 
-- Any change to the design after approval asks for approval again
+- Editing a workflow after approval requires the reviewer to approve the new version
