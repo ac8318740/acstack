@@ -13,7 +13,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 MEASURE="${ROOT}/plugin/skills/browser-verify/measure.js"
 FIXTURE="${ROOT}/tests/fixtures/frontend-measure.html"
-CHECKS=17
+CHECKS=22
 
 pass=0
 fail=0
@@ -89,6 +89,28 @@ ab eval "document.querySelector('#steady-save').textContent = 'Saving'" >/dev/nu
 got="$(ab --json eval "acstackMeasure.jiggle()" | node -e '
   console.log(JSON.parse(require("fs").readFileSync(0, "utf8")).data.result.violations.length);')"
 [ "$got" = "0" ] && ok "fixed-width label change does not jiggle" || no "fixed-width label change does not jiggle (got $got)"
+
+# A page transition replaces the navigation DOM, including the Next link.
+ab eval '
+  window.pager = (side, label) => {
+    document.querySelector("#pager")?.remove();
+    document.body.insertAdjacentHTML("beforeend", `<nav id="pager" aria-label="Steps" style="display:flex;justify-content:${side};width:600px"><a href="#next" rel="next">${label}</a></nav>`);
+  }; pager("start", "Next"); acstackMeasure.snapshot({scope:"#pager"})' >/dev/null
+got="$(ab --json eval 'pager("end", "Next"); acstackMeasure.jiggle()')"
+[[ "$got" == *'jiggle-control'* ]] && ok 'remounted Next switched sides' || no "missed pager shift ($got)"
+got="$(ab --json eval 'acstackMeasure.snapshot({scope:"#pager"}); pager("end", "Next: another chapter"); acstackMeasure.jiggle()')"
+[[ "$got" == *'"violations":[]'* ]] && ok 'longer Next title stays anchored' || no "false pager shift ($got)"
+
+# Same button bounds, different visible alignment. Duplicate actions are ambiguous.
+ab eval '
+  window.actions = (side, count) => {
+    document.querySelector("#actions")?.remove();
+    document.body.insertAdjacentHTML("beforeend", `<div id="actions" role="toolbar" aria-label="Editor" style="width:600px">${`<button style="width:100%;text-align:${side}">Save</button>`.repeat(count)}</div>`);
+  }; actions("left", 1); acstackMeasure.snapshot({scope:"#actions"})' >/dev/null
+got="$(ab --json eval 'actions("right", 1); acstackMeasure.jiggle()')"
+[[ "$got" == *'jiggle-control'* ]] && ok 'remounted action text switched sides' || no "missed action shift ($got)"
+got="$(ab --json eval 'acstackMeasure.snapshot({scope:"#actions"}); actions("left", 2); acstackMeasure.jiggle()')"
+[[ "$got" == *'"violations":[]'* ]] && ok 'ambiguous actions ignored' || no "false action shift ($got)"
 
 echo "Result: ${pass} passed, ${fail} failed"
 [ "$fail" -eq 0 ]
