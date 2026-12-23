@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runDirectly } from './lib/run-directly.mjs';
+import { NODE, runDirectly } from './lib/runtime.mjs';
 
 const CLI = fileURLToPath(new URL('../cli/bin/acstack.js', import.meta.url));
 
@@ -32,7 +32,7 @@ export function shapeGate(toolName, toolInput, cwd) {
       }
       if (checked.has(target)) continue;
       checked.add(target);
-      const result = spawnSync(process.execPath, [CLI, 'shape', 'check'], { cwd: target, encoding: 'utf8', timeout: 20_000 });
+      const result = spawnSync(NODE, [CLI, 'shape', 'check'], { cwd: target, encoding: 'utf8', timeout: 20_000 });
       // A crashed CLI also exits 1, but has no denial on stdout.
       const message = result.stdout?.trim();
       if (result.status === 1 && message) return { block: true, message };

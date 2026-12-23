@@ -19,7 +19,7 @@ set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HARNESS="${SCRIPT_DIR}/pi-extension-harness.mjs"
-CHECKS=175
+CHECKS=177
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -50,21 +50,29 @@ out="$(
 )"
 status=$?
 
-# Bun's compiled pi (Pi-Bolt) puts a virtual path in argv[1]. Importing the
-# extension must treat it as "not run directly" and still register commands.
+# Bun's compiled pi (Pi-Bolt) puts a virtual path in argv[1], and its
+# process.execPath is pi itself. The extension must still import, register its
+# commands, and run the bundled CLI with node from PATH.
 PKG="${SCRIPT_DIR}/../dist/package"
-bun_out="$(cd "$WORK" && HOME="$WORK/home" EXT="$PKG/pi/extension.ts" node --no-warnings --input-type=module -e '
+git init -q "$WORK/repo"
+bun_out="$(cd "$WORK/repo" && HOME="$WORK/home" ACSTACK_HOME="$WORK/home/.acstack" PKG="$PKG" node --no-warnings --input-type=module -e '
   process.argv[1] = "/$bunfs/root/pi";
-  const ext = await import(process.env.EXT);
+  process.execPath = "/bin/false";
+  Object.defineProperty(process.versions, "bun", { value: "1.3.0" });
+  const ext = await import(process.env.PKG + "/pi/extension.ts");
   const commands = [];
   ext.default({ on() { return () => {}; }, registerCommand: (n) => commands.push(n), registerTool() {}, registerMessageRenderer() {}, getAllTools: () => [], sendMessage() {}, sendUserMessage() {} });
-  console.log(commands.length);
+  const { projectFolder } = await import(process.env.PKG + "/hooks/lib/cli.mjs");
+  console.log(commands.length > 0 ? "registered" : "unregistered", projectFolder(process.cwd()) ? "cli-ran" : "cli-failed");
 ' 2>&1)"
-if [ "${bun_out:-0}" -gt 0 ] 2>/dev/null; then
-  out+=$'\nok extension imports and registers commands under a Bun /$bunfs argv[1]'
-else
-  out+=$'\nnot ok extension imports and registers commands under a Bun /$bunfs argv[1]: '"$bun_out"
-fi
+for want in registered cli-ran; do
+  name="under Bun's argv[1] and execPath, the extension $([ "$want" = cli-ran ] && echo "runs the bundled CLI with node" || echo "imports and registers commands")"
+  if [[ " $bun_out " == *" $want "* ]]; then out+=$'\nok '"$name"; else out+=$'\nnot ok '"$name: $bun_out"; fi
+done
+
+# Every Node spawn goes through NODE, so Pi-Bolt never runs a script with itself.
+stray="$(grep -rln 'process\.execPath' "${SCRIPT_DIR}/../plugin" | grep -v '/hooks/lib/runtime\.mjs$')"
+if [ -z "$stray" ]; then out+=$'\nok only hooks/lib/runtime.mjs reads process.execPath'; else out+=$'\nnot ok only hooks/lib/runtime.mjs reads process.execPath: '"$stray"; fi
 
 # The same entry-point check still runs a hook invoked directly or through a symlink.
 ln -s "$PKG" "$WORK/linked"
