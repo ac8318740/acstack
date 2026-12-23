@@ -17,7 +17,7 @@ import { builtinModules, createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runDirectly } from '../../hooks/lib/run-directly.mjs';
+import { NODE, runDirectly } from '../../hooks/lib/runtime.mjs';
 
 // Temporary directories (stubs, builds, Chrome profiles), removed when the process exits.
 const TMP = new Set();
@@ -1024,7 +1024,7 @@ async function request(sock, path, timeoutMs) {
 
 function startDaemon(repo, warm = false) {
   const log = openSync(`${socketPath(repo)}.log`, 'w');
-  spawn(process.execPath, [SELF, '--daemon', repo, ...(warm ? ['--warm'] : [])], { detached: true, stdio: ['ignore', log, log] }).unref();
+  spawn(NODE, [SELF, '--daemon', repo, ...(warm ? ['--warm'] : [])], { detached: true, stdio: ['ignore', log, log] }).on('error', () => {}).unref(); // no node: no daemon
 }
 
 // The daemon's browser checks for the current changes, starting a daemon when none answers.
