@@ -19,7 +19,7 @@ set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HARNESS="${SCRIPT_DIR}/pi-extension-harness.mjs"
-CHECKS=172
+CHECKS=175
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -49,6 +49,33 @@ out="$(
     node --no-warnings "$HARNESS" 2>&1
 )"
 status=$?
+
+# Bun's compiled pi (Pi-Bolt) puts a virtual path in argv[1]. Importing the
+# extension must treat it as "not run directly" and still register commands.
+PKG="${SCRIPT_DIR}/../dist/package"
+bun_out="$(cd "$WORK" && HOME="$WORK/home" EXT="$PKG/pi/extension.ts" node --no-warnings --input-type=module -e '
+  process.argv[1] = "/$bunfs/root/pi";
+  const ext = await import(process.env.EXT);
+  const commands = [];
+  ext.default({ on() { return () => {}; }, registerCommand: (n) => commands.push(n), registerTool() {}, registerMessageRenderer() {}, getAllTools: () => [], sendMessage() {}, sendUserMessage() {} });
+  console.log(commands.length);
+' 2>&1)"
+if [ "${bun_out:-0}" -gt 0 ] 2>/dev/null; then
+  out+=$'\nok extension imports and registers commands under a Bun /$bunfs argv[1]'
+else
+  out+=$'\nnot ok extension imports and registers commands under a Bun /$bunfs argv[1]: '"$bun_out"
+fi
+
+# The same entry-point check still runs a hook invoked directly or through a symlink.
+ln -s "$PKG" "$WORK/linked"
+for via in "$PKG" "$WORK/linked"; do
+  how=directly; [ "$via" = "$PKG" ] || how="through a symlink"
+  if node "$via/hooks/lib/orchestrator.mjs" "$WORK/projects" "$PKG" 2>&1 | grep -q additionalContext; then
+    out+=$'\nok orchestrator hook runs when invoked '"$how"
+  else
+    out+=$'\nnot ok orchestrator hook runs when invoked '"$how"
+  fi
+done
 
 pass=0
 fail=0
