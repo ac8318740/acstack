@@ -4,10 +4,10 @@
 // Run directly as `node orchestrator.mjs <project folder> <plugin root>`, it
 // prints the SessionStart hook output for a lead session.
 
-import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { runDirectly } from './run-directly.mjs';
 
 // Read only local user storage. Repository files and inactive findings never supply instructions.
 function preferences(base, scope) {
@@ -44,7 +44,7 @@ export function orchestratorContext(text, role, folder, root) {
 }
 
 // Run as the hook's last step, not imported. The plugin may be reached through a symlink.
-if (process.argv[1] && process.argv[1] !== '-' && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (runDirectly(import.meta.url)) {
   const [folder, root] = process.argv.slice(2);
   const text = readFileSync(join(root, 'orchestrator', 'AGENTS.md'), 'utf8');
   console.log(JSON.stringify({

@@ -12,11 +12,12 @@
 // Prints {findings, review, skipped}: findings ranked, deduped, and capped; review for a judge.
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { builtinModules, createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runDirectly } from '../../hooks/lib/run-directly.mjs';
 
 // Temporary directories (stubs, builds, Chrome profiles), removed when the process exits.
 const TMP = new Set();
@@ -1073,7 +1074,7 @@ export function warm(repo) {
 }
 
 // Run as a script, not imported. The plugin may be reached through a symlink.
-if (process.argv[1] && realpathSync(process.argv[1]) === SELF) {
+if (runDirectly(import.meta.url)) {
   const args = process.argv.slice(2);
   const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args.splice(i, 2)[1] : undefined; };
   const flag = (k) => { const i = args.indexOf(k); return i >= 0 ? !!args.splice(i, 1) : false; };

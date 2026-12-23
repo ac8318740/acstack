@@ -7,10 +7,11 @@
 // only asks it. Any failure allows the commit, so the gate can never trap an
 // agent.
 
-import { readFileSync, realpathSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runDirectly } from './lib/run-directly.mjs';
 
 const CLI = fileURLToPath(new URL('../cli/bin/acstack.js', import.meta.url));
 
@@ -43,7 +44,7 @@ export function shapeGate(toolName, toolInput, cwd) {
 }
 
 // Run as a hook, not imported. The plugin may be reached through a symlink.
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (runDirectly(import.meta.url)) {
   try {
     const input = JSON.parse(readFileSync(0, 'utf8'));
     const result = shapeGate(input.tool_name, input.tool_input, input.cwd || process.cwd());
