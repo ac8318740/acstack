@@ -23,9 +23,9 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { keyPart } from './context-pressure.mjs';
 import { check, fingerprint, warm } from '../skills/browser-verify/ui-check.mjs';
+import { runDirectly } from './lib/run-directly.mjs';
 
 const LIMIT_MS = 15_000;
 
@@ -111,7 +111,7 @@ async function hook(data) {
 }
 
 // Run as a hook, not imported. The plugin may be reached through a symlink.
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (runDirectly(import.meta.url)) {
   let data;
   try {
     data = JSON.parse(fs.readFileSync(0, 'utf8'));

@@ -46,8 +46,8 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { intSetting, readConfig } from './lib/cli.mjs';
+import { runDirectly } from './lib/run-directly.mjs';
 
 export const DEFAULT_WARN = 200000;
 export const DEFAULT_SEVERE = 500000;
@@ -263,7 +263,7 @@ function hook(data, cwd) {
 }
 
 // Run as a hook, not imported. The plugin may be reached through a symlink.
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (runDirectly(import.meta.url)) {
   try {
     const out = hook(JSON.parse(fs.readFileSync(0, 'utf8')), process.cwd());
     if (out) console.log(out);
