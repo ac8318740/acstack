@@ -18,7 +18,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { projectFolder } from './lib/cli.mjs';
-import { runDirectly } from './lib/run-directly.mjs';
+import { runDirectly } from './lib/runtime.mjs';
 
 export const HANDOFF_PREAMBLE =
   'The session was just compacted. The following ACStack handoff captures ' +

@@ -58,6 +58,8 @@ import { shapeGate } from "../hooks/shape-gate.mjs";
 import { repoRoot, stopCheck, turnFingerprint } from "../hooks/ui-check.mjs";
 // @ts-ignore -- plain ESM shared with the hook, no type declarations
 import { warm } from "../skills/browser-verify/ui-check.mjs";
+// @ts-ignore -- plain ESM shared with the hooks, no type declarations
+import { NODE } from "../hooks/lib/runtime.mjs";
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const troubleshoot = path.join(packageRoot, "docs", "troubleshooting.md");
@@ -74,7 +76,8 @@ function projectFolder(ctx: ExtensionContext | undefined, cwd: string): string |
 	if (projectFolders.has(key)) return projectFolders.get(key)!;
 	let folder: string | null = null;
 	try {
-		const result = spawnSync(process.execPath, [path.join(packageRoot, "cli", "bin", "acstack.js"), "project-data", "path"], { cwd: key, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+		const result = spawnSync(NODE, [path.join(packageRoot, "cli", "bin", "acstack.js"), "project-data", "path"], { cwd: key, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 20_000 });
+		if (result.error && ctx) report(ctx, `acstack: cannot run ${NODE} (${result.error.message}); ACStack's CLI needs Node 22 or later on PATH`, "error");
 		const message = result.stderr.trim();
 		if (message && ctx) report(ctx, message.startsWith("acstack:") ? message : `acstack: ${message}`, result.status === 0 ? "warning" : "error");
 		if (result.status === 0) folder = result.stdout.trim() || null;
@@ -423,6 +426,7 @@ function restartBlocker(ctx: ExtensionContext): string | undefined {
 	// The pane must fall back to a shell prompt when Pi exits, or herdr cannot start the new Pi there.
 	const parent = readText(`/proc/${process.ppid}/comm`)?.trim() ?? "";
 	if (!["bash", "zsh", "sh", "fish", "dash"].includes(parent)) return "Pi was not started from a shell in this pane";
+	if (spawnSync(NODE, ["--version"], { stdio: "ignore", timeout: 5000 }).status !== 0) return `the restart helper needs Node, and ${NODE} did not run`;
 	return undefined;
 }
 
@@ -740,12 +744,14 @@ export default function acstack(pi: ExtensionAPI): void {
 			return report(ctx, "acstack: restart skipped: the installed ac-teams cannot pause its team for a restart; update ac-teams", "warning");
 		}
 
+		// The team is already paused, so exit anyway; a manual `pi --session` rejoins it.
+		const helperFailed = (error: unknown) => report(ctx, `acstack: could not start the restart helper (${error instanceof Error ? error.message : String(error)}); run pi --session ${ctx.sessionManager.getSessionFile()} yourself`, "error");
 		try {
-			spawn(process.execPath, waiterArgs, { detached: true, stdio: ["ignore", out, out] }).unref();
+			// A missing binary arrives as an async error event, which would otherwise crash pi.
+			spawn(NODE, waiterArgs, { detached: true, stdio: ["ignore", out, out] }).on("error", helperFailed).unref();
 			report(ctx, `acstack: restarting Pi on this session (log: ${log})`);
 		} catch (error) {
-			// The team is already paused, so exit anyway; a manual `pi --session` rejoins it.
-			report(ctx, `acstack: could not start the restart helper (${error instanceof Error ? error.message : String(error)}); run pi --session ${ctx.sessionManager.getSessionFile()} yourself`, "error");
+			helperFailed(error);
 		}
 		fs.closeSync(out);
 		ctx.shutdown();

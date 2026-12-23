@@ -7,7 +7,7 @@
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { runDirectly } from './run-directly.mjs';
+import { runDirectly } from './runtime.mjs';
 
 // Read only local user storage. Repository files and inactive findings never supply instructions.
 function preferences(base, scope) {

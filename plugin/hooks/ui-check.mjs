@@ -25,7 +25,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { keyPart } from './context-pressure.mjs';
 import { check, fingerprint, warm } from '../skills/browser-verify/ui-check.mjs';
-import { runDirectly } from './lib/run-directly.mjs';
+import { runDirectly } from './lib/runtime.mjs';
 
 const LIMIT_MS = 15_000;
 

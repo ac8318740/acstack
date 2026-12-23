@@ -4,11 +4,12 @@
 
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { NODE } from './runtime.mjs';
 
 export const CLI = fileURLToPath(new URL('../../cli/bin/acstack.js', import.meta.url));
 
 function run(args, cwd) {
-  return spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 20_000 });
+  return spawnSync(NODE, [CLI, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 20_000 });
 }
 
 /** The project folder the CLI reports for cwd, or undefined outside a project. */
