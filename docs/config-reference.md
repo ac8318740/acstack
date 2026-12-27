@@ -354,7 +354,7 @@ See the [authoring guide](../plugin/skills/design-doc/SKILL.md) and [worked exam
 
 | Key | Values | Default | What changes |
 | --- | --- | --- | --- |
-| `workflow.handoff.agent` | a command template | `claude` | the command the `handoff` skill runs to launch a target session when herdr is absent; a template rather than a bare name, so a model flag or a permission-mode flag fits |
+| `workflow.handoff.agent` | a command template | `claude` | the command the `handoff` skill runs to launch a target session in Herdr App or without herdr, unless you name an agent; a template rather than a bare name, so a model flag or a permission-mode flag fits |
 | `workflow.handoff.ack_turns` | a whole number, 0 or more | `5` | how many turns after delivery the sender waits before it reports the target as silent; `--fresh` doubles it |
 | `workflow.handoff.self_invoke` | `true`, `false` | `true` | `false` stops the agent from invoking the `handoff` skill on its own initiative; it then tells the user a handoff looks warranted and asks first |
 
