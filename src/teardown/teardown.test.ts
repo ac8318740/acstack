@@ -74,6 +74,15 @@ async function start(command: string, args: string[], cwd: string): Promise<numb
   return child.pid!;
 }
 
+/** Runs a process called `name`, as a server would be. Its script is its own file, because a test can replace the command on PATH before this one is read. */
+function startServer(name: string): Promise<number> {
+  mkdirSync(join(dir, 'servers'), { recursive: true });
+  const path = join(dir, 'servers', name);
+  writeFileSync(path, '#!/bin/bash\nsleep 300; true\n');
+  chmodSync(path, 0o755);
+  return start(path, [], dir);
+}
+
 beforeEach(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'teardown-')));
   bin = join(dir, 'bin');
@@ -460,7 +469,7 @@ time.sleep(300)`], path);
 
   it('blocks while a Docker server runs but does not answer, or its command is missing', async () => {
     worktree('dark');
-    await start(fake('dockerd', 'sleep 300; true'), [], dir);
+    await startServer('dockerd');
     fake('docker', 'echo "permission denied" >&2; exit 1');
     expect(teardown(['plan', 'dark']).out).toContain('possibly a Docker container');
     const tools = join(dir, 'tools');
@@ -477,11 +486,10 @@ describe('Herdr Core', () => {
   // The fakes need a running process named herdr-core, which is how the CLI knows a server is up.
   const core = async (terminals: Record<string, object>) => {
     fake('herdr-core', `case "$1" in
-      serve) sleep 300; true ;;
       ls) echo '${JSON.stringify({ terminals: Object.keys(terminals).map(address => ({ address })) })}' ;;
       get) case "$2" in ${Object.entries(terminals).map(([address, t]) => `${address}) echo '${JSON.stringify(t)}' ;;`).join(' ')} *) exit 3 ;; esac ;;
     esac`);
-    await start(join(bin, 'herdr-core'), ['serve'], dir);
+    await startServer('herdr-core');
   };
 
   it('names every tab that uses a checkout, even one that moved away', async () => {
@@ -504,7 +512,7 @@ describe('Herdr Core', () => {
     /** Removes the checkout `own` from inside, in tab t1, with this saved layout. t2 works in the main checkout. */
     const removeOwn = async (spaces: object[], set = `echo "$line" > "${dir}/layout"; echo '{"id":1,"result":{"version":8}}'`) => {
       const path = join(dir, 'trees/own');
-      await start(fake('herdr-core', 'sleep 300; true'), ['serve'], dir);
+      await startServer('herdr-core');
       fake('herdr-core', `case "$1 $2" in
         "ls "*) echo '{"terminals":[{"address":"t1"},{"address":"t2"}]}' ;;
         "get t1") echo '{"cwd":"${path}","pid":'$(cat "${dir}/shell")'}' ;;
