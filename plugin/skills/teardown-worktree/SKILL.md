@@ -1,223 +1,60 @@
 ---
 name: teardown-worktree
 description: Clean up finished or stale Git worktrees, merged local and remote branches, or rebuildable outputs from old sessions. Ask before deletion.
-argument-hint: "[worktree name, or nothing to scan the whole repo]"
+argument-hint: "[worktree name, or 'all' to sweep the whole repo]"
 ---
 
 # Teardown worktree
 
-Retire finished worktrees in this repository. After the user approves the plan, move this session's herdr pane to the main repo workspace, remove the approved worktrees, and delete their merged branches.
+Remove finished worktrees and their merged branches. `acstack teardown` does the checking and the removing. You choose the scope, explain the exceptions, and get the approval.
 
-Keep this session running throughout. A verified herdr pane move permits removing its old checkout even when the agent's working directory (cwd) stays there. Warn before approval: later tools or exiting the agent may report a deleted-directory error. Preserve any checkout that still holds another session or terminal.
+## 1. Plan
 
-## When to use
-
-Trigger on "tear down the worktree", "clean up worktrees", "remove this worktree", "delete the worktree and branch", "clean up stale worktrees". Also fair game straight after a merge, when the user says the work has shipped.
-
-## Scope
-
-One repo per run: the repo that owns the cwd. Resolve its main checkout from anywhere inside it:
+Run the narrowest plan that answers the request. It removes nothing:
 
 ```bash
-dirname "$(git rev-parse --git-common-dir)"
+~/.claude/acstack/bin/acstack teardown plan            # the worktree this session is in
+~/.claude/acstack/bin/acstack teardown plan <name>...  # named worktrees, by folder, branch, or path
+~/.claude/acstack/bin/acstack teardown plan --all      # every worktree, plus merged branches without one
 ```
 
-Submodules are separate repos with their own worktrees and their own remote. If the repo has submodules carrying worktrees, say so. Offer a second run against each. Never scan them silently.
+Use `--all` only when the user asks to sweep or clean up the repo, or when they ask for stale branches or build output. A plan covers one repository. Submodules have their own worktrees, so offer a separate run for those.
 
-## 1. Build the plan
+The plan proves each branch merged, finds every terminal and process using a checkout, and lists what exists nowhere else. It covers Herdr Core, herdr, plain terminals, and Docker containers the same way. If a check could not run, the checkout stays and the plan says why. Never work around that with `git worktree remove`, `rm`, or `git branch -D`.
 
-Remove nothing before the full plan is on screen and the user has approved it. That approval covers moving this session to the main checkout and carrying out the plan; no separate move approval is needed.
+## 2. Ask once
 
-List every worktree of the repo:
+Show the user a short version of the plan, in this order:
+
+1. What can go, with its branches. Group routine cases and give a count
+2. What needs their decision, and what they would lose
+3. What stays, and the reason in a few words
+
+Also pass on any line about this session or background processes it started. Then ask for one approval that covers everything offered. If the user already approved exactly what the plan shows, go to step 3.
+
+- **A checkout marked `or just created from`** may be new, and another session may work in it by path, which no check can see. In a sweep, name each one instead of counting it
+- **Files that exist nowhere else** need approval by name. A general yes does not cover them. Plan that worktree by name to list the files, and look inside them before you describe them. For an agent worker's leftover changes, follow `workers.md`
+- **A checkout in use** stays until the user closes the terminal the plan names. Never close it or stop a process for them
+- **A program the plan cannot place** (such as an editor run with `sudo`) keeps every checkout. Ask the user where it works. If they confirm it is outside these checkouts, plan again with the `--elsewhere` value shown. Never work that out yourself
+- **Branch copies on origin** in a sweep are a separate command. Others may still use them, so name each one and delete only those the user approves. In any plan, point out a branch on origin whose name looks long-lived, such as `staging` or `release/1.0`
+- **Build output** in a checkout that stays is a separate offer. Show its size
+
+## 3. Apply
+
+Run the command the plan printed, reduced to what the user approved:
 
 ```bash
-git worktree list --porcelain
+~/.claude/acstack/bin/acstack teardown apply <item>@<token>... [--lose <path>]... [--clean <path>]...
 ```
 
-Skip the main checkout. First settle who hosts this session and who owns each checkout, then classify each remaining worktree on the five checks that follow.
+Pass `--lose` only for paths the user approved by name. Every check runs again first. An item that changed since the plan stays, and the others still go. For a changed item, plan it again and show the user what changed.
 
-### Which orchestrator hosts this session, and which one owns each checkout
+### When this session's own checkout goes
 
-Settle both before the five checks. A worktree orchestrator is a tool that opens panes and holds worktrees for you – herdr is the one this skill knows.
+- In Claude Code, if this session entered with `EnterWorktree`, first call `ExitWorktree` with `action: "keep"`
+- Do any other work that needs the checkout first. Put the removal in one `apply` command, which takes this checkout last
+- The session keeps running, but later tool calls may fail because their folder is gone. `apply` moves its tab to the main checkout's space in Herdr App, or its pane to that workspace in herdr, so nothing is left under the old worktree. Tell the user before they approve, and that they can close the session afterwards. To keep working on something else, offer `/acstack:handoff` to a session in the main checkout, before the removal
 
-Two different facts drive this skill:
+## 4. Report
 
-- The **host** is the orchestrator running this session's terminal. It decides how this session moves itself out in step 2.
-- The **owner** is the orchestrator holding a checkout on disk. It decides which command step 3 runs against that checkout.
-
-The rule in one line: the session's host creates a worktree, and the checkout's owner removes it.
-
-Host and owner are often the same, and they do not have to be. A herdr pane can open a plain git checkout. A checkout herdr created can outlive the pane that made it.
-
-So read the owner per worktree, and never assume the host owns anything.
-
-A script shipped with the sibling `new-worktree` skill answers both questions. Run it rather than working it out by hand. `<plugin root>` is the `ACStack plugin root` line in your instructions; outside a Git repository, where that line is absent, use `$(dirname "$(dirname "$(dirname "$(readlink -f ~/.claude/acstack/bin/acstack)")")")`.
-
-```bash
-"<plugin root>/skills/new-worktree/detect-orchestrator.sh"          # the host
-"<plugin root>/skills/new-worktree/detect-orchestrator.sh" <path>   # one checkout's owner
-```
-
-The script's header comment documents its five output lines. Both skills run the same detector, so they agree on the same host.
-
-Run the script once with no argument to read `active`. Then run it once per worktree in the plan, passing that worktree's path, and read `owner` from each run.
-
-Repeat a non-empty `warning` to the user verbatim, before anything else happens. Then let `active` decide how this session moves itself out in step 2. Let each checkout's `owner` decide how step 3 removes it.
-
-If the script does not run (no output and a non-zero exit, usually a plugin older than the script), do not guess `active` or `owner`. Say so to the user, and treat every worktree as plain git.
-
-### Owner
-
-Read `owner` for each worktree, passing that worktree's path to the detector. The owner decides how step 3 removes the checkout:
-
-- `herdr` – herdr holds this checkout. Step 3 removes it through herdr.
-- `none` – plain git holds this checkout. Step 3 removes it with git.
-
-### Uncommitted work
-
-```bash
-git -C <path> status --porcelain --ignore-submodules=all
-```
-
-`--ignore-submodules=all` is not optional. Without it, a submodule checked out ahead of its committed pointer reads as uncommitted work. Then every worktree in a repo with submodules looks dirty, and you never remove any of them.
-
-Report pointer drift from `git -C <path> submodule status --recursive`. Inspect each initialized submodule recursively for uncommitted work and ignored preserve data under the same rules below, including before removal. A clean parent status cannot establish that its submodules are disposable; keep the checkout if a child check is incomplete.
-
-Any output means keep by default. For a known stopped worker whose contributions shipped elsewhere, follow `workers.md` to account for every change, verify recovery, and obtain explicit discard approval. Otherwise skip and report; a merged branch tip does not prove dirty content was integrated.
-
-### Ignored data
-
-Removal deletes every file git ignores, forced or not, and the status check cannot see them. Follow `artifacts.md` step 1. Any preserve path, such as `.env` or Terraform state, means skip unless the user approves losing that named path.
-
-Before any removal or build-output clean, check whether kept worktrees depend on the target (for example, through dependency symlinks). Keep it until any repair is approved and verified; deleting the target breaks those links. Recheck immediately before deletion.
-
-### Merged
-
-A branch counts as merged if it reached any integration branch the repo actually has. Check `origin/dev` first, then `origin/main`, using whichever exist:
-
-```bash
-git fetch origin --prune --quiet
-git merge-base --is-ancestor <branch> origin/dev
-git merge-base --is-ancestor <branch> origin/main
-```
-
-A squash merge leaves the branch tip unreachable from either, so the ancestor check alone will call shipped work unmerged. Fall back to the pull request:
-
-```bash
-gh pr list --head <branch> --state merged --json number,mergedAt
-```
-
-Merged by either test counts as merged. Merged by neither means skip. Report it.
-
-### Live agent
-
-Include this session's worktree in the plan if it passes the other checks. Mark its removal as conditional on step 2's host checks. For herdr, a verified pane move is enough; disclose any stale-cwd risk before approval. This session's presence alone does not disqualify it; every other session or terminal still blocks removal.
-
-Beyond that, ask herdr about every candidate, whoever owns it. A herdr pane can hold a live agent in a plain git checkout, so a check you skip is a session you may destroy.
-
-Skip herdr only when this host does not have it. Read that from the detector's `declared_herdr`. A tool the host lacks holds no sessions.
-
-Say in the plan which checks ran and which did not, once per worktree, so nobody reads a missing check as a passed check.
-
-Ask herdr the way `herdr.md` step 1 says, whoever owns the checkout.
-
-#### When the host has no herdr
-
-Nothing holds agent state, so nothing can confirm liveness. Classification then rests on the uncommitted-work and merged checks alone.
-
-### Show it
-
-Print one table with seven columns: worktree, branch, whether the local branch goes, whether the remote branch goes, blocking panes, ignored data (each preserve path with its size, then the rebuildable total), and the reason.
-
-Below the table, list the build outputs step 5 could clean in worktrees that stay. Then ask once: the user approves the removals and picks which cleans to run.
-
-The blocking panes column names each pane that blocks the removal, pane id first and process name after – `w26:p2 claude` for example. Leave the cell empty when nothing blocks. The user then knows which pane to close.
-
-## 2. Move this session out
-
-After approval, follow the host's move procedure before removing anything:
-
-- `active: herdr`: follow `herdr.md` step 2. Verify the same running session or terminal in the main repo workspace. Persistent cwd relocation is optional and does not block removal after a verified pane move.
-- `active: none`: there is no pane to move. Keep this session's checkout unless a supported persistent cwd change succeeds. Verify it with plain `pwd` and a relative file read in separate fresh tool calls.
-
-If this session entered through `EnterWorktree`, use `ExitWorktree` with `action: "keep"` when available; step 3 owns removal. `EnterWorktree` cannot return to the main checkout. A shell `cd` affects only that shell unless the harness documents persistence. `git -C` changes one command's target.
-
-Continue teardown in this session. Do not launch a replacement session, fork, or hand off. A failed or ambiguous pane move keeps this session's checkout and its branches; continue with other approved candidates where safe.
-
-A herdr pane move does not change the agent's or parent shell's cwd. Deleting the old checkout may leave both in a deleted directory; do not promise an automatic reset or recreate the directory to hide the error.
-
-When removing this session's checkout, finish all other approved removals and build-output cleans first. Then run its removal, applicable branch deletions, and final verification in one shell invocation beginning with `cd <main-root>`, using absolute checkout paths. Capture the results there: later tool calls may fail because their default cwd no longer exists.
-
-## 3. Remove the worktrees
-
-Every removal passes `--force`. It is necessary here, not a shortcut.
-
-Plain `git worktree remove` refuses on any worktree containing submodules with "working trees containing submodules cannot be moved or removed". That refusal hits every worktree in a repo that has them.
-
-Use force only after step 1 proved the tree clean, or completed the explicit integrated-worker exception in `workers.md`, with ignored data rebuildable or approved for loss. Recheck status and ignored data immediately before removal; changes invalidate the plan.
-
-The hard rule: never run `worktree remove --force` on a workspace that still holds a pane other than this session's own. Forcing waives herdr's own check, so the pane enumeration is the only guard left. Enumerate the panes again immediately before the call. Refuse the removal while any other pane remains.
-
-Take the branch each checkout's `owner` names, not the branch `active` names. Decide per worktree: one checkout in the plan can belong to herdr while the next is plain git.
-
-Before each removal, confirm the live-agent checks from step 1 still hold. A pane can open between the plan and the removal, so re-read the panes rather than trusting the plan.
-
-For a checkout whose `owner` is `herdr`, follow `herdr.md` step 3.
-
-### Owner: none
-
-Plain git, always – there is no workspace to weigh up:
-
-```bash
-git -C <main-root> worktree remove --force <path>
-git -C <main-root> worktree prune
-```
-
-## 4. Delete the branches
-
-Only for worktrees removed in step 3, and only for branches step 1 proved merged.
-
-```bash
-git -C <main-root> branch -d <branch>
-git -C <main-root> push origin --delete <branch>
-```
-
-Use `branch -d`, never `-D`. If `-d` refuses, the merge test was wrong. Stop and report rather than forcing.
-
-Skip the remote delete when nobody ever pushed the branch, or when merging the pull request already deleted it. The `git fetch origin --prune` from step 1 keeps a branch GitHub already removed from looking like work to do.
-
-## 5. Clean build outputs in kept worktrees
-
-Only for worktrees that stay, whether step 1 skipped them or step 3 kept them, and only for the paths the user picked. Follow `artifacts.md` step 5. This step never retires a worktree, stops an agent, or closes a workspace.
-
-## 6. Report
-
-State what went and what stayed:
-
-- Worktrees removed, with their branches
-- Build outputs cleaned, with the space each freed, and the ones left because something was running
-- Worktrees skipped, each with its reason: uncommitted work, preserve data it holds, an unmerged branch, or a live agent or terminal
-- Which live-agent checks ran against each worktree, and which did not, so nobody reads a missing check as a passed check
-- Anything left for the user to decide
-
-## Never
-
-- Remove this session's checkout before step 2's host checks pass. A verified herdr pane move permits a stale cwd only with the disclosed risk covered by plan approval.
-- Remove a worktree with another herdr pane's `working`, `blocked`, `idle`, or `done` agent. Exclude only this session's verified pane, which step 2 moves out.
-- Decide on the workspace `agent_status` alone. List the panes and read `herdr pane process-info` for each one before removing.
-- Read the workspace `agent_status` as this session's own verdict. Exclude only your verified current pane id (`herdr.md`), refreshed after any move.
-- Remove a workspace that still holds a pane other than your own.
-- Reach for `EnterWorktree` to get back to the main checkout. It rejects the main working tree.
-- Force past unaccounted uncommitted changes or bypass the recovery and explicit approval required by `workers.md`.
-- Read a clean status as proof the checkout holds nothing. It hides ignored files, and removal deletes them.
-- Clean build outputs in a worktree with a live agent or process. Report the size instead.
-- Remove a worktree, stop an agent, or delete a Docker volume only to reclaim disk space.
-- Reach for `git branch -D` when `-d` refuses.
-- Call a branch unmerged on the ancestor check alone. Check the pull request before deciding.
-- Delete a remote branch with no merged pull request and no ancestor in an integration branch.
-- Remove a worktree with plain git while herdr still holds a workspace for it. That leaves a sidebar row pointing at nothing.
-- Scan a submodule's worktrees without saying so.
-- Hard-code an orchestrator, or branch on an environment variable directly. Run the detector, then use `active` and `owner`.
-- Remove a checkout with the branch `active` names. The owner removes, whoever hosts this session.
-- Swallow the detector's `warning`. Say it to the user before doing anything else.
-- Run a tool the host does not have installed. A missing tool holds no sessions.
+Say what was removed, what stayed and why, and what the user still has to decide. Read the result from `apply`: exit code 1 means something was kept or left unfinished.

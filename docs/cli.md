@@ -37,6 +37,7 @@ project folder (`acstack project-data path` prints it), including
 | `acstack learn` | Review approved session excerpts, manage findings, and test improvements |
 | `acstack lint-prose` | Warn about prose that drifts from the writing standard |
 | `acstack shape` | Count the units a change adds and removes |
+| `acstack teardown plan/apply` | Show which worktrees can go, then remove the approved ones |
 | `acstack feedback <message>` | Open a prefilled GitHub issue for ACStack |
 
 Run `acstack --help`, or `acstack <command> --help`, for the full list of options.

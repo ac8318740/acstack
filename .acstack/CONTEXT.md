@@ -12,8 +12,6 @@ The bridge lets an agent drive a real browser over the Chrome DevTools Protocol 
 
 **checkout** – One git worktree directory.
 
-**checkout owner** – Who removes a checkout, named by its path root. Herdr owns its worktree root, `~/.herdr/worktrees/<repo>/` by default, and anything else is plain git.
-
 **child session** – A subagent or a teammate, launched by another agent rather than by a person. It runs inside the **lead session**'s own process and shares that session's id, so no environment variable separates the two. A child reports its state to the lead, and never writes what the lead owns.
 
 **design gate** – The optional checks impeccable adds when `workflow.design_review` is true with impeccable installed. The verification owner may delegate file discovery, static checks, and the detector. The parent session types audit and polish, then ensures rechecking before the hand-back or configured browser verification, even without a reviewer.
