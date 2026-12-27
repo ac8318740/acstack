@@ -431,5 +431,40 @@ for role in reviewer user; do
   check "one complete ruling by $role" '[[ $OUT == "shape;accept;<unit>;--by;$role;--reason;<their reason>;" ]]'
 done
 
+# ---------------------------------------------------------------------------
+# Case 15: handoff opens a visible tab in Herdr App
+# ---------------------------------------------------------------------------
+# A terminal launched without the space label, or as this session's child, runs
+# where the user cannot see it or ends with the sender.
+echo "Case 15: handoff recognizes Herdr App and labels the launch"
+APP="${ROOT}/skills/handoff/launch-herdr-app.md"
+extract_block() { awk -v m="<!-- $1:" 'index($0,m){f=1} f&&/^```$/{exit} f&&b{print} f&&/^```bash$/{b=1}' "$2"; }
+mkdir -p "$WORK/hcbin"
+cat > "$WORK/hcbin/hc" <<'HCEOF'
+#!/usr/bin/env bash
+case "$1" in
+  get) [ -z "${FAKE_DOWN:-}" ] || exit 1; printf '{"labels":{%s}}\n' "${FAKE_LABELS:-}" ;;
+  run) printf '%s\n' "$@" > "$HC_ARGS" ;;
+esac
+HCEOF
+chmod +x "$WORK/hcbin/hc"
+extract_block handoff-host "$HANDOFF" > "$WORK/host.sh"
+extract_block handoff-app-launch "$APP" |
+  sed 's/<name>/auth-bug-1-1/g; s/<agent command>/claude/; s/<opener>/open me/' > "$WORK/launch.sh"
+host() { env -u HERDR_ENV -u HC_TERMINAL_ID PATH="$WORK/hcbin:$PATH" "$@" bash "$WORK/host.sh"; }
+LABEL='"herdr.space":"sp1"'
+check "a labelled hc terminal is Herdr App"      '[ "$(host HC_TERMINAL_ID=t1 FAKE_LABELS="$LABEL")" = herdr-app ]'
+check "an unlabelled hc terminal has no tab"     '[ "$(host HC_TERMINAL_ID=t1)" = none ]'
+check "HERDR_ENV=0 does not hide Herdr App"      '[ "$(host HERDR_ENV=0 HC_TERMINAL_ID=t1 FAKE_LABELS="$LABEL")" = herdr-app ]'
+check "an unreachable hc server has no tab"      '[ "$(host HC_TERMINAL_ID=t1 FAKE_DOWN=1)" = none ]'
+check "a herdr pane is the multiplexer"          '[ "$(host HERDR_ENV=1 HC_TERMINAL_ID=t1 FAKE_LABELS="$LABEL")" = herdr-tui ]'
+check "a plain terminal has no herdr"            '[ "$(host)" = none ]'
+HC_ARGS="$WORK/hc-args" HC_TERMINAL_ID=t1 FAKE_LABELS="$LABEL" PATH="$WORK/hcbin:$PATH" bash "$WORK/launch.sh" > "$WORK/launch.out"
+check "the launch joins this session's space"    'grep -qx "herdr.space=sp1" "$WORK/hc-args"'
+check "the launch outlives this session"         'grep -qx -- "--no-parent" "$WORK/hc-args"'
+check "the app may show the terminal"            '! grep -qx -- "--rm" "$WORK/hc-args"'
+check "the watcher gets the agent session id"    'grep -q "^session=$(grep -xA1 -- --session-id "$WORK/hc-args" | tail -1) " "$WORK/launch.out"'
+check "the opener reaches the agent whole"       'grep -qx "open me" "$WORK/hc-args"'
+
 printf '\nResult: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

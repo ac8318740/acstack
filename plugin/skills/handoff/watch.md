@@ -1,115 +1,64 @@
-# Watch for the acknowledgement – detail
+# Watch for the acknowledgement
 
-Read this file before any launch, and before you run the watcher. It holds the full flag reference and where each flag's value comes from.
+Read this file before any launch or message, because some targets need a value
+captured first.
 
-## Why a command, not a word
+The receiving agent runs `acstack handoff ack accept|decline`, which writes
+`<handoff-file>.ack`. The watcher polls for that file. It also reads the target's
+Claude Code transcript to tell an agent that is working from one that is silent.
 
-*The command records the decision. The typed word stays a convention.*
+## The command
 
-Cross-session messaging has no accept-or-decline mechanism. A peer can read a
-message and simply ignore it, and nobody tells the sender.
-
-So the receiver acknowledges by running a command.
-`acstack handoff ack accept|decline` writes a sidecar file at
-`<handoff-file>.ack`, beside the handoff file in the temp directory. The watcher
-polls for that path.
-
-The sidecar makes the decision a recorded fact, rather than a phrase the sender
-must recognise.
-
-A typed ACCEPT or DECLINE in the transcript still counts. The watcher reports
-that fallback as `ack.via: 'text'`. It stays a convention an agent can drift
-from.
-
-The handoff file's first line, set out in `SKILL.md`, repeats the
-acknowledgement requirement.
-
-Both routes acknowledge with the same command, so this line reads the same on
-both. The receiving agent may read this file before it decides, so the file is
-the second place the requirement lands. The launch prompt is the first.
-
-## The flags
+Run it in the background:
 
 ```bash
-# --file <handoff-file> names the handoff file. The watcher polls its sidecar,
-# at <handoff-file>.ack. Always pass it, as an absolute path.
-# --session-id with --cwd locates the target's transcript; --transcript <path>
-# does it directly when the path is already known.
-# --token anchors on delivery of our message. --turns: workflow.handoff.ack_turns,
-# default 5. --poll-interval <ms> (default 1000) is how often the transcript is
-# re-read. --timeout <ms> (default 1800000) is the watcher's own deadline –
-# its expiry is the source of the `timeout` outcome.
-# --nudged marks a restart after the one nudge – see outcomes.md.
-# --ack-after <epoch-ms> moves the sidecar cut-off back. Only a token-route
-# nudge restart passes it – see outcomes.md. The default is right
-# everywhere else.
 ~/.claude/acstack/bin/acstack handoff watch --file <handoff-file> \
-  --session-id <id> --cwd <dir> --token <token> --turns <n>
+  --session-id <id> --cwd <dir> --turns <n> <--fresh or --token <token>>
 ```
 
-The watcher reads two sources. The sidecar `<handoff-file>.ack` holds the
-acknowledgement the ack command writes, and the watcher reports it as
-`ack.via: 'cli'`. The transcript is the fallback, reported as `ack.via: 'text'`
-– a message through the agent-messaging tool (`SendMessage` on Claude Code)
-beginning ACCEPT or DECLINE, or, for a fresh agent, a reply beginning with it.
+- `--file` and `--cwd` must be absolute. `--cwd` is the target's working directory
+- `--turns` is `workflow.handoff.ack_turns` (default 5): how many turns may pass without an answer
+- `--fresh` is for an agent launched for this handoff. It counts from the start of the transcript
+- `--token` is for an agent already running. It counts from delivery of the message that carries the token
+- `--timeout <ms>` (default 1800000) ends the watch with the `timeout` outcome
+- `--transcript <path>` replaces `--session-id` and `--cwd` when you know the path
+- `--nudged` and `--ack-after <epoch-ms>` have one use each: the restart in [`outcomes.md`](outcomes.md), and the targets below
 
-The word has to lead there. The watcher does not match a decision buried
-mid-sentence.
+## Where the session id comes from
 
-`--file` must be an absolute path here, the same rule `--cwd` follows, and the
-watcher exits 1 on a relative one. The sender types this path against another
-session's world, where "relative to here" names a different file. The
-receiver's `handoff ack --file` is the lenient half of the pair – it takes a
-relative path and resolves it against its own working directory.
+| Target                                  | Session id                                                                                       |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Herdr App tab                           | the `session` value the launch block printed                                                     |
+| herdr multiplexer, new worktree         | the row in `claude agents --json` whose `cwd` is the new worktree                                |
+| herdr multiplexer, new tab              | the row that appears after the launch. Save `claude agents --json` **before** launching, because the new session shares this one's `cwd` |
+| herdr multiplexer, `agent start` timed out | `agent_session.value` from `herdr pane get <pane-id>`                                         |
+| `--bg` session                          | the row in `claude agents --json` with the name you passed                                       |
+| Claude session already running          | its row in `claude agents --json`                                                                |
 
-The two sources differ in when they count. The transcript stops counting once
-the target spends the turn budget, because the watch has resolved by then.
+## Targets other than Claude Code
 
-The sidecar needs no anchor at all. The watcher reads it first on every tick, so
-a target whose delivery record has not landed yet still acknowledges.
+The watcher cannot read another agent's transcript, such as pi's. Only the
+`.ack` file counts, so tell the watcher when the round began:
 
-The transcript also shows whether the target is working, which separates
-`engaged` from `silence`.
+```bash
+~/.claude/acstack/bin/acstack handoff watch --file <handoff-file> \
+  --session-id <id> --cwd <dir> --fresh --ack-after <launched> --timeout 300000
+```
 
-Every watch ignores any sidecar written before a cut-off. So a sidecar from an
-earlier round never closes this watch, and nothing has to delete
-`<handoff-file>.ack` between attempts. The watcher reports the cut-off it used
-as `ackAfter`, and each route picks its own:
+- `<launched>` is the epoch time in milliseconds just before the launch or message. The Herdr App launch block prints it
+- `<id>` can be any word when you do not know the session id
+- The watch ends only as `acknowledged` or `timeout`. On `timeout`, `anchored` is always `false`, so read the target's screen before you report anything about it
 
-| Route     | Cut-off                                             |
-| --------- | --------------------------------------------------- |
-| `--token` | the moment this watch starts, reported as `startedAt` |
-| `--fresh` | the launch, read off the first timestamped line of the target's transcript |
+## Which acknowledgements count
 
-`--fresh` reaches back to the launch because the ack usually lands before the
-watch. The sender has to recover the new session id before it can watch, while
-the launch prompt tells the target to acknowledge before anything else.
+The watcher ignores an `.ack` file older than its cut-off, so an answer from an
+earlier round never closes this watch and nothing has to delete the file.
 
-So a well-behaved target answers inside that gap, roughly half a minute wide.
+| Flag          | Cut-off                                                              |
+| ------------- | -------------------------------------------------------------------- |
+| `--token`     | the moment the watch starts                                          |
+| `--fresh`     | the first timestamp in the target's transcript, because an agent often answers before the watch starts |
+| `--ack-after` | the time you pass, which overrides both                              |
 
-The launch cut-off still keeps an earlier round out. A relaunch after a decline
-reuses the handoff file, and the first target's decline sidecar with it. The
-relaunched agent's transcript begins after that decline.
-
-`--ack-after <epoch-ms>` overrides both, for a restart that has to reach behind
-its own start. Only the token-route nudge restart does – *Nudge once, then
-watch again*, in `outcomes.md`.
-
-An agent launched for this handoff leaves no delivery record. So pass `--fresh`
-instead of `--token`, and counting starts at the first line of its transcript.
-`claude agents --json` supplies `sessionId` and `cwd` for every live session,
-and needs no terminal attached.
-
-For a new worktree, `cwd` identifies the freshly launched session – it is the
-new worktree's path.
-
-For a new tab, `cwd` cannot, because this session shares that same cwd. So
-snapshot `claude agents --json` before launching. The target is whichever
-session id appears afterward and was absent from the snapshot.
-
-The no-herdr `--bg` fallback needs no snapshot at all. This session launched it
-with `--name`, so find the row carrying that name in `claude agents --json`, and
-take its session id.
-
-When a herdr `agent start` timed out, there is no agent name to look up. The
-session id is the `agent_session.value` read from `herdr pane get <pane-id>`.
+A message or fresh reply that begins with ACCEPT or DECLINE also counts, for a
+target that cannot write the file.

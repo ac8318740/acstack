@@ -1,41 +1,37 @@
-# Route to an agent already running
+# Hand off to an agent already running
 
-`SKILL.md` decides when to read this file: the work goes to a session that is
-already running, by message, with no new pane.
+`SKILL.md` decides when to read this file: the work goes to a running session, by
+message.
 
-Listed is not the same as reachable. Each row carries a `state` field. You
-cannot message a row that is not in a live or working state, even though the
-listing shows it.
+## Pick the target
 
-If a session is already working in this worktree or repository, weigh it and
-propose it. Ask the user to confirm a target whose working directory sits
-outside this repository, unless the user named that target. *Routing to an agent
-already running*, below, gives the way to propose the work to such a session.
+- `claude agents --json` lists Claude sessions. Message only a row whose `state` is live or working
+- In Herdr App, `hc ls` lists every terminal, including agents other than Claude Code. The `where` field gives the space and tab the user sees
+- Propose a session already working in this repository
+- Ask the user before you message a session outside this repository, unless the user named it
 
-## Routing to an agent already running
+## Send the message
 
-Message that session by name. *Propose* the work, and point at the handoff file.
-Do not assign it, and do not assume the target accepted it.
+Propose the work and point at the handoff file. The target can decline.
 
-Open the message with the **Agent already running** opener in `SKILL.md`. That variant asks for the ack command, and
-names a reply beginning ACCEPT or DECLINE as the fallback.
+Open with the opening prompt in `SKILL.md`. For a Claude session, insert this
+sentence before "Then continue that work.":
 
-Generate a short token – a random string that appears nowhere else, say
-`ack-7f3a91c4` – and include it in the message text. The token belongs in
-the message even though the acknowledgement does not travel back over this
-channel.
+> A reply through the agent-messaging tool beginning ACCEPT or DECLINE is a recognised fallback, but the command is what this handoff expects.
 
-The watcher anchors on it, so counting starts when the target **receives** the
-message, not when this session sends it. The target's queue absorbs however long
-the target was busy. That is why a single number of turns serves both a running
-agent and a fresh launch.
+| Target                         | Send with                                                      | Watch with                                             |
+| ------------------------------ | -------------------------------------------------------------- | ------------------------------------------------------ |
+| Claude session                 | the host's agent-messaging tool (`SendMessage` on Claude Code) | `--token <token>`                                      |
+| another agent in a Herdr App tab | `hc send <terminal> "<message>"`                             | *Targets other than Claude Code*, in [`watch.md`](watch.md) |
 
-Generate the token fresh for every attempt – at least 8 random characters, and
-never reused on a retry. The watcher matches it by substring, and anchors on the
-FIRST match.
+`hc send` refuses a blocked terminal. Leave its prompt to the user and never pass
+`--force`.
 
-So a reused token anchors on the ORIGINAL delivery, where the turns have already
-elapsed. It then reports an instant silence that never happened.
+## The token
 
-The nudge in *Nudge once, then watch again*, in `outcomes.md`, is one of those attempts,
-and carries a fresh token of its own.
+Put a random token in the message text, such as `ack-7f3a91c4`. The watcher
+starts counting when the target receives that message, however long it queued.
+
+Use at least eight random characters, fresh for every attempt, including a nudge.
+The watcher anchors on the first match, so a reused token counts turns that
+passed before this attempt.

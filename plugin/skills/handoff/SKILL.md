@@ -14,152 +14,99 @@ Treat the argument as the focus for the receiving agent.
 
 # Hand the work over
 
-A handoff moves work to a visible agent. To continue in this session after
-compaction, use `compact-and-continue`.
+A handoff moves work to another agent the user can see. The work stays yours
+until that agent accepts it. To continue in this session after compaction, use
+`compact-and-continue`.
 
-## Only the lead session runs this
+## 1. Check that you may hand off
 
-Run the lead check in [`lead-check.md`](lead-check.md) before anything else.
-A child session stops there.
+- Run the lead check in [`lead-check.md`](lead-check.md) before anything else. A child session stops there
+- If the user did not ask for this handoff, run `~/.claude/acstack/bin/acstack config get workflow.handoff.self_invoke`
+    - `false`: stop, say why a handoff looks warranted, and ask permission
+    - Unset or `true`: proceed
 
-## First: is this yours to invoke?
+## 2. Choose where the work goes
 
-If the user asked for a handoff, proceed. If you invoke it on your own
-initiative, first read `workflow.handoff.self_invoke` with `~/.claude/acstack/bin/acstack config get workflow.handoff.self_invoke`.
+Look at the agents already running before you launch one. `claude agents --json`
+lists Claude sessions and needs no terminal. In Herdr App, `hc ls` also lists
+other agents.
 
-If it is `false`, stop. Tell the user a handoff looks warranted and why. Ask
-permission.
+| The work                                      | Goes to                                      |
+| --------------------------------------------- | -------------------------------------------- |
+| suits an agent already running                | that agent, by message                       |
+| continues what this session is doing          | a new agent in this checkout                 |
+| needs isolation or runs beside another writer | a new agent in a new worktree                |
 
-Unset means `true`.
+Ask the user when the case is ambiguous.
 
-## Where the work goes
+## 3. Write the handoff file
 
-herdr is the terminal workspace manager some sessions run inside. Four terms
-carry its vocabulary, defined once here.
+Read [`anchor.md`](anchor.md) for what the file carries, its sections, and
+redaction.
 
-A **herdr workspace** is a git worktree. A **herdr tab** is a session working
-inside one.
-
-A **pane** is the terminal rectangle a session occupies. An **agent** is a named
-session herdr supervises.
-
-One rule decides the destination:
-
-| The work is                                  | Goes to                                                          |
-| -------------------------------------------- | ---------------------------------------------------------------- |
-| a continuation of what this session is doing | a new **tab** in this workspace – same worktree, same files       |
-| needs an isolated checkout                   | a new **worktree**, so a new **workspace**, with its own checkout |
-| runs in parallel with another writer         | a new **worktree**; each writer gets its own checkout (Team mode) |
-| better suited to an agent already running    | that agent, by message – no new pane at all                      |
-
-Ambiguous cases go to the user. Do not guess. Without herdr there are no tabs
-and no workspaces, so this table collapses to two cases – *Without herdr*, in
-[`launch-without-herdr.md`](launch-without-herdr.md), gives that variant.
-
-**Consider the agents already running before launching anything.** List live
-sessions with `claude agents --json`, which works with no terminal attached.
-
-Read [`running-agent.md`](running-agent.md) when the listing shows a live session.
-
-## What the handoff carries
-
-Read [`anchor.md`](anchor.md) and follow it: reference state rather than copying it, carry the five things only a handoff can, and redact secrets.
-
-## Write the handoff file
-
-Write the handoff to the OS temporary directory, never the workspace – it is
-conversation content, not project state, and must not be committable. Name it
-`$TMPDIR/acstack-handoff-<slug>-<timestamp>.md` (`/tmp` when `$TMPDIR` holds
-nothing), where `<slug>` names the work and `<timestamp>` stops two handoffs
-colliding.
-
-Use a file-writing tool when your harness has one. Otherwise use a quoted
-heredoc, `<<'EOF'`, so the shell does not expand the handoff text. An unquoted
-heredoc can run backticked commands inside the note.
-
-Its first line repeats the acknowledgement requirement verbatim, with
-`<this-file>` replaced by the file's own path:
+- Write it to `${TMPDIR:-/tmp}/acstack-handoff-<slug>-<timestamp>.md`. It is conversation content, so keep it out of the repository
+- Use a file-writing tool. Without one, use a quoted heredoc (`<<'EOF'`), because an unquoted one runs backticked commands inside the note
+- Make this its first line, with `<handoff-file>` replaced by its own absolute path:
 
 ```text
-Acknowledge before any other tool call. Run ~/.claude/acstack/bin/acstack handoff ack accept --file <this-file> "<one-line reason>", or ack decline --file <this-file> "<one-line reason>". The command writes <this-file>.ack, which the sender watches.
+Acknowledge before any other tool call. Run ~/.claude/acstack/bin/acstack handoff ack accept --file <handoff-file> "<one-line reason>", or ack decline --file <handoff-file> "<one-line reason>". The command writes <handoff-file>.ack, which the sender watches.
 ```
 
-This temp file is not `<project folder>/HANDOFF.md`, the `compact-and-continue` anchor.
-Never put this line into that anchor, which has to start with `---` frontmatter.
+That line never goes into `<project folder>/HANDOFF.md`, the
+`compact-and-continue` anchor, which must start with `---` frontmatter.
 
-Head the rest with the sections `anchor.md` lists.
+## 4. Launch or message the agent
 
-The launch prompt is a **single-line pointer at that file**, never the handoff
-text itself. `herdr agent start` rejects newlines and tabs in its arguments.
+Read [`watch.md`](watch.md) first: some targets need a value captured before the
+launch. For an agent already running, follow
+[`running-agent.md`](running-agent.md). For a new agent, find what hosts this
+session:
 
-## Every prompt opens with an acknowledgement
-Every handoff prompt asks for the command.
+<!-- handoff-host: tests/test-skill-gates.sh extracts and runs the block below -->
 
-There are two prompts, because the two destinations must say different things.
-Use the matching one verbatim, and substitute only the handoff file path.
+```bash
+if [ "${HERDR_ENV:-}" = 1 ]; then echo herdr-tui
+elif [ -n "${HC_TERMINAL_ID:-}" ] &&
+  hc get "$HC_TERMINAL_ID" 2>/dev/null | jq -e '.labels["herdr.space"] // empty' >/dev/null 2>&1
+then echo herdr-app
+else echo none; fi
+```
 
-Each one is a single line. `herdr agent start` rejects newlines and tabs in its
-arguments, so the instruction and file pointer share that line.
+| Result      | This session runs in                         | Follow                                                 |
+| ----------- | -------------------------------------------- | ------------------------------------------------------ |
+| `herdr-app` | a tab of Herdr App, the desktop app          | [`launch-herdr-app.md`](launch-herdr-app.md)           |
+| `herdr-tui` | a pane of herdr, the terminal multiplexer    | [`launch-herdr-tui.md`](launch-herdr-tui.md)           |
+| `none`      | neither                                      | [`launch-without-herdr.md`](launch-without-herdr.md)   |
 
-**Fresh agent** – one launched for this handoff, into a new pane, worktree,
-tab, or `--bg` session. It may read the handoff file before the ack command.
-Every other tool call leaves the acknowledgement still owed.
+The two herdr products have separate servers and commands. A failing `herdr`
+command says nothing about Herdr App.
+
+Launch the agent and model the user named. Otherwise use
+`workflow.handoff.agent` (default `claude`).
+
+### The opening prompt
+
+The launch files write `<opener>` where this line goes. Copy it verbatim,
+replace `<handoff-file>`, and escape its inner double quotes inside a shell
+string. Keep it on one line, because `herdr agent start` rejects newlines and
+tabs.
 
 > Before any other tool call, acknowledge this handoff by running ~/.claude/acstack/bin/acstack handoff ack accept --file <handoff-file> "<one-line reason>", or ack decline --file <handoff-file> "<one-line reason>". You may read <handoff-file> first to judge whether the work suits you, and nothing else until the command has run – the sender watches for the file it writes and cannot report this work as yours until it exists. Then continue that work.
 
-**Agent already running** – one reached by cross-session message. A reply
-beginning ACCEPT or DECLINE is its recognised fallback:
+## 5. Watch for the acknowledgement
 
-> Before any other tool call, acknowledge this handoff by running ~/.claude/acstack/bin/acstack handoff ack accept --file <handoff-file> "<one-line reason>", or ack decline --file <handoff-file> "<one-line reason>". You may read <handoff-file> first to judge whether the work suits you, and nothing else until the command has run – the sender watches for the file it writes and cannot report this work as yours until it exists. A reply through the agent-messaging tool beginning ACCEPT or DECLINE is a recognised fallback, but the command is what this handoff expects. Then continue that work.
+Run `acstack handoff watch` in the background with the flags
+[`watch.md`](watch.md) gives for your target, so the user can keep talking. When
+it exits, act on the result per [`outcomes.md`](outcomes.md).
 
-These two lines are the only copies. The launch files write `<opener>` where
-the matching one goes; escape its inner double quotes inside a shell string.
+## 6. Finish
 
-The agent may investigate before it decides. Acknowledgement comes first, work
-second. Never start the work and acknowledge later – by then the sender has
-already had to guess.
+Write the quiet marker per [`lead-check.md`](lead-check.md), which silences the
+context-pressure nudge. Then report:
 
-## Launch
+- the target, by the name the user sees on screen
+- the handoff file path and the next action the agent takes
+- where the handoff stands, in the terms of [`outcomes.md`](outcomes.md): accepted, declined (with the objection), proceeding without acknowledgement, or unacknowledged
 
-Read [`watch.md`](watch.md) first, for the pre-launch snapshot, then one of:
-
-- [`launch-herdr.md`](launch-herdr.md) – `HERDR_ENV` is `1`, a new worktree or tab
-- [`launch-without-herdr.md`](launch-without-herdr.md) – `HERDR_ENV` is not `1`
-- [`running-agent.md`](running-agent.md) – an agent already running
-
-## Watch for the acknowledgement
-
-Do not eyeball transcripts. The CLI watches for you:
-
-```bash
-~/.claude/acstack/bin/acstack handoff watch --file <handoff-file> \
-  --session-id <id> --cwd <dir> --token <token> --turns <n>
-```
-
-**Run the watcher in the background.** The user can keep talking while the
-handoff lands. The harness surfaces the watcher's exit. Never sit in a
-foreground wait.
-
-[`watch.md`](watch.md) gives every flag, including `--fresh`. When the watcher
-exits, read [`outcomes.md`](outcomes.md) for what its result means.
-
-## Silence the context-pressure nudge
-
-Once you finish the handoff, write the quiet marker per
-[`lead-check.md`](lead-check.md).
-
-## Report
-
-Always name the target, the handoff file path, and the next action the receiving
-agent would take. The target is an agent name with its pane or workspace, or the
-existing session.
-
-Then say where the handoff stands, in the terms of [`outcomes.md`](outcomes.md).
-
-- accepted
-- declined on fit, and relaunched elsewhere
-- declined on the merits, with the objection in enough of its own words to act on
-- proceeding, unacknowledged – the target engaged, and you spent the nudge
-- unacknowledged – read `outcomes.md` for `staleAck` before you report this
-
-Never describe the work as owned by the target until the target has accepted it.
+Never describe the work as the target's until the target accepts it. Never call
+an agent visible until the launch file's check shows it on screen.
