@@ -54,16 +54,18 @@ seconds:
 hc get <name> | jq '{state, status, where: .labels.where}'
 ```
 
+More than one row can apply, so check them all:
+
 | Result                     | Do                                                                                       |
 | -------------------------- | ---------------------------------------------------------------------------------------- |
 | `where` is set             | report it as the location; it reads `<space> / <tab>`                                    |
 | `where` is null            | the app is closed or disconnected. Say the agent is running but not on screen, and give `hc attach <name>`. The app places the tab when it reconnects |
 | `state` is `finished`      | the launch failed; run `hc read <name>` and report why                                   |
-| `status.state` is `blocked` | run `hc read --lines 0 <name>` and read the prompt                                      |
+| `status` is null, or its `state` is `blocked` | run `hc read --lines 0 <name>`. A trust dialog in a new checkout shows as null, because the agent has not reported a status yet |
 
 A launch that shows no tab is still a live agent. Never launch a second one.
 
-For a blocked agent, accept only a directory-trust dialog that names the
+If the screen shows a prompt, accept only a directory-trust dialog that names the
 repository the user authorized, with `hc keys <name> down enter`. Read the
 screen first, because the dialog's default choice can differ. Report any other
 prompt to the user.

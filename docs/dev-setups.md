@@ -65,7 +65,7 @@ Where the file lives, and how the CLI reads a value:
 - Answering no is a real answer
     - The worktree skills then use plain git under `.claude/worktrees`
 - `skills/new-worktree/detect-orchestrator.sh` prints five lines: `declared_herdr`, `detected`, `active`, `owner`, and `warning`
-    - `detected` reads the markers herdr sets in its terminals, `HERDR_ENV` and `HERDR_PANE_ID`
+    - `detected` reads the marker herdr sets in its terminals, `HERDR_ENV=1`
     - `active` always equals it
 - `owner` comes from the checkout's path root, not from the session
     - herdr owns everything under its worktree root, `~/.herdr/worktrees` by default

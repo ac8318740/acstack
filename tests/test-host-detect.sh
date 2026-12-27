@@ -225,14 +225,17 @@ check "project.has_frontend is false"                                     'field
 # 4. hosting_this_session
 # ============================================================================
 echo "Case 4: hosting_this_session"
-new_case; ENV_EXTRA=(HERDR_ENV="prod"); run_detect
-check "HERDR_ENV alone -> herdr"               'field_is ".orchestrator.hosting_this_session" "herdr"'
+new_case; ENV_EXTRA=(HERDR_ENV=1); run_detect
+check "HERDR_ENV=1 -> herdr"               'field_is ".orchestrator.hosting_this_session" "herdr"'
 
 new_case; run_detect
 check "neither set -> none"                    'field_is ".orchestrator.hosting_this_session" "none"'
 
 new_case; ENV_EXTRA=(HERDR_ENV=""); run_detect
 check "empty HERDR_ENV does not count as set"     'field_is ".orchestrator.hosting_this_session" "none"'
+
+new_case; ENV_EXTRA=(HERDR_ENV=0); run_detect
+check "HERDR_ENV=0 means not hosted"              'field_is ".orchestrator.hosting_this_session" "none"'
 
 # ============================================================================
 # 5. browser.recommended combinations
