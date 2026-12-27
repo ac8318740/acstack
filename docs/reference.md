@@ -62,7 +62,7 @@ Each agent is named for why you delegate to it. `orchestrator/AGENTS.md` says wh
 
 ## The CLI
 
-ACStack ships a [Node.js CLI](cli.md). Its main commands are `acstack config`, `acstack list`, `acstack node ...`, `acstack archive`, `acstack project-data`, `acstack lint-prose`, and `acstack shape`. Run `acstack --help` for the full list.
+ACStack ships a [Node.js CLI](cli.md). Its main commands are `acstack config`, `acstack list`, `acstack node ...`, `acstack archive`, `acstack project-data`, `acstack lint-prose`, `acstack shape`, and `acstack teardown`. Run `acstack --help` for the full list.
 
 ### Learn from local sessions
 

@@ -24,5 +24,6 @@
 - [0024](0024-name-agents-by-delegation-purpose.md) – Name agents by why you delegate, not by persona
 - [0025](0025-retire-living-specs.md) – Retire living specs and spec sync
 - [0026](0026-durable-records-in-the-repo-live-state-global.md) – Durable records live in the repository; live state lives globally
-- [0027](0027-herdr-is-the-only-orchestrator.md) – Herdr is the only orchestrator ACStack supports
+- [0027](0027-herdr-is-the-only-orchestrator.md) – Herdr is the only orchestrator ACStack supports (amended by 0029)
 - [0028](0028-maps-chart-backwards-through-goal-nodes.md) – Maps chart backwards through goal nodes, and the frontier serves the critical path first
+- [0029](0029-teardown-asks-live-tools-not-paths.md) – Teardown asks the running tools who uses a checkout, not its path

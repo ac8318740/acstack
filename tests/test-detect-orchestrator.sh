@@ -13,13 +13,6 @@
 # requires, so nothing leaks in from the real session this suite happens to
 # be running inside.
 #
-# The report also names the OWNER of the checkout it is looking at. A checkout
-# is one git worktree directory, and its path root names the owner: a path
-# under herdr's worktree root belongs to herdr, and anything else belongs to
-# plain git. Cases that care about the owner therefore run the script from a
-# scratch directory built under the case's fake HOME, or pass that directory
-# as the script's first argument.
-#
 # Run it:  bash tests/test-detect-orchestrator.sh
 # Exit code is 0 when every check passes, 1 otherwise.
 
@@ -128,18 +121,6 @@ run_case_in() {
   )
 }
 
-# run_case, but passing $2 as the script's first argument, so the case names the
-# checkout to examine rather than standing in it.
-run_case_arg() {
-  local home_dir="$1" path_arg="$2" env_setup="$3"
-  (
-    unset HERDR_ENV HERDR_PANE_ID
-    export HOME="$home_dir"
-    eval "$env_setup"
-    bash "$SUT" "$path_arg" 2>/dev/null
-  )
-}
-
 # Create the checkout $2/$3 under home $1's default herdr worktree root and echo
 # its path.
 mk_herdr_checkout() {
@@ -148,35 +129,12 @@ mk_herdr_checkout() {
   printf '%s\n' "$path"
 }
 
-# Write herdr's config file under home $1 with a [worktrees] section naming $2
-# as the worktree root. $2 is written verbatim, so a case can pass either a
-# "~/..." path or an absolute one.
-mk_herdr_config() {
-  local home_dir="$1" dir="$2"
-  mkdir -p "$home_dir/.config/herdr"
-  cat > "$home_dir/.config/herdr/config.toml" <<EOF
-[worktrees]
-directory = "$dir"
-EOF
-}
-
-# Write a herdr config file under home $1 that exists but says nothing about
-# worktrees, so the default root still applies.
-mk_herdr_config_without_worktrees() {
-  local home_dir="$1"
-  mkdir -p "$home_dir/.config/herdr"
-  cat > "$home_dir/.config/herdr/config.toml" <<'EOF'
-[general]
-theme = "dark"
-EOF
-}
-
 echo "Testing: $SUT"
 echo "Workdir: $WORK"
 echo ""
 
 # =========================================================================
-# R1 – output shape: five key=value lines in a fixed order
+# R1 – output shape: four key=value lines in a fixed order
 # =========================================================================
 echo "Case 1: basic run – output shape (R1)"
 H1="$(new_home)"
@@ -185,17 +143,15 @@ OUT="$(run_case "$H1" '')"
 CODE=$?
 LINES="$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')"
 check "exit code is 0"                        '[ "$CODE" -eq 0 ]'
-check "prints exactly 5 lines"                '[ "$LINES" -eq 5 ]'
+check "prints exactly 4 lines"                '[ "$LINES" -eq 4 ]'
 check "line 1 is declared_herdr="             'printf "%s\n" "$OUT" | sed -n "1p" | grep -q "^declared_herdr="'
 check "line 2 is detected="                   'printf "%s\n" "$OUT" | sed -n "2p" | grep -q "^detected="'
 check "line 3 is active="                     'printf "%s\n" "$OUT" | sed -n "3p" | grep -q "^active="'
-check "line 4 is owner="                      'printf "%s\n" "$OUT" | sed -n "4p" | grep -q "^owner="'
-check "line 5 is warning="                    'printf "%s\n" "$OUT" | sed -n "5p" | grep -q "^warning="'
+check "line 4 is warning="                    'printf "%s\n" "$OUT" | sed -n "4p" | grep -q "^warning="'
 check "no bare declared= line remains"        '! printf "%s\n" "$OUT" | grep -q "^declared="'
 check "declared_herdr=false"                  '[ "$(get_val "$OUT" declared_herdr)" = "false" ]'
 check "detected=none"                         '[ "$(get_val "$OUT" detected)" = "none" ]'
 check "active=none"                           '[ "$(get_val "$OUT" active)" = "none" ]'
-check "owner=none (a plain git checkout)"     '[ "$(get_val "$OUT" owner)" = "none" ]'
 check "warning is empty"                      '[ -z "$(get_val "$OUT" warning)" ]'
 
 # =========================================================================
@@ -375,12 +331,11 @@ OUT="$(run_case "$H30" '')"
 CODE=$?
 LINES="$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')"
 check "exit code is 0"                         '[ "$CODE" -eq 0 ]'
-check "prints exactly 5 lines"                 '[ "$LINES" -eq 5 ]'
+check "prints exactly 4 lines"                 '[ "$LINES" -eq 4 ]'
 check "line 1 is declared_herdr="              'printf "%s\n" "$OUT" | sed -n "1p" | grep -q "^declared_herdr="'
 check "line 2 is detected="                    'printf "%s\n" "$OUT" | sed -n "2p" | grep -q "^detected="'
 check "line 3 is active="                      'printf "%s\n" "$OUT" | sed -n "3p" | grep -q "^active="'
-check "line 4 is owner="                       'printf "%s\n" "$OUT" | sed -n "4p" | grep -q "^owner="'
-check "line 5 is warning="                     'printf "%s\n" "$OUT" | sed -n "5p" | grep -q "^warning="'
+check "line 4 is warning="                     'printf "%s\n" "$OUT" | sed -n "4p" | grep -q "^warning="'
 check "declared_herdr=unset (a two-line answer is not a boolean)" '[ "$(get_val "$OUT" declared_herdr)" = "unset" ]'
 check "warning is non-empty"                   '[ -n "$(get_val "$OUT" warning)" ]'
 
@@ -424,175 +379,21 @@ OUT="$(
 CODE=$?
 LINES="$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')"
 check "exit code is 0"                         '[ "$CODE" -eq 0 ]'
-check "prints exactly 5 lines"                 '[ "$LINES" -eq 5 ]'
+check "prints exactly 4 lines"                 '[ "$LINES" -eq 4 ]'
 check "line 1 is declared_herdr="              'printf "%s\n" "$OUT" | sed -n "1p" | grep -q "^declared_herdr="'
 check "line 2 is detected="                    'printf "%s\n" "$OUT" | sed -n "2p" | grep -q "^detected="'
 check "line 3 is active="                      'printf "%s\n" "$OUT" | sed -n "3p" | grep -q "^active="'
-check "line 4 is owner="                       'printf "%s\n" "$OUT" | sed -n "4p" | grep -q "^owner="'
-check "line 5 is warning="                     'printf "%s\n" "$OUT" | sed -n "5p" | grep -q "^warning="'
+check "line 4 is warning="                     'printf "%s\n" "$OUT" | sed -n "4p" | grep -q "^warning="'
 check "declared_herdr=unset"                   '[ "$(get_val "$OUT" declared_herdr)" = "unset" ]'
-check "owner=none (no HOME, so neither root resolves)" '[ "$(get_val "$OUT" owner)" = "none" ]'
 WARN33="$(get_val "$OUT" warning)"
 check "warning is non-empty"                   '[ -n "$WARN33" ]'
 check "warning mentions restarting Claude Code (the same fix as the missing-tool case)" 'printf "%s" "$WARN33" | grep -qi "restart"'
 
 # =========================================================================
-# R12 – owner: which orchestrator owns the checkout being looked at
-#
-# A checkout is one git worktree directory, and its path root names the
-# owner: a path under herdr's worktree root belongs to herdr, and anything
-# else belongs to plain git and has no owner. The owner comes from the path alone – no markers, no
-# declarations.
-# =========================================================================
-echo "Case 34: inside a herdr checkout, no markers -> owner=herdr (R12)"
-H34="$(new_home)"
-mk_cli_declared "$H34" false
-WT34="$(mk_herdr_checkout "$H34" repo-a branch-a)"
-OUT="$(run_case_in "$H34" "$WT34" '')"
-CODE=$?
-LINES="$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')"
-check "exit code is 0"                        '[ "$CODE" -eq 0 ]'
-check "prints exactly 5 lines"                '[ "$LINES" -eq 5 ]'
-check "line 4 is owner="                      'printf "%s\n" "$OUT" | sed -n "4p" | grep -q "^owner="'
-check "line 5 is warning="                    'printf "%s\n" "$OUT" | sed -n "5p" | grep -q "^warning="'
-check "owner=herdr"                           '[ "$(get_val "$OUT" owner)" = "herdr" ]'
-check "detected=none (owning is not hosting)" '[ "$(get_val "$OUT" detected)" = "none" ]'
-check "active=none"                           '[ "$(get_val "$OUT" active)" = "none" ]'
-check "warning is empty"                      '[ -z "$(get_val "$OUT" warning)" ]'
-
-echo "Case 36: inside a checkout under neither root -> owner=none (R12)"
-H36="$(new_home)"
-mk_cli_declared "$H36" true
-PLAIN36="$WORK/plain36/repo"
-mkdir -p "$PLAIN36"
-OUT="$(run_case_in "$H36" "$PLAIN36" '')"
-check "owner=none"                            '[ "$(get_val "$OUT" owner)" = "none" ]'
-
-echo "Case 37: the owner is reported even when the CLI cannot be run (R12)"
-H37="$(new_home)"
-mkdir -p "$H37"
-WT37="$(mk_herdr_checkout "$H37" repo-b branch-b)"
-OUT="$(run_case_in "$H37" "$WT37" '')"
-check "owner=herdr despite no readable CLI"   '[ "$(get_val "$OUT" owner)" = "herdr" ]'
-check "declared_herdr=unset"                  '[ "$(get_val "$OUT" declared_herdr)" = "unset" ]'
-check "warning is still the actionable CLI one" 'printf "%s" "$(get_val "$OUT" warning)" | grep -qi "restart"'
-
-echo "Case 38: the declared booleans do not move the owner (R12)"
-H38B="$(new_home)"
-mk_cli_declared "$H38B" false
-WT38="$(mk_herdr_checkout "$H38B" repo-c branch-c)"
-OUT="$(run_case_in "$H38B" "$WT38" '')"
-check "owner=herdr with herdr declared false"  '[ "$(get_val "$OUT" owner)" = "herdr" ]'
-
-# =========================================================================
-# R13 – the optional path argument names the checkout to examine
-# =========================================================================
-echo "Case 39: a path argument replaces the working directory (R13)"
-H39="$(new_home)"
-mk_cli_declared "$H39" false
-WT39="$(mk_herdr_checkout "$H39" repo-d branch-d)"
-PLAIN39="$WORK/plain39/repo"
-mkdir -p "$PLAIN39"
-OUT="$(run_case_arg "$H39" "$WT39" '')"
-CODE=$?
-LINES="$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')"
-check "exit code is 0 with an argument"       '[ "$CODE" -eq 0 ]'
-check "still prints exactly 5 lines"          '[ "$LINES" -eq 5 ]'
-check "owner=herdr from the named path"       '[ "$(get_val "$OUT" owner)" = "herdr" ]'
-OUT="$(
-  (
-    unset HERDR_ENV HERDR_PANE_ID
-    export HOME="$H39"
-    cd "$WT39" || exit 1
-    bash "$SUT" "$PLAIN39" 2>/dev/null
-  )
-)"
-check "the argument wins over a herdr-owned cwd" '[ "$(get_val "$OUT" owner)" = "none" ]'
-
-# =========================================================================
-# R14 – the path is resolved before it is judged
-#
-# Symlinks and .. segments are resolved first, and the root directory itself
-# is not a checkout: only what sits underneath it counts.
-# =========================================================================
-echo "Case 40: symlinks are resolved before the path is judged (R14)"
-H40="$(new_home)"
-mk_cli_declared "$H40" false
-WT40="$(mk_herdr_checkout "$H40" repo-e branch-e)"
-SYM40="$WORK/sym40"
-ln -s "$WT40" "$SYM40"
-OUT="$(run_case_in "$H40" "$SYM40" '')"
-check "a symlink into the herdr root -> owner=herdr" '[ "$(get_val "$OUT" owner)" = "herdr" ]'
-OUTSIDE40="$WORK/outside40"
-mkdir -p "$OUTSIDE40"
-mkdir -p "$H40/.herdr/worktrees/repo-f"
-ln -s "$OUTSIDE40" "$H40/.herdr/worktrees/repo-f/branch-f"
-OUT="$(run_case_in "$H40" "$H40/.herdr/worktrees/repo-f/branch-f" '')"
-check "a symlink out of the herdr root -> owner=none" '[ "$(get_val "$OUT" owner)" = "none" ]'
-
-echo "Case 41: .. segments are resolved before the path is judged (R14)"
-H41="$(new_home)"
-mk_cli_declared "$H41" false
-WT41="$(mk_herdr_checkout "$H41" repo-g branch-g)"
-mkdir -p "$H41/elsewhere"
-OUT="$(run_case_arg "$H41" "$H41/.herdr/worktrees/repo-g/branch-g/../branch-g" '')"
-check ".. that lands back inside -> owner=herdr" '[ "$(get_val "$OUT" owner)" = "herdr" ]'
-OUT="$(run_case_arg "$H41" "$H41/.herdr/worktrees/../elsewhere" '')"
-check ".. that climbs out -> owner=none"         '[ "$(get_val "$OUT" owner)" = "none" ]'
-
-echo "Case 42: the root itself is not a checkout (R14)"
-H42="$(new_home)"
-mk_cli_declared "$H42" false
-mkdir -p "$H42/.herdr/worktrees"
-OUT="$(run_case_arg "$H42" "$H42/.herdr/worktrees" '')"
-check "the herdr worktree root itself -> owner=none" '[ "$(get_val "$OUT" owner)" = "none" ]'
-
-echo "Case 43: a sibling whose name merely starts with the root's name is not owned (R14)"
-H43="$(new_home)"
-mk_cli_declared "$H43" false
-mkdir -p "$H43/.herdr/worktrees-old/repo-h/branch-h"
-OUT="$(run_case_arg "$H43" "$H43/.herdr/worktrees-old/repo-h/branch-h" '')"
-check ".herdr/worktrees-old is not the herdr root" '[ "$(get_val "$OUT" owner)" = "none" ]'
-
-# =========================================================================
-# R15 – herdr's config names its own worktree root
-#
-# $HOME/.config/herdr/config.toml may set [worktrees] directory. When it
-# does, that is the herdr root and the default one is not. A leading ~/ is
-# the home directory.
-# =========================================================================
-echo "Case 44: config.toml moves the herdr root, and the default stops counting (R15)"
-H44="$(new_home)"
-mk_cli_declared "$H44" false
-mk_herdr_config "$H44" '~/custom/wt'
-mkdir -p "$H44/custom/wt/repo-i/branch-i"
-mkdir -p "$H44/.herdr/worktrees/repo-i/branch-i"
-OUT="$(run_case_arg "$H44" "$H44/custom/wt/repo-i/branch-i" '')"
-check "the configured root owns its checkouts"   '[ "$(get_val "$OUT" owner)" = "herdr" ]'
-OUT="$(run_case_arg "$H44" "$H44/.herdr/worktrees/repo-i/branch-i" '')"
-check "the default root no longer owns anything" '[ "$(get_val "$OUT" owner)" = "none" ]'
-
-echo "Case 45: config.toml may name the root as an absolute path (R15)"
-H45="$(new_home)"
-mk_cli_declared "$H45" false
-mk_herdr_config "$H45" "$H45/abs/wt"
-mkdir -p "$H45/abs/wt/repo-j/branch-j"
-OUT="$(run_case_arg "$H45" "$H45/abs/wt/repo-j/branch-j" '')"
-check "an absolute configured root owns its checkouts" '[ "$(get_val "$OUT" owner)" = "herdr" ]'
-
-echo "Case 46: a config.toml without a [worktrees] section falls back to the default (R15)"
-H46="$(new_home)"
-mk_cli_declared "$H46" false
-mk_herdr_config_without_worktrees "$H46"
-WT46="$(mk_herdr_checkout "$H46" repo-k branch-k)"
-OUT="$(run_case_arg "$H46" "$WT46" '')"
-check "the default root still owns its checkouts" '[ "$(get_val "$OUT" owner)" = "herdr" ]'
-
-# =========================================================================
-# R17 – the owner does not change what is hosting
+# R17 – where the checkout sits does not change what is hosting
 #
 # Markers alone say what hosts this session. No markers means nothing is
-# hosting, however the checkout is owned.
+# hosting, even inside a checkout herdr created.
 # =========================================================================
 echo "Case 54: an undeclared herdr is still warned about inside its own checkout (R17)"
 H54="$(new_home)"
@@ -609,15 +410,14 @@ H55="$(new_home)"
 mk_cli_declared "$H55" true
 WT55="$(mk_herdr_checkout "$H55" repo-o branch-o)"
 OUT="$(run_case_in "$H55" "$WT55" '')"
-check "owner=herdr"                           '[ "$(get_val "$OUT" owner)" = "herdr" ]'
 check "detected=none"                         '[ "$(get_val "$OUT" detected)" = "none" ]'
-check "active=none (owning is not hosting)"   '[ "$(get_val "$OUT" active)" = "none" ]'
+check "active=none"   '[ "$(get_val "$OUT" active)" = "none" ]'
 check "warning is empty"                      '[ -z "$(get_val "$OUT" warning)" ]'
 
 # =========================================================================
-# R18 – purity: working out the owner changes nothing on disk
+# R18 – purity: a run changes nothing on disk
 # =========================================================================
-echo "Case 56: a run from inside an owned git checkout writes nothing (R18)"
+echo "Case 56: a run from inside a herdr checkout writes nothing (R18)"
 H56="$(new_home)"
 mk_cli_declared "$H56" true
 WT56="$(mk_herdr_checkout "$H56" repo-p branch-p)"
