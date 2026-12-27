@@ -59,7 +59,7 @@ Name every blocking pane in the plan, so the user can close it deliberately.
 
 When `active` is `herdr`, move the pane out first, or step 3 deletes the worktree under a pane still sitting in that workspace.
 
-The move needs this pane's own identifier, and `active` being `herdr` does not guarantee it. The detector reports `herdr` when either of herdr's two environment markers holds a value, and only one of them names the pane. So if `$HERDR_PANE_ID` is empty, herdr's markers are incomplete – say so and stop, rather than issuing a pane move against a blank target.
+The move needs this pane's own identifier, and `active` being `herdr` does not guarantee it. The detector reads only `HERDR_ENV`, which does not name the pane. So if `$HERDR_PANE_ID` is empty, herdr's markers are incomplete – say so and stop, rather than issuing a pane move against a blank target.
 
 Find the main repo's workspace in `herdr workspace list`: `worktree.repo_root` is the main checkout and `worktree.is_linked_worktree` is `false`. More than one workspace can match, since any pane opened at the repo root qualifies. Prefer the one whose label is the repo name, and ask when it stays ambiguous.
 

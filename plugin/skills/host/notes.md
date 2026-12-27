@@ -52,11 +52,10 @@ machine has herdr installed. It does not say that herdr is hosting the current
 session.
 
 At worktree time, `/acstack:new-worktree` and `/acstack:teardown-worktree` run
-the same detector. It reads the environment markers herdr sets in the
-terminals it opens, `HERDR_ENV` or `HERDR_PANE_ID`, which mark a session
-herdr hosts.
+the same detector. It reads `HERDR_ENV=1`, which herdr sets in the terminals
+it opens. Herdr App, the desktop app, does not set it.
 
-When neither marker holds a value, those skills use plain
+Without that marker, those skills use plain
 git worktrees and say so. An environment variable for an orchestrator that was
 never declared is worth a warning, not a refusal.
 

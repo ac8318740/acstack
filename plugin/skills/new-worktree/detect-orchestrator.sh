@@ -7,7 +7,7 @@
 #                    in the ACStack global config under host.orchestrators.herdr.
 #                    One of true, false, unset.
 #   detected       – which orchestrator is actually HOSTING this Claude session,
-#                    read from the environment markers herdr injects into the
+#                    read from the HERDR_ENV=1 marker herdr injects into the
 #                    terminals it opens. One of herdr, none.
 #   active         – the orchestrator to drive. Always equals detected: installed
 #                    is not the same as hosting, and hosting is what can be
@@ -194,11 +194,11 @@ fi
 
 # --- detected -----------------------------------------------------------
 
-# herdr marks the terminals it opens. An exported-but-empty variable is a
-# leftover, not a marker, so each is tested for non-empty. The markers are read
-# straight from the environment, never via the CLI, so this still works when the
-# CLI is unreadable.
-if [ -n "${HERDR_ENV:-}" ] || [ -n "${HERDR_PANE_ID:-}" ]; then
+# herdr sets HERDR_ENV=1 in the terminals it opens. Any other value means no: an
+# agent launcher sets 0 on a child that inherits a pane's HERDR_PANE_ID but does
+# not own the pane, so a pane id alone proves nothing. The marker is read straight
+# from the environment, so this still works when the CLI is unreadable.
+if [ "${HERDR_ENV:-}" = 1 ]; then
   detected="herdr"
 fi
 

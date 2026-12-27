@@ -258,11 +258,12 @@ check "detected=herdr"                        '[ "$(get_val "$OUT" detected)" = 
 check "active=herdr"                          '[ "$(get_val "$OUT" active)" = "herdr" ]'
 check "warning is empty"                      '[ -z "$(get_val "$OUT" warning)" ]'
 
-echo "Case 12: HERDR_PANE_ID set, herdr declared true -> detected=herdr (R3)"
+echo "Case 12: HERDR_ENV=0 with an inherited pane id -> detected=none (R3)"
 H12="$(new_home)"
 mk_cli_declared "$H12" true
-OUT="$(run_case "$H12" 'export HERDR_PANE_ID=pane-1')"
-check "detected=herdr"                        '[ "$(get_val "$OUT" detected)" = "herdr" ]'
+OUT="$(run_case "$H12" 'export HERDR_ENV=0 HERDR_PANE_ID=pane-1')"
+check "detected=none"                         '[ "$(get_val "$OUT" detected)" = "none" ]'
+check "active=none"                           '[ "$(get_val "$OUT" active)" = "none" ]'
 check "warning is empty"                      '[ -z "$(get_val "$OUT" warning)" ]'
 
 echo "Case 14: HERDR_ENV set but empty -> detected=none (R3)"

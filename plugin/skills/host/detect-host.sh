@@ -98,8 +98,8 @@ run_bounded() {
 herdr_bin="$(which_path herdr)"
 
 # Whether herdr is hosting the session we are running inside, judged by the
-# variable it exports into its panes.
-if [ -n "${HERDR_ENV:-}" ]; then
+# HERDR_ENV=1 it exports into its panes. Any other value means it is not.
+if [ "${HERDR_ENV:-}" = 1 ]; then
   hosting="herdr"
 else
   hosting="none"
