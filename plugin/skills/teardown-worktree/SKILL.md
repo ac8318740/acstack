@@ -119,9 +119,13 @@ Skip herdr only when this host does not have it. Read that from the detector's `
 
 Say in the plan which checks ran and which did not, once per worktree, so nobody reads a missing check as a passed check.
 
-Ask herdr the way `herdr.md` step 1 says, whoever owns the checkout.
+Ask herdr the way `herdr.md` step 1 says, whoever owns the checkout. A herdr server that is not running (`server_not_running`) holds no panes. Say so in the plan and continue.
 
-#### When the host has no herdr
+#### Herdr App terminals
+
+Herdr App runs its terminals through `hc`, a separate tool from the `herdr` command. When `command -v hc` succeeds, also check every candidate the way `herdr-core.md` says, whoever hosts this session or owns the checkout.
+
+#### When the host has neither herdr nor hc
 
 Nothing holds agent state, so nothing can confirm liveness. Classification then rests on the uncommitted-work and merged checks alone.
 
