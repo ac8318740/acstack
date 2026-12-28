@@ -25,7 +25,7 @@ it.each(['actor', 'component', 'store', 'external-system'])('keeps %s identifiab
     const label = { actor: 'Actor', component: 'Component', store: 'Store', 'external-system': 'External system' }[elementKind];
     expect(html).toContain(`<span class="type-pill" data-kind="${elementKind}">${label}</span>`);
     expect(html).toContain('role="group" aria-label="Interfaces"');
-    expect(html).toContain('<span class="channel-pill">Web</span>');
+    expect(html).toContain('<span class="channel-pill">Browser</span>');
     expect(html).toContain('<span class="channel-pill">CLI</span>');
     expect(html).not.toContain('type-pill web');
   }

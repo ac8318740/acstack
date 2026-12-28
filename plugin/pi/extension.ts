@@ -96,7 +96,13 @@ const configCache = new Map<string, { stamp: string; value: unknown }>();
 function cachedConfig<T>(name: string, cwd: string, compute: (cwd: string) => T): T {
 	const folder = projectFolder(undefined, cwd);
 	const home = process.env.ACSTACK_HOME || path.join(os.homedir(), ".acstack");
-	const stamp = [folder && path.join(folder, "project.yaml"), path.join(home, "config.json")]
+	let settings = folder && path.join(folder, "project.yaml");
+	// `project-data location settings` can move project.yaml; its designation file names the folder, or the checkout that holds .acstack/.
+	if (folder) try {
+		const moved = JSON.parse(fs.readFileSync(path.join(folder, "coordination", "locations", "settings"), "utf8"));
+		settings = path.join(moved.base, moved.branch ? ".acstack" : "", "project.yaml");
+	} catch { /* Not moved. */ }
+	const stamp = [settings, path.join(home, "config.json")]
 		.map((file) => { try { return file ? fs.statSync(file).mtimeMs : 0; } catch { return 0; } })
 		.join();
 	const key = `${name}\0${path.resolve(cwd)}`;

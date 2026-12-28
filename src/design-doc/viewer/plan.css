@@ -1,4 +1,26 @@
 .planGroup, .planFacts, .planCanvas { overflow-wrap: anywhere; }
+.paper:has(.planBoard, .planTimeline, .planCanvas) { max-width: 1280px; }
+.planTools, .planTools .viewSwitch { display: flex; align-items: center; flex-wrap: wrap; }
+.planTools { gap: var(--s); margin-block: var(--m); justify-content: space-between; border-bottom: var(--line); }
+.planTools h2 { margin: 0; }
+.planTools .dropdown-trigger { margin-bottom: var(--s); }
+.paper .planCanvas { padding: 0; }
+.planBoard { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(200px, 1fr); gap: var(--m); overflow-x: auto; padding: var(--space-4); }
+.planBoard h2 { font-size: var(--size-lg); }
+.planBoard a { display: block; padding: var(--m); border: var(--line); border-radius: var(--radius); margin-bottom: var(--s); }
+.planBoard a:hover { border-color: var(--focus); }
+.planBoard small, .planTimeline small { display: block; margin-top: var(--space-4); }
+.planBoard h2 small { display: inline; }
+.planBoard, .planTimeline { font-size: var(--size-md); }
+.planScroll { overflow: auto; margin-top: var(--m); font-variant-numeric: tabular-nums; }
+.planScroll > * { display: grid; grid-template-columns: 32% 1fr; align-items: center; gap: var(--m); min-width: 580px; padding: var(--m) var(--l) var(--m) 0; border-bottom: var(--line); }
+.planScroll a:hover, .planBoard a:hover { background: var(--tint); }
+.planAxis { font-size: var(--size-sm); color: var(--secondary); }
+.planAxis div { display: grid; grid-template-columns: repeat(4, 1fr) 0; }
+.planAxis span { justify-self: center; }
+.planTrack { display: flex; align-items: center; align-self: stretch; background: repeating-linear-gradient(to right, var(--box-border) 0 1px, transparent 1px 25%); border-right: var(--line); }
+.planTrack span { height: var(--m); background: var(--secondary); border-radius: var(--space-4); min-width: 2px; }
+.planTrack .critical { background: var(--focus); }
 :is(.planFacts, .planCanvas) ul { list-style: none; padding: 0; }
 .planGroup small, .planCanvas small { display: block; margin-top: var(--space-4); font-size: var(--size-sm); color: var(--secondary); }
 .planGroup p { font-size: var(--size-sm); }

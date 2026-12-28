@@ -19,6 +19,7 @@ A bug report, a well-defined feature, and an early design idea call for differen
 | Fix a bug | `/acstack:fix` | The agent traces the failure to its cause and, where practical, writes a test that reproduces it before changing the code. |
 | Build a feature you can describe | `/acstack:implement` | The agent checks what depends on the affected code, implements the change, and tests the behavior you specified. |
 | Decide what to build | `/acstack:map` | The agent identifies open questions, recommends options, and tracks which decisions need to come first. |
+| Review a proposal before building | `/acstack:design-doc` | The agent turns the map into a design doc you can explore, comment on, and approve in your browser. |
 
 Suppose you want to let customers export every record that matches a filter. The agent finds that the application loads only one page at a time. It can explain the trade-offs between generating the file immediately and running a background job for large exports.
 
@@ -112,9 +113,11 @@ Review the diff and the test results. If you're ready to commit, use `/acstack:c
 
 ## Working across sessions
 
-For work that spans several sessions, run `/acstack:setup` to save project settings and choose where to track the plan. ACStack calls this plan a **map**. It records open questions, decisions, tasks, and the dependencies between them so you can see what's ready to work on next.
+A **map** is the shared record of what you're building, what you've decided, and what can start next. Use `/acstack:setup` to keep records in the shared project folder, a designated checkout, or a custom directory. Existing file and issue maps stay intact until you [preview and confirm a copy](docs/workflows.md#upgrade-one-legacy-map). Use `/acstack:map` to start a map or pick up where you left off.
 
-Use `/acstack:design-doc` to review a map in a browser, answer questions, and send comments back to the agent. The [design review example](docs/examples/design-doc/acstack/README.md) shows how ACStack's own review tool took shape, from initial requirements to an implementation plan.
+A **design doc** is an optional browser view of that same map. Use `/acstack:design-doc` to review the proposal, follow a user through it, and see which tasks depend on each other. When you save an answer, ACStack updates the question in the map. The next agent can see your decision without reading the previous conversation.
+
+[How maps and design docs work together](docs/workflows.md#how-maps-and-design-docs-work-together) · [Example design doc](docs/examples/design-doc/acstack/README.md)
 
 ### Project and machine settings
 
@@ -133,6 +136,7 @@ To check both configurations, run this command in your repository:
 
 | Guide | What you'll find |
 | --- | --- |
+| [Maps and design docs](docs/workflows.md#how-maps-and-design-docs-work-together) | How one task connects to a design, what blocks it, and what happens when you approve |
 | [Workflows](docs/workflows.md) | How a request moves from planning through verification and review |
 | [Implementation rules](plugin/orchestrator/AGENTS.md) | When agents ask for input, how they choose tests, and what requires approval |
 | [Concurrent work](docs/concurrent-work.md) | How agents divide work, isolate changes, and coordinate dependencies |

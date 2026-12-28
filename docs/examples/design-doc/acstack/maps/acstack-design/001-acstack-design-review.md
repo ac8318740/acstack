@@ -3,7 +3,7 @@ status: open
 mode: hitl
 kind: destination
 label: "ACStack design review"
-summary: "Reviewers can save answers directly in the team's plan without posting a copy on GitHub. The review server must stay on. Should the page keep each saved answer visible for a final check?"
+summary: "Reviewers can save answers in the team's plan and approve the revised design without publishing a copy. The review server must stay on. Should the page keep each saved answer visible for a final check?"
 blocked-by: []
 ---
 
@@ -11,28 +11,19 @@ blocked-by: []
 
 ## Sam's review
 
-[Sam asks the agent](#review.1) to design a team page. Should it show staff email addresses? Sam chooses to hide them. The [review server](#007) saves his answer with the question in the team's plan, called a map.
+[Sam asks the agent](#review.1) to design a team page. Visitors should be able to contact the team without seeing staff email addresses. Sam chooses to hide the addresses and suggests a shared inbox. He checks the revised page before approving it.
 
-### Checking the answer
-
-We recommend keeping "Hide email addresses" on the [review page](#008) so Sam can spot a mistake. Returning to the design immediately saves a click, but Sam would have to reopen the question to check his answer.
-
-### Approving the design
-
-The reviewer approves one version after the agent accounts for every comment and the team settles outstanding design questions. A saved answer settles only its question. A new comment or design edit reopens review. Planned implementation work can remain open.
+The [review server](#007) reads the design from the team's plan, called a [map](#009). Sam can review it without posting a copy on GitHub.
 
 ## Scope of this example
 
 The team's old GitHub process and the code layout are illustrative. In ACStack, the command lives in `src/cli/design-doc.ts` and the review code in `src/design-doc/`.
 
-### Parallel work
-
-While the team decides how to group [tasks in the Plan](#017), developers can [prepare the steps](#015) for the [walk-through](#016). Once both are ready, [check them together](#021) to see if [a newcomer can follow the design](#012).
-
 <details>
 <summary>Design doc</summary>
 
 ```yaml
+childrenHeading: What Sam decides
 summaries:
   architecture: The review page sends Sam's answer to the review server on the agent's computer. Only the server can save it in the map. Sam needs a private connection if he reviews from another computer.
   workflows: Sam checks the team page design, answers a question, and approves the revised design. If someone answers first, Sam must read their answer before changing it.
@@ -112,7 +103,7 @@ workflows:
         from: "007"
         to: "008"
         via: Local review page
-        summary: The server sends the checked design and browser controls together. The reviewer can read the brief and open a question without a public link.
+        summary: The server sends the checked design and browser controls together. The reviewer can read the Overview and open a question without a public link.
   - id: answer
     title: Answer a question
     example: Sam chooses to hide email addresses on the team page. If a colleague has already answered, Sam must check that answer first.

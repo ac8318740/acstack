@@ -14,7 +14,7 @@ import { Command, Option } from 'commander';
 import { existsSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { isAbsolute, join, posix, relative, sep } from 'node:path';
 import { replaceFileAtomically } from '../lib/atomic-file.js';
-import { PROJECT_FILE, SHAPE_UNITS_FILE, SHAPE_UNITS_PATH } from '../lib/constants.js';
+import { projectFile, SHAPE_UNITS_FILE, SHAPE_UNITS_PATH } from '../lib/constants.js';
 import { getProjectKey } from '../config/project-config.js';
 import { checkoutRoot, findPluginRoot, git, findProjectRoot, locateProject, orphanWarnings } from '../lib/project.js';
 import { ensureDir, fail, readYaml } from '../lib/utils.js';
@@ -340,7 +340,7 @@ function printTotals(rows: ReadonlyMap<string, Record<string, number>>, kinds: r
 
 /** True when project.yaml switches the commit gate off. */
 function gateOff(entry: string): boolean {
-  const file = join(entry, PROJECT_FILE);
+  const file = projectFile(entry);
   if (!existsSync(file)) return false;
   const read = getProjectKey(file, 'workflow.shape_gate');
   return read.status === 'set' && read.value === false;

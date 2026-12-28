@@ -15,10 +15,10 @@ export const DesignHighlightSchema = z.object({
 }).strict().refine(({ start, end }) => end.line > start.line || (end.line === start.line && end.column > start.column), 'Highlight end must follow start');
 export type DesignHighlight = z.infer<typeof DesignHighlightSchema>;
 
-// A hitl map node that targets a design element, as the built page shows it. Authored in the map, never here.
+// A hitl question targeting an element or Overview section (the existing task annotation identity). Authored in the map, never here.
 export const MapQuestionSchema = z.object({
   id: z.string().min(1),
-  target: z.object({ type: z.enum(['node', 'edge']), id: z.string().min(1).max(80) }).strict(),
+  target: z.object({ type: z.enum(['node', 'edge', 'task']), id: z.string().min(1).max(80) }).strict(),
   question: z.string().trim().min(1).max(16000), detail: z.string().optional(),
   // Set once the reviewer answered: the latest answer, as Markdown.
   answer: z.string().max(16000).optional(),
@@ -55,22 +55,21 @@ export type DesignFlow = z.infer<typeof DesignFlowSchema>;
 /** Every step, parents before their children. */
 export const flowSteps = (steps: readonly FlowStep[]): FlowStep[] => steps.flatMap(step => [step, ...flowSteps(step.steps ?? [])]);
 
-// A goal node from the map: an outcome its parent goal (or the root) needs. Status rolls up from its subtree's work.
-export const DesignGoalSchema = z.object({
+export const DesignSectionSchema = z.object({
   id: z.string().min(1), label: z.string().min(1), summary: z.string().min(1), parent: z.string().min(1).optional(),
-  hypothesis: z.string().optional(), doneWhen: z.string().optional(), status: z.enum(['todo', 'in-progress', 'done']),
+  detail: z.string().optional(), childrenHeading: z.string().trim().min(1).max(200).optional(),
 }).strict();
-export type DesignGoal = z.infer<typeof DesignGoalSchema>;
+export type DesignSection = z.infer<typeof DesignSectionSchema>;
 
 // One row of the task map, in dependency order: work, or a question still blocking it. `unclear` is a fog node.
 export const PlanItemSchema = z.object({
   id: z.string().min(1), kind: z.enum(['work', 'decision', 'research']), title: z.string().min(1), summary: z.string().optional(),
   status: z.enum(['todo', 'in-progress', 'done', 'blocked', 'unclear']),
-  // The element, goal, or root node the item answers.
+  // The element, Overview section, or root node the item answers.
   answers: z.string().min(1).optional(), blockedBy: z.array(z.string().min(1)).max(200),
-  estimate: z.number().positive().optional(), critical: z.boolean(),
+  estimate: z.number().positive().optional(), critical: z.boolean(), detail: z.string().optional(), doneWhen: z.string().optional(),
 }).strict();
-export type PlanItem = z.infer<typeof PlanItemSchema>;
+export type PlanItem = z.infer<typeof PlanItemSchema> & { finishAfter?: string[]; progressNote?: string };
 
 const SourceReferenceSchema = z
   .object({
@@ -212,7 +211,7 @@ const ViewStateSchema = z
 export const ReviewAnnotationSchema = z
   .object({
     packVersion: z.string().min(1),
-    // `step` is a flow step id; `task` is a goal or plan item id.
+    // `step` is a flow step id; `task` is an Overview section or plan item id.
     target: z.object({ type: z.enum(['node', 'group', 'edge', 'aggregateEdge', 'step', 'task']), id: z.string().min(1) }).strict(),
     selectedText: z.string().min(1).optional(),
     sourceRef: z.string().min(1).optional(),
@@ -239,12 +238,20 @@ function validatePages({ graph, workflows = [], structure = [], designDocument }
   const ids = new Set(['brief', 'architecture', 'workflows', 'code', 'plan']);
   // Legacy flows have prefixed pages but keep their original prose links.
   for (const flow of designDocument?.flows ?? []) ids.add(flow.id);
-  for (const goal of designDocument?.goals ?? []) ids.add(goal.id);
   for (const task of designDocument?.plan ?? []) ids.add(task.id);
   const reserve = (id: string) => {
     if (ids.has(id)) fail(`Duplicate or reserved design page id: ${id}`);
     ids.add(id);
   };
+  const sections = new Map(designDocument?.sections?.map(section => [section.id, section]));
+  for (const section of designDocument?.sections ?? []) {
+    reserve(section.id);
+    const seen = new Set([section.id]);
+    for (let id = section.parent; id; id = sections.get(id)?.parent) {
+      if (!sections.has(id) || seen.has(id)) { fail(`Section ${section.id}: missing or circular parent ${id}`); break; }
+      seen.add(id);
+    }
+  }
   for (const node of graph.nodes) reserve(node.id);
   for (const workflow of workflows) {
     reserve(workflow.id);
@@ -349,7 +356,8 @@ export const AlignmentPackSchema = z
     designDocument: z.object({
       id: z.string().min(1), rootId: z.string().min(1).optional(), name: z.string().min(1), summary: z.string().min(1), detail: z.string().optional(),
       questions: z.array(MapQuestionSchema).max(100).optional(),
-      goals: z.array(DesignGoalSchema).max(200).optional(),
+      childrenHeading: DesignSectionSchema.shape.childrenHeading,
+      sections: z.array(DesignSectionSchema).max(200).optional(),
       flows: z.array(DesignFlowSchema).max(20).optional(),
       plan: z.array(PlanItemSchema).max(500).optional(),
     }).strict().optional(),

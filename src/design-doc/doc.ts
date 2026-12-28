@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { parse } from 'yaml';
 import { z } from 'zod';
-import { AlignmentPackSchema, DesignChangeSchema, DesignKindSchema, designMetadata, DesignSummariesSchema, DesignTableSchema, flowSteps, slug, StructureSchema, WorkflowSchema, type AlignmentPack, type DesignFlow, type DesignGoal, type DesignTable, type DiagramOrientation, type FlowStep, type MockSummary, type MapQuestion, type PlanItem } from './packs.js';
+import { AlignmentPackSchema, DesignChangeSchema, DesignKindSchema, designMetadata, DesignSectionSchema, DesignSummariesSchema, DesignTableSchema, flowSteps, slug, StructureSchema, WorkflowSchema, type AlignmentPack, type DesignFlow, type DesignSection, type DesignTable, type DiagramOrientation, type FlowStep, type MockSummary, type MapQuestion, type PlanItem } from './packs.js';
 import { DIAGRAM_END, DIAGRAM_START } from '../maps/diagram.js';
-import { DESIGN_ROOT_GROUP } from './review-protocol.js';
+import { channelLabel, DESIGN_ROOT_GROUP } from './review-protocol.js';
 import { flattenWorkflow, workflowOrder } from './workflow-order.js';
 import { MockEntrySchema, type MockEntry } from './mocks.js';
 import { bareId, compareIds, criticalPath, isSettled, normalizeId, type GraphNode } from '../maps/nodes.js';
@@ -97,7 +97,8 @@ const StepConfigSchema: z.ZodType<StepConfig, z.ZodTypeDef, unknown> = z.lazy(()
   title: z.string().trim().min(1).max(500), detail: text.optional(), data: z.string().trim().min(1).max(2000).optional(),
   elements: z.array(reference).max(20).default([]), steps: z.array(StepConfigSchema).min(1).max(50).optional(),
 }).strict());
-const RootConfigSchema = z.object({
+const SectionConfigSchema = DesignSectionSchema.pick({ childrenHeading: true });
+const RootConfigSchema = SectionConfigSchema.extend({
   // Worked examples, step by step through the elements.
   flows: z.array(z.object({
     id: identity, name: text, example: z.string().trim().min(1).max(4000), steps: z.array(StepConfigSchema).min(1).max(50),
@@ -131,6 +132,7 @@ const QuestionConfigSchema = z.object({
 
 export const ELEMENT_SUMMARY = 'Design element';
 export const ROOT_SUMMARY = 'Design doc';
+const SECTION_SUMMARY = 'Design section';
 export const QUESTION_SUMMARY = 'Design question';
 
 type Relationship = { id: string; from: string; to: string; direction: 'one-way' | 'bidirectional'; label: string; change?: z.infer<typeof DesignChangeSchema> };
@@ -147,7 +149,7 @@ type Element = Pick<AlignmentPack['graph']['nodes'][number], keyof typeof design
 type Concern = { id: string; name: string; elements: string[]; requirement: string; response: string };
 export type DesignDoc = Pick<AlignmentPack, 'workflows' | 'structure' | 'summaries'> & {
   id: string; rootId: string; name: string; summary: string; detailText?: string; concerns: Concern[]; items: Element[];
-  questions: MapQuestion[]; flows: DesignFlow[]; goals: DesignGoal[]; plan: PlanItem[]; sourceRevision: string;
+  questions: MapQuestion[]; flows: DesignFlow[]; sections: DesignSection[]; childrenHeading?: string; plan: PlanItem[]; sourceRevision: string;
 };
 export const digest = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -174,11 +176,14 @@ function point(source: string, offset: number) {
   return { line: before.length, column: before[before.length - 1].length + 1 };
 }
 
-/** The open question and decision nodes, in any mode, whose `answers` parent is a design element. They hold approval. */
-export function targetingNodes(nodes: readonly GraphNode[]): GraphNode[] {
-  const elements = new Set(nodes.filter(node => node.kind === 'element' && node.status !== 'out-of-scope').map(node => node.id));
+const isSection = (node: GraphNode) => node.kind === 'notes' && node.body?.includes(`<summary>${SECTION_SUMMARY}</summary>`);
+
+/** Open questions on elements and authored Overview sections hold approval. */
+export function targetingNodes(nodes: readonly GraphNode[], state: 'unsettled' | 'resolved' = 'unsettled'): GraphNode[] {
+  const targets = new Set(nodes.filter(node => (node.kind === 'element' || isSection(node)) && node.status !== 'out-of-scope').map(node => node.id));
   // Only questions (decision, research) hold approval. Work is the plan, shown as progress.
-  return nodes.filter(node => (node.kind === 'decision' || node.kind === 'research') && node.answers && elements.has(node.answers) && !isSettled(node.status));
+  return nodes.filter(node => (node.kind === 'decision' || node.kind === 'research') && node.answers && targets.has(node.answers)
+    && (state === 'resolved' ? node.status === 'resolved' : !isSettled(node.status)));
 }
 
 export type WorkProgress = { id: string; title: string; status: 'todo' | 'in-progress' | 'done' | 'blocked' };
@@ -203,21 +208,27 @@ function section(body: string, heading: string): string | undefined {
   return new RegExp(`^## ${heading}[ \\t]*\\r?\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, 'm').exec(body)?.[1].trim() || undefined;
 }
 
-/** Goal nodes, each done once every work node under it is done (and it has one), in progress once any is claimed or done. */
-function designGoals(nodes: readonly GraphNode[]): DesignGoal[] {
-  const live = nodes.filter(node => node.status !== 'out-of-scope');
-  const children = new Map<string, GraphNode[]>();
-  for (const node of live) if (node.answers) children.set(node.answers, [...children.get(node.answers) ?? [], node]);
-  const below = (id: string): GraphNode[] => (children.get(id) ?? []).flatMap(child => [child, ...below(child.id)]);
-  const goals = new Set(live.filter(node => node.kind === 'goal').map(node => node.id));
-  return live.filter(node => goals.has(node.id)).map(node => {
-    const work = below(node.id).filter(child => child.kind === 'work');
-    const status = work.length && work.every(child => child.status === 'resolved') ? 'done'
-      : work.some(child => child.status === 'claimed' || child.status === 'resolved') ? 'in-progress' : 'todo';
-    const hypothesis = section(node.body ?? '', 'Hypothesis');
-    const doneWhen = section(node.body ?? '', 'Done when');
-    return { id: node.id, label: node.label, summary: node.summary ?? node.title, ...(node.answers && goals.has(node.answers) && { parent: node.answers }), ...(hypothesis && { hypothesis }), ...(doneWhen && { doneWhen }), status };
+function overviewSections(nodes: readonly GraphNode[], rootId: string) {
+  const authored = nodes.some(isSection);
+  const pages = nodes.filter(node => node.status !== 'out-of-scope' && (authored ? isSection(node) : node.kind === 'goal'));
+  const ids = new Set(pages.map(node => node.id));
+  const identity = (node: GraphNode) => ({ id: node.id, label: node.label, summary: node.summary ?? node.title,
+    parent: node.answers && ids.has(node.answers) ? node.answers : undefined });
+  if (!authored) {
+    // Preserve old approval digests and never publish private tracker prose outside the two legacy headings.
+    const goals = pages.map(node => ({ ...identity(node), hypothesis: section(node.body ?? '', 'Hypothesis'), doneWhen: section(node.body ?? '', 'Done when') }));
+    const sections: DesignSection[] = goals.map(({ hypothesis, doneWhen, ...page }) => ({ ...page,
+      detail: [hypothesis && `## Hypothesis\n\n${hypothesis}`, doneWhen && `## Done when\n\n${doneWhen}`].filter(Boolean).join('\n\n') || undefined }));
+    return { sections, reviewed: { goals }, authored };
+  }
+  const sections = pages.map(node => {
+    const page = identity(node);
+    if (!page.parent && node.answers !== rootId) throw new Error(`Node ${node.id}: a Design section must answer the root or another section`);
+    if (!node.summary) throw new Error(`Node ${node.id}: a Design section needs a summary`);
+    const { config, rest } = configBlock(node, SECTION_SUMMARY);
+    return { ...page, detail: rest || undefined, ...parsed(node, SECTION_SUMMARY, SectionConfigSchema, config) };
   });
+  return { sections, reviewed: { sections }, authored };
 }
 
 /**
@@ -249,6 +260,8 @@ function designPlan(nodes: readonly GraphNode[]): PlanItem[] {
   }
   return ordered.map(node => ({
     id: node.id, kind: node.kind as PlanItem['kind'], title: node.title, ...(node.summary && { summary: node.summary }),
+    detail: node.kind === 'work' ? section(node.body ?? '', 'Details') : undefined,
+    doneWhen: section(node.body ?? '', 'Done when'),
     status: node.status === 'fog' ? 'unclear' : progressOf(node, byId), ...(node.answers && { answers: node.answers }),
     // Plan items plus every other unsettled blocker (an unapproved element, say), so a blocked item always names what it waits on.
     blockedBy: node.blockedBy.filter(id => items.has(id) || unsettled(id)), ...(node.estimate !== undefined && { estimate: node.estimate }), critical: critical.has(node.id),
@@ -262,7 +275,7 @@ function checkLinks(owner: string, prose: string | undefined, { shown, onMap, wa
   for (const [, id] of (prose ?? '').matchAll(/\]\(#([^)\s]+)\)/g)) {
     if (shown.has(id)) continue;
     if (onMap.has(id)) { warnings.push(`Node ${owner}: link #${id}${where} names a node no tab shows, so it reads as plain text`); continue; }
-    throw new Error(`Node ${owner}: dead link #${id}${where}; link to the root, an element, a goal, a plan item, a question, a flow, a workflow, a step, or a code entry`);
+    throw new Error(`Node ${owner}: dead link #${id}${where}; link to the root, an element, a section, a plan item, a question, a flow, a workflow, a step, or a code entry`);
   }
 }
 
@@ -281,6 +294,7 @@ export function designFromNodes(map: string, nodes: readonly GraphNode[]): { doc
       if (!node.design || typeof node.design !== 'object' || Array.isArray(node.design)) throw new Error(`Node ${node.id}: design must be a mapping`);
       if ([ROOT_SUMMARY, ELEMENT_SUMMARY, QUESTION_SUMMARY].some(title => node.body?.includes(`<summary>${title}</summary>`))) throw new Error(`Node ${node.id}: use either design frontmatter or a collapsed design block, not both`);
     }
+    if (node.kind !== 'notes' && node.body?.includes(`<summary>${SECTION_SUMMARY}</summary>`)) throw new Error(`Node ${node.id}: a Design section block needs kind notes`);
     if (node.kind !== 'element' && (node.body ?? '').includes(`<summary>${ELEMENT_SUMMARY}</summary>`)) throw new Error(`Node ${node.id}: a ${ELEMENT_SUMMARY} block needs kind element`);
   }
   const included = nodes.filter(node => node.kind === 'element' && node.status !== 'out-of-scope');
@@ -396,13 +410,15 @@ export function designFromNodes(map: string, nodes: readonly GraphNode[]): { doc
     });
     return { id: flow.id, name: flow.name, example: flow.example, steps: steps(flow.steps, flow.id, 1) };
   });
-  const goals = designGoals(nodes);
+  const { sections, reviewed, authored } = overviewSections(nodes, root.id);
+  const sectionIds = new Set(sections.map(item => item.id));
   const plan = designPlan(nodes);
   // Answered questions stay on the page beside open ones, with their latest answer.
-  const asked = nodes.filter(node => node.kind !== 'element' && node.mode === 'hitl' && node.answers && byElement.has(node.answers)
+  const asked = nodes.filter(node => node.kind !== 'element' && node.mode === 'hitl' && node.answers && (byElement.has(node.answers)
+    || (authored && sectionIds.has(node.answers) && (node.kind === 'decision' || node.kind === 'research')))
     && (node.status === 'open' || node.status === 'claimed' || node.status === 'resolved'));
   const allSteps = flowSteps(flows.flatMap(flow => flow.steps));
-  const targets = new Set([root.id, ...items.map(item => item.id), ...goals.map(goal => goal.id), ...plan.map(item => item.id), ...asked.map(node => node.id), ...flowIds, ...allSteps.map(step => step.id)]);
+  const targets = new Set([root.id, ...items.map(item => item.id), ...sectionIds, ...plan.map(item => item.id), ...asked.map(node => node.id), ...flowIds, ...allSteps.map(step => step.id)]);
   for (const workflow of workflows ?? []) {
     targets.add(workflow.id);
     for (const step of workflow.steps) targets.add(step.id);
@@ -414,7 +430,11 @@ export function designFromNodes(map: string, nodes: readonly GraphNode[]): { doc
   for (const flow of flows) checkLinks(root.id, flow.example, linkable, ` in flow ${flow.id} example`);
   for (const step of allSteps) checkLinks(root.id, step.detail, linkable, ` in flow step ${step.id}`);
   for (const item of items) checkLinks(item.id, item.detailText, linkable);
-  for (const goal of goals) for (const prose of [goal.hypothesis, goal.doneWhen]) checkLinks(goal.id, prose, linkable);
+  for (const page of sections) checkLinks(page.id, page.detail, linkable);
+  for (const item of plan) {
+    checkLinks(item.id, item.detail, linkable);
+    checkLinks(item.id, item.doneWhen, linkable);
+  }
   const concerns = rootConfig.concerns.map(concern => ({ ...concern, elements: concern.elements.map(id => element(root, id, `concern ${concern.id} element`)) }));
   const concernIds = new Set<string>();
   for (const concern of concerns) {
@@ -424,16 +444,18 @@ export function designFromNodes(map: string, nodes: readonly GraphNode[]): { doc
   }
   const questions: MapQuestion[] = [];
   for (const node of targetingNodes(nodes)) {
-    const target = byElement.get(node.answers as string) as Element;
-    if (target.locked) warnings.push(`Node ${node.id} is open on locked element ${target.id}`);
+    const target = byElement.get(node.answers as string);
+    if (target?.locked) warnings.push(`Node ${node.id} is open on locked element ${target.id}`);
   }
   for (const node of asked) {
-    const target = byElement.get(node.answers as string) as Element;
+    const id = node.answers as string;
+    const target = byElement.get(id);
     const { config, rest: prose } = configBlock(node, QUESTION_SUMMARY);
     const { rest, answer } = splitAnswers(prose);
     const value = parsed(node, QUESTION_SUMMARY, QuestionConfigSchema, config);
     checkLinks(node.id, rest, linkable);
     const highlights = value.highlights?.map(passage => {
+      if (!target) throw new Error(`Node ${node.id}: highlights require an element`);
       const source = target.detailText ?? '';
       const start = source.indexOf(passage);
       if (start === -1) throw new Error(`Node ${node.id}: highlight not found in element ${target.id}: ${passage}`);
@@ -441,23 +463,24 @@ export function designFromNodes(map: string, nodes: readonly GraphNode[]): { doc
       return { element: target.id, start: point(source, start), end: point(source, start + passage.length) };
     });
     questions.push({
-      id: node.id, target: { type: 'node', id: target.id }, question: node.title, ...(rest && { detail: rest }),
+      id: node.id, target: { type: target ? 'node' : 'task', id }, question: node.title, ...(rest && { detail: rest }),
       ...(node.status === 'resolved' && { answer: answer ?? '' }),
       ...(value.choices && { choices: value.choices }), ...(value.multiple !== undefined && { multiple: value.multiple }), ...(highlights && { highlights }),
     });
   }
   // Lock state and questions live in the map inputs digest, so locking or answering never makes the open page stale.
-  // Flows and goal text are design content, so approval covers them; goal status and the plan are map state, like questions.
-  const content = { id: map, name: root.title, summary: root.summary ?? root.title, detailText: rootBlock.rest || undefined, concerns, flows, goals: goals.map(goal => ({ ...goal, status: undefined })), items: items.map(item => ({ ...item, icon: undefined, source: undefined, resolved: undefined, locked: undefined, progress: undefined })) };
+  // Section prose and headings are reviewed. The Plan and tracker status are not.
+  const content = { id: map, name: root.title, summary: root.summary ?? root.title, detailText: rootBlock.rest || undefined, concerns, flows, childrenHeading: rootConfig.childrenHeading, ...reviewed, items: items.map(item => ({ ...item, icon: undefined, source: undefined, resolved: undefined, locked: undefined, progress: undefined })) };
   // Approval follows the responsibility and its links across file renames.
   const responsibilities = structure?.map(entry => {
     const before = entry.before && { summary: entry.before.summary, elements: entry.before.elements, steps: entry.before.steps };
     return { ...entry, name: undefined, before: before && Object.values(before).some(value => value !== undefined) ? before : undefined };
   });
   const sourceRevision = digest({ ...content, summaries, workflows, structure: responsibilities });
-  const doc = { ...content, rootId: root.id, items, questions, goals, plan, summaries, workflows, structure, sourceRevision };
+  const doc = { id: map, name: root.title, summary: content.summary, detailText: content.detailText, childrenHeading: content.childrenHeading,
+    rootId: root.id, concerns, flows, sections, items, questions, plan, summaries, workflows, structure, sourceRevision };
   // Markdown and status must reject the same broken links as the viewer.
-  if (workflows || structure) designDocToPack(doc);
+  if (workflows || structure || sections.length) designDocToPack(doc);
   return { doc, warnings };
 }
 
@@ -484,7 +507,7 @@ export function designCheck(doc: DesignDoc): { blocking: string[]; warnings: str
   if (!doc.flows.length && !doc.workflows?.length) warnings.push('The design has no flows; add a worked example under flows: in the root Design doc block');
   if (!doc.plan.some(item => item.kind === 'work')) warnings.push('The map has no work nodes; the Plan view is empty');
   // Readers see labels, never node ids, so a label that looks like an id tells them nothing.
-  const shown: [string, string][] = [[doc.id, doc.name], ...doc.items.map((item): [string, string] => [item.id, item.name]), ...doc.goals.map((goal): [string, string] => [goal.id, goal.label]),
+  const shown: [string, string][] = [[doc.id, doc.name], ...doc.items.map((item): [string, string] => [item.id, item.name]), ...doc.sections.map((page): [string, string] => [page.id, page.label]),
     ...doc.plan.map((item): [string, string] => [item.id, item.title]), ...doc.questions.map((question): [string, string] => [question.id, question.question])];
   for (const [id, label] of shown) if (/^\d+$/.test(label) || label === id) warnings.push(`Node ${id} has the label "${label}", which reads as an id; give it a name a reader understands`);
   checkExplanations(doc, warnings);
@@ -586,7 +609,7 @@ export function designDocToPack(doc: DesignDoc, orientation: DiagramOrientation 
   const version = doc.sourceRevision.slice(0, 16);
   return AlignmentPackSchema.parse({
     packVersion: `${doc.id}@${version}`, summaries: doc.summaries, workflows: doc.workflows, structure: doc.structure,
-    designDocument: { id: doc.id, rootId: doc.rootId, name: doc.name, summary: doc.summary, detail: doc.detailText, questions: doc.questions, goals: doc.goals, flows: doc.flows, plan: doc.plan },
+    designDocument: { id: doc.id, rootId: doc.rootId, name: doc.name, summary: doc.summary, detail: doc.detailText, questions: doc.questions, childrenHeading: doc.childrenHeading, sections: doc.sections, flows: doc.flows, plan: doc.plan },
     source: { map: { id: doc.name, version }, references: doc.items.map(item => ({ id: item.id, kind: 'design-element', title: item.name, uri: item.source ?? `Map node ${item.id}` })) },
     graph: {
       groups: [{ id: DESIGN_ROOT_GROUP, label: doc.name, summary: doc.summary, sourceRefs: [] }, ...doc.items.filter(item => containers.has(item.id)).map(item => ({ id: `design:container:${item.id}`, parentGroupId: item.parent ? `design:container:${item.parent}` : DESIGN_ROOT_GROUP, label: item.name, ownerNodeId: item.id, summary: item.summary, sourceRefs: [item.id] }))],
@@ -602,7 +625,7 @@ export function designDocToPack(doc: DesignDoc, orientation: DiagramOrientation 
     viewState: { orientation, globalDepth: 1, expandedGroups: [], semanticZoom: 'business' },
   });
 }
-function linkedSections(doc: DesignDoc, flows: string[], anchor: (id: string) => string): string[] {
+function linkedSections(doc: DesignDoc, flows: string[], architecture: string[], anchor: (id: string) => string): string[] {
   const sections: string[] = [];
   const change = (value?: string) => value ? ` (${value})` : '';
   if (flows.length || doc.workflows?.length || doc.summaries?.workflows) {
@@ -632,6 +655,7 @@ function linkedSections(doc: DesignDoc, flows: string[], anchor: (id: string) =>
       }).join('\n'));
     }
   }
+  sections.push(...architecture);
   if (doc.structure?.length || doc.summaries?.code) {
     sections.push('## Code structure');
     if (doc.summaries?.code) sections.push(markdownText(doc.summaries.code));
@@ -684,22 +708,29 @@ export function renderDesignDocMarkdown(doc: DesignDoc, orientation: DiagramOrie
     for (const item of doc.items.filter(item => item.parent === parent)) {
       const children = doc.items.some(child => child.parent === item.id);
       if (children) lines.push(`${indent}subgraph element_${item.id}["${label(item.name)}"]`);
-      else lines.push(`${indent}element_${item.id}["${label(item.name)}<br/>${item.kind}${item.channels.length ? ` · ${item.channels.join(', ')}` : ''}"]`);
+      else lines.push(`${indent}element_${item.id}["${label(item.name)}<br/>${item.kind}${item.channels.length ? ` · ${item.channels.map(channelLabel).join(', ')}` : ''}"]`);
       walk(item.id, `${indent}    `);
       if (children) lines.push(`${indent}end`);
     }
   };
   walk();
   for (const edge of doc.items.flatMap(item => item.relationships)) lines.push(`    element_${edge.from} ${edge.direction === 'bidirectional' ? '<-->' : '-->'}|"${label(edge.label)}${edge.change ? ` (${edge.change})` : ''}"| element_${edge.to}`);
-  const name = (id: string) => markdownText(doc.items.find(item => item.id === id)?.name ?? id);
-  const goal = (item: DesignGoal) => [`#### ${markdownText(item.label)}${anchor(item.id)}`, `*${markdownText(item.summary)}*`,
-    `- Status: ${item.status}${item.parent ? `\n- Part of: ${markdownText(doc.goals.find(goal => goal.id === item.parent)?.label ?? '')}` : ''}`,
-    ...(item.hypothesis ? [`**Why this matters**\n\n${item.hypothesis}`] : []), ...(item.doneWhen ? [`**How to verify it**\n\n${item.doneWhen}`] : [])].join('\n\n');
+  const name = (id: string) => markdownText(doc.items.find(item => item.id === id)?.name ?? doc.sections.find(page => page.id === id)?.label ?? id);
+  const prose = (body = '', depth = 2) => body.replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1[^\n]*$|^(#{1,6}) /gm,
+    (match: string, fence: string, marks: string) => fence ? match : `${'#'.repeat(Math.min(6, depth + marks.length - 1))} `);
+  function children(parent?: DesignSection, depth = 3): string[] {
+    const pages = doc.sections.filter(page => page.parent === parent?.id);
+    if (!pages.length) return [];
+    const heading = (title: string, level: number) => level <= 6 ? `${'#'.repeat(level)} ${markdownText(title)}` : `**${markdownText(title)}**`;
+    return [heading((parent ?? doc).childrenHeading ?? 'In this section', depth), ...pages.flatMap(page => [
+      heading(page.label, depth + 1) + anchor(page.id), markdownText(page.summary), prose(page.detail, depth + 1), ...children(page, depth + 2),
+    ])];
+  }
   const table = (value: DesignTable) => [`#### Table ${markdownText(value.name)}`, ...(value.summary ? [markdownText(value.summary)] : []),
     ['| Column | Type | Key | Nullable | References | Notes |', '| --- | --- | --- | --- | --- | --- |',
       ...value.columns.map(column => `| ${[column.name, column.type, column.key ?? '', column.nullable ? 'yes' : '', column.references ?? '', column.notes ?? ''].map(markdownText).join(' | ')} |`)].join('\n')].join('\n\n');
   const element = (item: Element) => [`### ${markdownText(item.name)}${anchor(item.id)}`, `*${markdownText(item.summary)}*`,
-    `- Kind: ${item.kind}${item.change ? `\n- Change: ${item.change}` : ''}\n- State: ${item.locked ? 'approved' : 'awaiting approval'}\n- Channels: ${item.channels.join(', ') || 'none'}${item.location ? `\n- Location: ${markdownText(item.location)}` : ''}${item.tech ? `\n- Tech: ${item.tech.map(markdownText).join(', ')}` : ''}${elementMetadata(item)}`,
+    `- Kind: ${item.kind}${item.change ? `\n- Change: ${item.change}` : ''}\n- State: ${item.locked ? 'approved' : 'awaiting approval'}\n- Channels: ${item.channels.map(channelLabel).join(', ') || 'none'}${item.location ? `\n- Location: ${markdownText(item.location)}` : ''}${item.tech ? `\n- Tech: ${item.tech.map(markdownText).join(', ')}` : ''}${elementMetadata(item)}`,
     itemDetail(doc, item, '####'), ...(item.tables ?? []).map(table)].filter(Boolean).join('\n\n');
   const steps = (list: FlowStep[], depth: number): string[] => list.flatMap((step, index) => {
     const pad = '    '.repeat(depth);
@@ -708,16 +739,20 @@ export function renderDesignDocMarkdown(doc: DesignDoc, orientation: DiagramOrie
       ...(step.detail ? ['', ...step.detail.split('\n').map(line => line && `${pad}    ${line}`), ''] : []), ...steps(step.steps ?? [], depth + 1)];
   });
   const flow = (value: DesignFlow) => `### ${markdownText(value.name)}${anchor(value.id)}\n\n${markdownText(value.example)}\n\n${steps(value.steps, 0).join('\n')}`;
-  // A blocker outside the plan is usually an unapproved element; a goal or anything else shows by its own name.
-  const task = (id: string) => markdownText(doc.plan.find(item => item.id === id)?.title ?? doc.goals.find(goal => goal.id === id)?.label ?? doc.items.find(item => item.id === id)?.name ?? id);
-  const plan = doc.plan.map((item, index) => `${index + 1}. ${anchor(item.id)}**${markdownText(item.title)}** (${item.id}): ${[item.status, ...(item.estimate !== undefined ? [`${item.estimate} h estimate`] : []), ...(item.critical ? ['critical path'] : []), ...(item.blockedBy.length ? [`waits on ${item.blockedBy.map(task).join(', ')}`] : [])].join(', ')}`);
+  const task = (id: string) => {
+    const item = doc.plan.find(item => item.id === id);
+    return item ? markdownText(item.title) : name(id);
+  };
+  const planDetail = (value?: string) => value ? `\n\n${value.replace(/^(.+)/gm, '    $1')}` : '';
+  const plan = doc.plan.map((item, index) => `${index + 1}. ${anchor(item.id)}**${markdownText(item.title)}** (${item.id}): ${[item.status, ...(item.estimate !== undefined ? [`${item.estimate} h estimate`] : []), ...(item.critical ? ['critical path'] : []), ...(item.blockedBy.length ? [`waits on ${item.blockedBy.map(task).join(', ')}`] : [])].join(', ')}${planDetail(item.detail)}${planDetail(item.doneWhen && `**Done when**\n\n${item.doneWhen}`)}`);
   const question = (q: MapQuestion) => `### ${markdownText(q.question)}${anchor(q.id)}\n\n- About: ${name(q.target.id)}${q.answer !== undefined ? `\n- Answer: ${markdownText(q.answer) || 'given'}` : ''}${q.choices ? `\n- Answer format: ${q.multiple ? 'Select all that apply' : 'Choose one'}\n${q.choices.map(choice => `    - ${markdownText(choice)}`).join('\n')}\n    - Other (write in)` : '\n- Answer format: Free text'}`;
   return [
     `# ${markdownText(doc.name)}${anchor(doc.rootId)}`, markdownText(doc.summary), "<!-- Generated from the map's nodes; regenerate with design-doc --markdown -->",
-    '## Overview', doc.detailText ?? '', ...(doc.goals.length ? ['### Goals', ...doc.goals.map(goal)] : []),
-    '## Architecture', doc.summaries?.architecture && markdownText(doc.summaries.architecture), `\`\`\`mermaid\n${lines.join('\n')}\n\`\`\``, ...doc.items.map(element),
-    ...linkedSections(doc, doc.flows.map(flow), anchor),
-    ...(plan.length ? ['## Plan', plan.join('\n')] : []),
+    '## Overview', prose(doc.detailText), ...children(),
+    ...linkedSections(doc, doc.flows.map(flow), [
+      '## Architecture', markdownText(doc.summaries?.architecture ?? ''), `\`\`\`mermaid\n${lines.join('\n')}\n\`\`\``, ...doc.items.map(element),
+    ], anchor),
+    ...(plan.length ? ['## Plan', plan.map((item, index) => item.includes('\n') && index < plan.length - 1 ? `${item}\n` : item).join('\n')] : []),
     ...(doc.questions.length ? ['## Questions', ...doc.questions.map(question)] : []),
   ].filter(Boolean).join('\n\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
 }

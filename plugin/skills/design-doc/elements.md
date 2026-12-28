@@ -1,6 +1,6 @@
 # Describe a component on the architecture diagram
 
-Give each person, system, or component one `kind: element` node. In the [small example](SKILL.md#write-a-small-design-on-the-files-tracker), `Reader` and `Catalog` are labels on the diagram. Their summaries explain what each does.
+Give each person, system, or component one `kind: element` node. In the [small example](map-config.md#write-a-small-design-on-the-files-tracker), `Reader` and `Catalog` are labels on the diagram. Their summaries explain what each does.
 
 ## Name the component and its interfaces
 
@@ -63,10 +63,12 @@ connections:
 
 ## Show the interface
 
+Use `channels` for how people interact with the software and `location` for where it runs and who can reach it. `web` displays as **Browser**. A browser can open a local review server, an internal site, or a public site. Never infer internet access from the channel. For a local review, specify `location: Local review server (loopback only)` and explain any private tunnel separately.
+
 List `channels` on the software that provides them: `web`, `mobile`, `desktop`, `cli`, `agent`, `email`, `sms`, or `voice`. Give each new or retained interface this design builds (`web`, `mobile`, `desktop`, or `cli`) an entry under `mocks`. For a loose element, `--check` fails without it. See [mocks.md](mocks.md) for file rules, examples, and sample data.
 
 ## Add supporting detail
 
-Keep the opening synthesis before the first heading so it stays visible. Use nested, literal Markdown headings. Each level summarizes its children. The brief shows headings and text together. In element details, the viewer folds each heading through the next same-level or higher-level heading.
+Keep the opening synthesis before the first heading so it stays visible. Use nested, literal Markdown headings. Each level summarizes its children. The Overview shows headings and text together. In element details, the viewer folds each heading through the next same-level or higher-level heading.
 
 Root and element prose support Markdown, GitHub-style tables, fenced Mermaid diagrams, and nested `<details>` sections. Leave blank lines around Markdown inside HTML disclosures. Mermaid renders offline in an isolated frame. The viewer strips scripts and unsafe HTML.

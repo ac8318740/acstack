@@ -9,12 +9,13 @@ import {
   Video, Webhook, Workflow, Wrench, Zap, type LucideIcon,
 } from 'lucide-react';
 import type { AlignmentPack, DESIGN_ICONS, MapQuestion } from '../packs.js';
+import { channelLabel } from '../review-protocol.js';
 import { Switcher } from './controls.js';
 import { architectureRef, codePath, hasDiagram, present, references, stepElements, summary, title, trail, type Page } from './doc-model.js';
-import { CodeLinks, GoalDetail, Handoff, RelatedSteps, Stack, StepDetail, StepNavigation, TableView, goalStatus, links, technology } from './doc-views.js';
+import { CodeLinks, SectionDetail, Handoff, RelatedSteps, Stack, StepDetail, StepNavigation, TableView, links, technology } from './doc-views.js';
 import { ModuleDiagram, moduleConnections } from './module-diagram.js';
 import { WorkflowDiagram } from './workflow.js';
-import { PlanDocument } from './plan.js';
+import { PlanDocument, type PlanControls } from './plan.js';
 import { ProgressList } from './element-metadata.js';
 import { SidebarMarkdown } from './sidebar-markdown.js';
 
@@ -26,6 +27,7 @@ type Props = {
   only: boolean;
   setOnly: (v: boolean) => void;
   showCanvas?: () => void;
+  planControls?: PlanControls;
   showDependencies?: () => void;
   traceFlow?: () => void;
   openSteps?: Set<string>;
@@ -57,7 +59,7 @@ const defaults: Record<string, LucideIcon> = { actor: UserRound, store: Database
 function Icon({ page }: { page: Page }) {
   const { node, entry } = page;
   const Symbol = node?.icon ? icons[node.icon] : entry ? { Package, Directory: Folder, Module: FileCode }[entry.kind]
-    : page.goal ? CircleCheck : page.task || page.step || page.flowStep ? ListChecks : page.workflow || page.flow ? GitBranch : defaults[node?.elementKind ?? ''] ?? defaults[node?.channels?.[0] ?? ''] ?? Box;
+    : page.section ? BookOpen : page.task || page.step || page.flowStep ? ListChecks : page.workflow || page.flow ? GitBranch : defaults[node?.elementKind ?? ''] ?? defaults[node?.channels?.[0] ?? ''] ?? Box;
   return <Symbol size={17} aria-hidden />;
 }
 
@@ -113,7 +115,6 @@ function Rows({ items, phase, sequence, architecture }: { items: Page[]; phase: 
         {!!count && <small> · {count} {count === 1 ? 'component' : 'components'}</small>}
         {page.order && page.order.after.length > 0 && items.some(item => item.step?.after) &&
           <small> · After {page.order.after.map(id => items.find(item => item.id === id)?.order?.number).join(' + ')}</small>}
-        {page.goal && <small> · {goalStatus[page.goal.status]}</small>}
         {page.task && <small> · {page.task.status === 'done' ? 'Resolved' : 'Pending'}</small>}
         {page.change && phase === 2 && <small> · {page.change}</small>}
         {page.summary && <p>{summary(page, phase)}</p>}
@@ -258,7 +259,7 @@ function ElementDetail({ active, phase, openQuestions = [], onQuestion, openRevi
     {(node.channels?.length || location || (!node.before && (interfaces(phase) || tech(phase)))) && <dl className="facts">
       {!node.before && interfaces(phase) && <><dt>Interfaces</dt><dd>{interfaces(phase)}</dd></>}
       {!node.before && tech(phase) && <><dt>Technology</dt><dd>{tech(phase)}</dd></>}
-      {!!node.channels?.length && <><dt>Channels</dt><dd>{node.channels.join(', ')}</dd></>}
+      {!!node.channels?.length && <><dt>Channels</dt><dd>{node.channels.map(channelLabel).join(', ')}</dd></>}
       {location && <><dt>Location</dt><dd>{location}</dd></>}
     </dl>}
     {(node.technicalLabel || node.technicalSummary) && <section>
@@ -299,7 +300,7 @@ export function DesignDocument(props: Props) {
   const { pages, active: p, phase, showCanvas, openReview, onQuestion } = props;
   const pack = pages.get('brief')!.pack!;
   if (p.id === 'plan' || p.task) return <>
-    <PlanDocument pack={pack} active={p} />
+    <PlanDocument pack={pack} active={p} {...props.planControls} />
     {p.task?.answers && <CodeLinks {...props} />}
     {showCanvas && <button className="return" onClick={showCanvas}>Expand dependencies <ArrowUpRight size={15} /></button>}
   </>;
@@ -311,10 +312,10 @@ export function DesignDocument(props: Props) {
     <Rows items={kids} phase={phase} architecture={pack} />
   </section>;
   const questions = props.openQuestions ?? pack.designDocument?.questions?.filter(q => q.answer === undefined) ?? [];
-  const applies = (q: MapQuestion) => (q.target.type === 'node' ? q.target.id === p.node?.id
+  const applies = (q: MapQuestion) => (q.target.type === 'task' ? q.target.id === p.section?.id : q.target.type === 'node' ? q.target.id === p.node?.id
     : p.connections?.some(edge => edge.fromNodeId === p.id && edge.id === q.target.id)) || q.highlights?.some(h => h.element === p.node?.id);
   const relevant = brief ? questions : questions.filter(applies);
-  const answered = p.node ? pack.designDocument?.questions?.filter(q => applies(q) && !relevant.some(open => open.id === q.id)) ?? [] : [];
+  const answered = p.node || p.section ? pack.designDocument?.questions?.filter(q => applies(q) && !relevant.some(open => open.id === q.id)) ?? [] : [];
   const questionIds = new Set([...relevant, ...answered].map(q => q.id));
   const parent = p.node && p.parent && pages.get(p.parent);
   const journey = p.workflow || p.flow;
@@ -324,12 +325,12 @@ export function DesignDocument(props: Props) {
   const elements = stepElements(p);
   const participants = [...new Set(elements)].flatMap(id => pages.get(id) ?? []).filter(visible);
   const targets = p.entry ? [0, 1].flatMap(i => (phase === 2 || phase === i) && present(p, i) ? references(p.entry!, i, 'elements') : [])
-    : p.goal || p.node ? [p.id] : elements;
+    : p.section || p.node ? [p.id] : elements;
   const tasks = pages.get('plan')?.children.filter(page => page.task?.answers && targets.includes(page.task.answers) && !questionIds.has(page.id)) ?? [];
   const decisions = p.node ? tasks.filter(page => page.task?.kind === 'decision') : [];
   const work = tasks.filter(page => !decisions.includes(page));
   const stepLabel = p.order ? `Step ${p.order.number}${route && p.parent === route.id ? ` of ${route.children.length}` : ''}` : step && sequence && `Step ${sequence.indexOf(p) + 1} of ${sequence.length}`;
-  const metadata = [stepLabel, p.node && architectureRef(pack, p.id), p.kind, p.change && p.change[0].toUpperCase() + p.change.slice(1), p.node?.locked && 'Approved', p.goal && goalStatus[p.goal.status]].filter(Boolean);
+  const metadata = [stepLabel, p.node && architectureRef(pack, p.id), p.kind, p.change && p.change[0].toUpperCase() + p.change.slice(1), p.node?.locked && 'Approved'].filter(Boolean);
   const compareFlow = (p.workflow || p.step) && (p.change || p.step?.beforeVia || p.workflow?.steps.some(step => step.beforeVia));
   const header = <>
     {metadata.length > 0 && <div className="eyebrow">{metadata.join(' · ')}</div>}
@@ -340,16 +341,16 @@ export function DesignDocument(props: Props) {
   if (!visible(p)) return <>{header}<p className="lead">{p.change === 'added' ? 'New in the proposal.' : 'Removed in the proposal.'} Select Both to compare.</p></>;
   return <>
     {header}
-    {!p.entry && !p.node?.before && p.summary && <p className="lead" data-annotate-type={p.node ? 'node' : p.goal ? 'task' : 'group'} data-annotate-id={p.node?.id ?? p.goal?.id ?? 'design:root'}>{p.summary}</p>}
+    {!p.entry && !p.node?.before && p.summary && <p className="lead" data-annotate-type={p.node ? 'node' : p.section ? 'task' : 'group'} data-annotate-id={p.node?.id ?? p.section?.id ?? 'design:root'}>{p.summary}</p>}
     {brief && p.document?.detail && <div className="markdown" data-annotate-type="group" data-annotate-id="design:root">
       <SidebarMarkdown hideImages>{p.document.detail}</SidebarMarkdown>
     </div>}
+    {p.section && <SectionDetail section={p.section} />}
     {relevant.length > 0 && <section className="decision"><h2>Open questions ({relevant.length})</h2>
       {relevant.slice(0, 3).map(q => <button key={q.id} onClick={() => onQuestion ? onQuestion(q.id) : openReview('questions')}>{q.question} <ArrowUpRight size={14} /></button>)}
       {relevant.length > 3 && <button onClick={() => openReview('questions')}>Review all questions <ArrowUpRight size={14} /></button>}
     </section>}
     {p.id === 'workflows' && !kids.length && <p>No flows in this version.</p>}
-    {p.goal && <GoalDetail goal={p.goal} />}
     {p.node && components}
     {p.node && <ElementDetail {...props} openQuestions={questions} />}
     {(answered.length > 0 || decisions.length > 0) && <section className="decision"><h2>Decisions</h2>
@@ -396,13 +397,13 @@ export function DesignDocument(props: Props) {
     {p.id === 'architecture' && components}
     {p.id === 'architecture' && <Stack nodes={pack.graph.nodes.filter(node => visible(pages.get(node.id)!))} phase={phase} />}
     {kids.length > 0 && !components && !p.step && !(showCanvas && (p.id === 'code' || p.workflow)) && <section><div className="heading">
-      <h2>{journey || step ? 'Steps' : brief || p.goal ? 'Goals' : p.id === 'workflows' ? 'Choose a flow' : p.entry || p.id === 'code' ? 'Contents' : 'Inside this system'}</h2>
+      <h2>{journey || step ? 'Steps' : brief || p.section ? (p.document ?? p.section)?.childrenHeading ?? 'In this section' : p.id === 'workflows' ? 'Choose a flow' : p.entry || p.id === 'code' ? 'Contents' : 'Inside this system'}</h2>
     </div><Rows items={journey && sequence ? sequence : kids} phase={phase} sequence={sequence} /></section>}
     {!p.step && participants.length > 0 && <section><h2>Participants</h2><Rows items={participants} phase={phase} /></section>}
     {p.node && <Connections {...props} />}
     {p.node && <RelatedSteps pages={pages} element={p.id} phase={phase} />}
     {(p.node || p.step) && <CodeLinks {...props} />}
-    {work.length > 0 && <section><h2>{p.goal ? 'Work toward this goal' : 'Related work in the plan'}</h2>{links(pages, work.map(page => page.id), phase)}</section>}
+    {work.length > 0 && <section><h2>{p.section ? 'Related tasks in the plan' : 'Related work in the plan'}</h2>{links(pages, work.map(page => page.id), phase)}</section>}
     {parent && <a className="return" href={`#${parent.id}`}>Back to {parent.title}</a>}
     {brief && <NextSection pages={pages} phase={phase} />}
     {p.entry && showCanvas && <button className="return" onClick={showCanvas}>Show tree <ArrowUpRight size={15} /></button>}

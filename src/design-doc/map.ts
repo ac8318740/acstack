@@ -37,10 +37,7 @@ export function readMapNodes(root: string, map: string): GraphNode[] {
   } catch (error) { throw new Error(`Invalid GitHub map response: ${error instanceof Error ? error.message : String(error)}`); }
 }
 
-/**
- * Resolve a node through its tracker, appending `## Answer` when one is given.
- * On GitHub a retry after a failed close skips the edit, since the answer is already in the body.
- */
+/** Reviewing a proposal never grants permission to edit or close external issues. */
 export function resolveMapNode(root: string, map: string, id: string, answer?: string, changed?: string): void {
   // A changed answer appends a dated section, so the node keeps every answer the reviewer gave.
   const section = answer === undefined ? undefined : `## Answer${changed ? ` (changed ${changed})` : ''}\n\n${answer}`;
@@ -48,9 +45,12 @@ export function resolveMapNode(root: string, map: string, id: string, answer?: s
     updateNode(root, map, id, { status: 'resolved', ...(section && { appendBody: section }) });
     return;
   }
+  const repo = process.env.GH_REPO;
+  if (!repo || !/^[\w.-]+\/[\w.-]+$/.test(repo) || process.env.ACSTACK_ALLOW_ISSUE_WRITES !== `${repo}:${map}`) {
+    throw new Error(`Issue #${id} is read-only. Preview a local import, or have the user authorize issue writes by setting GH_REPO=<owner>/<repo> and ACSTACK_ALLOW_ISSUE_WRITES=<owner>/<repo>:${map}.`);
+  }
   if (section) {
     const { body } = JSON.parse(gh(['issue', 'view', id, '--json', 'body'])) as { body: string };
-    // Only a retry repeats the last section; an earlier match is a changed answer that must still append.
     if (!body.trimEnd().endsWith(section.trimEnd())) gh(['issue', 'edit', id, '--body-file', '-'], `${body.trimEnd()}\n\n${section}\n`);
   }
   if (!changed) gh(['issue', 'close', id, '--reason', 'completed']);
@@ -60,9 +60,7 @@ export function resolveMapNode(root: string, map: string, id: string, answer?: s
 export function designMapInputs(nodes: readonly GraphNode[], doc: DesignDoc) {
   const targeting = targetingNodes(nodes);
   const open = new Set(targeting.map(node => node.id));
-  const elements = new Set(doc.items.map(item => item.id));
-  const resolved = nodes.filter(node => node.status === 'resolved' && (node.kind === 'decision' || node.kind === 'research')
-    && node.answers && elements.has(node.answers));
+  const resolved = targetingNodes(nodes, 'resolved');
   return {
     mapInputsDigest: digest([...targeting, ...resolved].map(node => [node.id, node.status, node.title, node.body ?? '', node.answers, node.mode, node.kind])),
     blockers: [

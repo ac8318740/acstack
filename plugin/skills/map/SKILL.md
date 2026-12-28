@@ -14,7 +14,17 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 # Map
 
-## Tracker
+## Start or continue a record map
+
+Use record maps for new work. Read `docs/workflows.md` for request examples. Confirm project setup before saving. Check `~/.claude/acstack/bin/acstack project-data location maps` and look for `<name>/records/`. Use `~/.claude/acstack/bin/acstack maps <name>` to check readiness and closure. Never treat an unreadable map as absent. Ask when several efforts fit.
+
+1. State the objective and its check. Use `--input -` for a checked `create` or `edit`. Give each record a permanent ID and a clear title. Add `outcome` records only for independently verifiable results. Keep `task` checks observable. Use `start` when work cannot begin and `finish` when only completion must wait.
+2. Use `question` with `affects` for decisions, `investigation` for research, and `responsibility` for who should answer. Ask only for user decisions. Record governing `rules` where they apply. Confirm overlapping scope before comparing other maps.
+3. Use `design-doc` when the change affects shared behavior, component boundaries, or data flow. Include only the pages it affects, each meeting that skill's bar. A task-only map needs no design. Give ready work to `implement`. For direct edits, inspect each changed record and affected links before submitting the literal action `"accept-edits"`. Never treat edited text as approval. Use `archive` after integration.
+
+Skip the legacy sections below for record maps. For a legacy map, preserve its tracker and history. Offer a preview before any conversion. Never switch trackers silently.
+
+## Legacy tracker
 
 Nodes live behind a pluggable tracker. A backend declares four operations –
 create, read, update, list. ACStack builds everything else from those four:
@@ -31,11 +41,8 @@ do not create configuration implicitly. Invalid configuration or resolution
 errors require repair under Project configuration in `orchestrator/AGENTS.md`.
 `workflow.maps.tracker` in `<project folder>/project.yaml` (`github` or `files`) records
 the project's choice. If the key names a backend, read the matching doc and use
-its operations. If the key is absent, pick at materialisation time – the moment
-you first write the map's nodes down.
+its operations. If the key is absent, confirm where the existing nodes live before continuing. Ask before writing issues.
 
-Recommend `github` when the repo qualifies, `files` otherwise. Confirm the
-choice with the user. Then write the key, so later sessions need not re-decide.
 ## Which mode
 
 One command runs two modes, and what already exists picks between them. When

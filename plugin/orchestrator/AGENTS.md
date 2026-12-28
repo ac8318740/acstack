@@ -42,7 +42,8 @@ ACStack keeps meaningful tests and chooses verification effort to fit the change
     - Storage, migration, and every key are in `docs/config-reference.md` in the plugin root
 - Architecture decisions (`.acstack/decisions/`) and the glossary (`.acstack/CONTEXT.md`) live in the repository, at the root of the current worktree
     - Each is on only when it exists; edit them on the current branch so they merge like code
-- Maps never live in Git: files-tracker maps sit in the project folder, and GitHub-tracker maps are issues
+- Use `maps` for new maps. Check `project-data location <category>` for designated paths, including `settings`, before reading or changing records. Keep ownership and credentials private. Never stage or publish automatically.
+- Legacy files and issues keep their original tracker. Only import a copy after preview and permission.
 - When `<project folder>/project.yaml` exists, read it before running build, test, or lint commands, keep its gates, and prefix commands with `venv.activate` when set
 - Without it, discover commands from repository instructions, manifests, existing tests, and CI
     - Do not invent commands or create configuration; report when no useful check is discoverable
@@ -93,7 +94,9 @@ This section is the shared policy for anyone who implements or verifies work. It
     - A bound in a requirement is a ceiling: write the fewest tests and the least code it permits
     - A skill or guide tells you how to work, never what to build or assert
 - Follow the repository's existing test layout; with none, mirror the source tree
-- Before the first edit under configured `frontend.directory`, read the `browser-verify` skill; it owns the design and browser gates
+- Before the first edit to a user interface, read the `browser-verify` skill
+    - Its UI rules (visual hierarchy, spacing, alignment, accessibility) apply in every project, with or without `frontend` configuration; the user's explicit direction overrides them
+    - It also owns the design and browser gates for a configured `frontend.directory`
 
 ### Design for progressive understanding
 

@@ -8,6 +8,8 @@
   --space-16: 16px;
   --space-20: 20px;
   --space-24: 24px;
+  /* Tooltips and previews attach to the body, above every panel and menu. */
+  --layer-tooltip: 1000;
   /* Blue marks interaction and selection; boundaries stay neutral. */
   --bg: oklch(100% 0 0);
   --canvas: oklch(98.4% 0.004 262);
@@ -135,6 +137,11 @@ kbd { padding: 1px 5px; border: 1px solid var(--border); border-bottom-width: 2p
 .dropdown-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; padding: 8px 10px; border-radius: var(--radius); cursor: pointer; overflow-wrap: anywhere; }
 .dropdown-option[data-active='true'], .dropdown-option[aria-selected='true'] { background: var(--accent-soft); color: var(--accent); }
 .dropdown-option[data-active='true'] { box-shadow: inset 0 0 0 1px var(--accent); }
+.dropdown-filter { appearance: none; position: sticky; top: calc(-1 * var(--space-4)); display: block; width: 100%; margin-bottom: var(--space-4); padding: var(--space-8) 10px; border: 0; border-bottom: 1px solid var(--border); background: var(--bg); font: inherit; outline: none; }
+.dropdown-option:has(> small) > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dropdown-option[aria-selected='true']:has(> small) > span { font-weight: 600; }
+.dropdown-option small { flex: none; margin-left: auto; color: var(--muted); font-size: var(--size-xs); white-space: nowrap; }
+.dropdown-empty { padding: var(--space-8) 10px; color: var(--muted); }
 .drawer-comments > .comment-form { padding: 0; }
 .drawer-body { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 20px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 24px; }
 .drawer-body h2 { font-size: var(--size-xl); line-height: 1.3; letter-spacing: -0.025em; }
@@ -312,7 +319,8 @@ blockquote { padding-left: 10px; border-left: 2px solid var(--frame-border); col
 .segmented button:hover { background: var(--hover); color: var(--text); }
 .segmented [aria-checked='true'], .segmented [aria-checked='true']:hover { background: var(--accent); color: var(--bg); }
 
-.annotation-actions { position: absolute; right: 0; bottom: 100%; display: flex; gap: 4px; padding-bottom: 8px; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.12s; }
+/* The 8px of padding around the buttons and the short delay before hiding forgive a pointer that slips off their edge. */
+.annotation-actions { position: absolute; right: calc(-1 * var(--space-8)); bottom: 100%; display: flex; gap: var(--space-4); padding: var(--space-8); opacity: 0; visibility: hidden; pointer-events: auto; transition: opacity 0.12s 0.2s, visibility 0s 0.32s; }
 .annotate { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); box-shadow: var(--shadow); color: var(--accent); }
 .annotate:hover { background: var(--accent-soft); border-color: var(--accent); }
 .box:hover > .card-content > .annotation-actions,
@@ -323,7 +331,7 @@ blockquote { padding-left: 10px; border-left: 2px solid var(--frame-border); col
 .react-flow__node:focus-visible > .frame > .group-content > .annotation-actions,
 .edge-label:hover > .label-content > .annotation-actions,
 .label-content:focus-visible > .annotation-actions,
-.annotation-actions:focus-within { opacity: 1; visibility: visible; pointer-events: auto; }
+.annotation-actions:focus-within { opacity: 1; visibility: visible; pointer-events: auto; transition-delay: 0s; }
 
 .edge-label { position: absolute; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: var(--size-xs); line-height: 16px; white-space: nowrap; pointer-events: all; cursor: pointer; }
 .edge-label .badge { top: -10px; right: -10px; }
@@ -414,7 +422,11 @@ blockquote { padding-left: 10px; border-left: 2px solid var(--frame-border); col
 .relationship-endpoint { display: block; margin-top: 3px; color: var(--muted); font-size: var(--size-xs); }
 .btn.danger { color: var(--danger); border-color: oklch(88% 0.04 25); background: oklch(98% 0.01 25); }
 .btn.danger:hover { background: oklch(95% 0.025 25); }
-.ui-tooltip { position: fixed; z-index: 1000; max-width: min(280px, calc(100vw - 16px)); width: max-content; padding: 7px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--text); box-shadow: 0 4px 16px oklch(20% 0.035 262 / 0.12); font: 400 var(--size-xs) / 1.45 var(--font); overflow-wrap: anywhere; pointer-events: auto; }
+.ui-tooltip { position: fixed; z-index: var(--layer-tooltip); max-width: min(280px, calc(100vw - 16px)); width: max-content; padding: var(--space-8) var(--space-12); border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--text); box-shadow: 0 4px 16px oklch(20% 0.035 262 / 0.12); font: 400 var(--size-xs) / 1.45 var(--font); overflow-wrap: anywhere; pointer-events: auto; }
+/* The message reads first. The lines under the rule are for a second look, so they are quieter. */
+.ui-tooltip small { display: flex; align-items: center; gap: var(--space-6); margin-top: var(--space-2); color: var(--muted); font-size: inherit; }
+.ui-tooltip small:first-of-type { margin-top: var(--space-8); padding-top: var(--space-6); border-top: 1px solid var(--border); }
+.ui-tooltip small[data-mark=flag]::before { content: ''; border-top: 8px solid currentColor; border-left: 8px solid transparent; }
 .react-flow__node.selectable:focus-visible > .box,
 .react-flow__node.selectable:focus-visible > .frame { outline: 2px solid var(--accent); outline-offset: 4px; }
 .react-flow__edge.selectable:focus-visible .react-flow__edge-path { stroke: var(--accent); stroke-width: 3px; filter: drop-shadow(0 0 2px var(--accent-soft)); }

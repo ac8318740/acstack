@@ -16,7 +16,7 @@ const pack = {
   },
   designDocument: {
     id: 'root', name: 'Design', summary: 'Summary',
-    goals: [{ id: 'fast', label: 'Fast' }],
+    sections: [{ id: 'fast', label: 'Fast' }],
     questions: [{ id: 'q-cache', question: 'Cache?', target: { type: 'node', id: 'api' } }, { id: 'q-edge', question: 'Retry?', target: { type: 'edge', id: 'api-db' } }],
     flows: [{ id: 'review', name: 'Review', example: 'A user saves.', steps: [
       { id: 'review.1', title: 'Open', elements: ['web'], edges: [] },

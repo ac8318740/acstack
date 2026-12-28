@@ -106,7 +106,11 @@ answer that surfaced it, so nothing unrelated can join the round.
 A cap would be a blunt proxy for a guarantee the frontier definition
 provides.
 
-## On a map
+## On a record map
+
+Use the checked `answer` action for the current question. Keep earlier answers. A rewritten question needs a fresh answer. Use `edit` to add questions and name the items they affect. See `docs/workflows.md` for the request format.
+
+## On a legacy map
 
 When the questions are map nodes, each answer is a resolution – all through
 the tracker's `update` and `create` operations:
@@ -134,7 +138,7 @@ belong in git:
 ## Answer
 
 On the files backend, map nodes live under `<project folder>/maps/`, outside the repository.
-On the GitHub backend they are issues. Maps never live in Git.
+On the GitHub backend they are issues. Only record maps support a designated repository checkout.
 
 The durable output is the tests, the architecture decision records and
 the glossary. The `record-context` skill extracts each one as a node

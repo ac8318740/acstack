@@ -79,5 +79,5 @@ operation. First the root:
     - Give each implementation task a `work` node. Its `answers:` link names the element or goal it delivers. Its `blocked-by` list sets dependencies in the Plan
     - Leave elements open; only the user locks them
     - Reconcile saved feedback explicitly; surface conflicts as decision nodes
-- On the files backend, nodes live in `<project folder>/maps/`, outside the repository; on the GitHub backend they are issues. Maps never live in Git
+- Legacy nodes live in `<project folder>/maps/` or GitHub issues. For record maps, use the configured location and checked `maps` requests instead
   ([`trackers/files.md`](trackers/files.md) gives the details).

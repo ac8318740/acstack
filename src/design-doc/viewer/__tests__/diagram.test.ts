@@ -10,13 +10,13 @@ let keyDown: KeyboardEventHandler<HTMLDivElement> | undefined;
 let edgeNames: (string | undefined)[] = [];
 let flowProps: ReactFlowProps;
 let toggleGroup: ((groupId: string) => void) | undefined;
-const { mockPack } = vi.hoisted(() => ({ mockPack: {
+const { mockPack, setViewport } = vi.hoisted(() => ({ setViewport: vi.fn(), mockPack: {
   graph: { groups: [], edges: [], nodes: [{ id: 'app', sourceRefs: ['source-app'], change: 'changed' }] },
   source: { references: [{ id: 'source-app', uri: 'elements/app.yaml' }] },
 } }));
 vi.mock('@xyflow/react', async importOriginal => ({
   ...await importOriginal<typeof import('@xyflow/react')>(),
-  useReactFlow: () => ({ fitView: vi.fn() }),
+  useReactFlow: () => ({ fitView: vi.fn(), setViewport, getViewport: () => ({ x: 10, y: 20, zoom: 1 }) }),
   useStore: (select: (state: { transform: number[] }) => unknown) => select({ transform: [0, 0, 0.4] }),
   useInternalNode: () => undefined, // SSR has no mounted nodes or DOM measurements.
   Controls: () => null, Background: () => null,
@@ -239,6 +239,7 @@ it('activates focused node and edge wrappers with Enter or Space, not nested con
     constructor(private wrapper: boolean, private id: string) {}
     matches() { return this.wrapper; }
     getAttribute() { return this.id; }
+    closest() { return null; }
   }
   vi.stubGlobal('Element', Target);
   const onSelect = vi.fn();
@@ -253,9 +254,9 @@ it('activates focused node and edge wrappers with Enter or Space, not nested con
   }));
   expect(edgeNames).toEqual(['App Reads Data (source to target)']);
   expect(keyDown).toBeTypeOf('function');
-  const press = (key: string, target: Target) => {
+  const press = (key: string, target: Target, modifiers = {}) => {
     const preventDefault = vi.fn();
-    keyDown!({ key, target, preventDefault } as unknown as KeyboardEvent<HTMLDivElement>);
+    keyDown!({ key, target, preventDefault, ...modifiers } as unknown as KeyboardEvent<HTMLDivElement>);
     return preventDefault;
   };
   for (const key of ['Enter', ' ']) {
@@ -267,7 +268,11 @@ it('activates focused node and edge wrappers with Enter or Space, not nested con
     expect(press(key, new Target(false, 'item:app'))).not.toHaveBeenCalled();
     expect(onSelect).not.toHaveBeenCalled();
   }
-  expect(press('ArrowDown', new Target(true, 'item:app'))).not.toHaveBeenCalled();
+  // Arrows move focus between cards without moving the view or selecting; with Ctrl they stay free for the page's navigation.
+  expect(press('ArrowDown', new Target(true, 'item:app'))).toHaveBeenCalledOnce();
+  expect(setViewport).not.toHaveBeenCalled();
+  expect(press('ArrowDown', new Target(true, 'item:app'), { ctrlKey: true })).not.toHaveBeenCalled();
+  expect(setViewport).not.toHaveBeenCalled();
   expect(onSelect).not.toHaveBeenCalled();
 });
 

@@ -7,7 +7,7 @@ import { ChevronDown, ListTodo, MessageSquarePlus } from 'lucide-react';
 import { useQuestionCounts } from './design-questions.js';
 import { CanvasControls, canvasOptions, ExpandControls, fitShortcut, Switcher } from './controls.js';
 import { ElementMetadata } from './element-metadata.js';
-import { CARD_WIDTH, commentsOn, diagramBounds, fitViewport, LABEL_WIDTH, revealViewport, type Diagram as DiagramModel, type DiagramEdge, type DiagramNode, type MeasuredGeometry } from './alignment-graph.js';
+import { CARD_WIDTH, commentsOn, diagramBounds, fitViewport, LABEL_WIDTH, neighbour, revealViewport, type Diagram as DiagramModel, type DiagramEdge, type DiagramNode, type MeasuredGeometry } from './alignment-graph.js';
 import type { DiagramOrientation } from '../packs.js';
 import { architectureRef, present } from './doc-model.js';
 import { labelOf, pack } from './pack.js';
@@ -69,13 +69,15 @@ function BoxContent({ data }: { data: BoxData }) {
   const meta = technical ? sourceFile(ref) || undefined : undefined;
   const target = data.ownerNodeId || !framed && !folded ? 'node' : 'group';
   const headerWidth = framed ? data.headerWidth ?? CARD_WIDTH : undefined;
-  return <div data-role={data.elementKind} style={{ width: headerWidth }} className={`architectureCard ${framed ? 'group-content' : 'card-content'}${headerWidth && headerWidth > CARD_WIDTH ? ' wide-header' : ''}${data.questions ? ' has-questions' : ''}`}>
+  // A progress entry about the card itself is the card's own state, which it shows at every zoom.
+  const own = data.progress?.length === 1 && data.progress[0].id === ref ? data.progress[0] : undefined;
+  return <div data-role={data.elementKind} data-status={own?.status} style={{ width: headerWidth }} className={`architectureCard ${framed ? 'group-content' : 'card-content'}${headerWidth && headerWidth > CARD_WIDTH ? ' wide-header' : ''}${data.questions ? ' has-questions' : ''}`}>
     {/* Reserve the taller version in the same grid cell so controls and routes stay put. */}
     {[data, data.alternate].map((version, index) => version && <div key={index} className="box-text nodrag nopan" inert={Boolean(index)} aria-hidden={Boolean(index)} data-annotate-type={index || modules ? undefined : target} data-annotate-id={index || modules ? undefined : ref}>
       <div className="box-heading">
         {badge && <span className="architectureRef">{badge}</span>}
         {(data.elementKind || data.channels?.length || data.change || (technical && data.progress?.length)) ?
-          <ElementMetadata kind={data.elementKind} channels={data.channels} progress={technical ? data.progress : undefined} change={data.change} /> : null}
+          <ElementMetadata kind={data.elementKind} channels={data.channels} progress={technical || own ? data.progress : undefined} change={data.change} state={own?.title} /> : null}
         {(folded || framed) && <button type="button" className="link group-toggle nodrag nopan" data-group-toggle={index ? undefined : data.refId} aria-expanded={framed} onClick={event => { event.stopPropagation(); data.onToggle(data.refId); }}>
           {framed ? <><ChevronDown size={14} /> Collapse</> : <>Expand <span className="box-kind">{itemsText(data.itemCount)}</span></>}
         </button>}
@@ -208,7 +210,9 @@ function RestoreToggleFocus({ diagram, layoutKey, requestedKey, expanded, pendin
   return null;
 }
 
-export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selected: selection, onSelect, onAnnotate, onQuestions = () => {}, commentCounts, layoutKey = '', anchor, contentZoom = zoom, orientation = 'top-to-bottom', reveal, focusId, highlight, phase: controlledPhase, setPhase, inline = false, tracing = false }: {
+export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selected: selection, onSelect, onAnnotate, onQuestions = () => {}, commentCounts, layoutKey = '', anchor, contentZoom = zoom, orientation = 'top-to-bottom', reveal, focusId, highlight, phase: controlledPhase, setPhase, inline = false, wheel = !inline, tracing = false }: {
+  /** The wheel pans the canvas instead of scrolling the page. */
+  wheel?: boolean;
   tracing?: boolean;
   phase?: number; setPhase?: (phase: number) => void; inline?: boolean;
   /** Cards and arrows to emphasise while the rest fades, such as a workflow step's elements. Wins over the selection. */
@@ -224,7 +228,7 @@ export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selecte
   const [localPhase, setLocalPhase] = useState(2);
   const phase = controlledPhase ?? localPhase;
   const compare = pack.graph.nodes.some(node => node.change || node.before) || pack.graph.edges.some(edge => edge.change);
-  const { fitView, getViewport, setViewport } = useReactFlow();
+  const { fitView, getViewport, setViewport, zoomIn, zoomOut } = useReactFlow();
   // fit() runs from long-lived callbacks, so it reads the latest diagram here.
   const latest = useRef(diagram);
   latest.current = diagram;
@@ -264,7 +268,10 @@ export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selecte
     const bounds = edge ? diagramBounds({ ...current, edges: [edge], nodes: current.nodes.filter(node => node.id === edge.source || node.id === edge.target) }) : diagramBounds(current);
     const focus = keepFocus && focusId && current.nodes.find(node => node.id === focusId);
     const view = fitViewport(bounds, area, 0.15, 1.25);
-    void setViewport(focus && view.zoom < 0.75 ? fitViewport(focus, area, 0.15, 1) : view, { duration: animate && !focus && !reducedMotion() ? 200 : 0 });
+    const near = focus && view.zoom < 0.75 && fitViewport(focus, area, 0.15, 1);
+    // Centring a card near the top would leave the canvas empty above the diagram, so the diagram's top edge stays at the top.
+    if (near) near.y = Math.min(near.y, area.y - bounds.y * near.zoom);
+    void setViewport(near || view, { duration: animate && !focus && !reducedMotion() ? 200 : 0 });
   };
   // The canvas narrows when the drawer opens and with the window, so the fitted view follows it.
   useEffect(() => {
@@ -345,10 +352,27 @@ export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selecte
     const name = (id: string) => byId.get(id)?.label ?? id;
     return { id: edge.id, hidden: hiddenEdge(edge), source: edge.source, target: edge.target, type: 'routed', ariaLabel: `${name(edge.source)} ${edge.label} ${name(edge.target)} (${edge.bidirectional ? 'both directions' : 'source to target'})`, data: { ...edge, ...actions, state, selectId: `edge:${edge.childEdgeIds[0]}`, comments, questions: questionCounts.get(`edge:${edge.childEdgeIds[0]}`) ?? 0, selected: edge === selectedEdge }, markerStart: edge.bidirectional ? { type: MarkerType.ArrowClosed, width: 14, height: 14, color: state === 'active' ? ACCENT : EDGE } : undefined, markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: state === 'active' ? ACCENT : EDGE }, zIndex: state === 'active' ? 2 : 0 };
   });
-  return <><div ref={canvas} className="diagram-canvas" data-tracing={tracing || undefined} data-phase={['before', 'after', 'changes'][phase]}><ReactFlow onMoveStart={event => { if (event) userMoved.current = true; }} nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} colorMode="light" zIndexMode="manual" elevateNodesOnSelect={false} {...canvasOptions(!inline)}
+  return <><div ref={canvas} className="diagram-canvas" data-tracing={tracing || undefined} data-phase={['before', 'after', 'changes'][phase]}><ReactFlow onMoveStart={event => { if (event) userMoved.current = true; }} nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} colorMode="light" zIndexMode="manual" elevateNodesOnSelect={false} {...canvasOptions(wheel)} tabIndex={0} aria-label="Diagram"
     onNodeClick={(_, node) => onSelect(node.id)} onEdgeClick={(_, edge) => edge.data && onSelect(edge.data.selectId)}
     onKeyDown={event => {
       fitShortcut(event, fit);
+      // Arrows move focus to the nearest card in that direction and plus or minus zoom the view; with Ctrl they belong to the page's navigation.
+      const arrow = event.key.startsWith('Arrow');
+      const scale = ({ '+': zoomIn, '=': zoomIn, '-': zoomOut } as Record<string, typeof zoomIn>)[event.key];
+      if ((arrow || scale) && !event.ctrlKey && !event.metaKey && !event.altKey && !(event.target as Element).closest('input,textarea,select,[contenteditable]')) {
+        event.preventDefault();
+        userMoved.current = true;
+        if (scale) { void scale(); return; }
+        // Frames are left to Tab: a frame surrounds its cards, so no direction leads to it.
+        const cards = diagram.nodes.filter(node => node.kind !== 'group' && !hidden.has(node.id));
+        const at = (event.target as Element).closest('.react-flow__node')?.getAttribute('data-id') ?? selected;
+        const from = diagram.nodes.find(node => node.id === at);
+        // With no card focused or selected, the first arrow starts at the top of the diagram.
+        const next = from ? neighbour(cards, from, event.key) : cards.reduce<DiagramNode | undefined>((top, node) => !top || node.y < top.y || (node.y === top.y && node.x < top.x) ? node : top, undefined);
+        // React Flow pans to a focused card that is off screen.
+        if (next) canvas.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(next.id)}"]`)?.focus();
+        return;
+      }
       if (event.key !== 'Enter' && event.key !== ' ') return;
       const target = event.target;
       if (!(target instanceof Element) || !target.matches('.react-flow__node, .react-flow__edge')) return;
@@ -364,7 +388,7 @@ export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selecte
         pending.current = null;
         setExpanded(open ? pack.graph.groups.map(group => group.id) : [DESIGN_ROOT_GROUP]);
       }} />}
-      {compare && !setPhase && <Switcher labels={['Before', 'After', 'Changes']} label="Design state" selection={phase} onChange={setLocalPhase} />}
+      {compare && controlledPhase === undefined && <Switcher labels={['Before', 'After', 'Changes']} label="Design state" selection={phase} onChange={setLocalPhase} />}
     </Panel>}
     {!inline && !modules && pack.designDocument?.questions?.length ? <Panel position="bottom-right" className="question-legend"><button type="button" className="btn" onClick={() => onQuestions(null)}><ListTodo size={14} aria-hidden="true" /> Design questions</button></Panel> : null}
   </ReactFlow></div>

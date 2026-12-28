@@ -1,20 +1,21 @@
 ---
-status: open
+status: resolved
 mode: hitl
-kind: goal
-label: "Review before building"
-summary: "A developer approves the design before any code is written."
+kind: notes
+label: "Saved answers"
+summary: "Sam can check which answer the server saved and correct a mistake without losing the earlier answer."
 answers: "001"
 blocked-by: []
 ---
 
-# Review before building
+# Saved answers
 
-## Hypothesis
+The agent asks whether to show staff email addresses. Sam chooses "Hide email addresses" on the [review page](#008). The [review server](#007) [records his choice](#resolve) beside the question, so the agent can use it without copying a reply from GitHub.
 
-Agents waste less work when a person checks the plan before the code exists.
+<details>
+<summary>Design section</summary>
 
-## Done when
-
-- Every feature built through ACStack has an approved design first
-- The agent refuses to start building while approval is missing
+```yaml
+childrenHeading: How Sam spots and corrects mistakes
+```
+</details>

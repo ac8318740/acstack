@@ -72,7 +72,7 @@ flowchart TD
     - Every worktree reports the same shared Git folder, so every worktree finds the same entry
     - `ls ~/.acstack/projects/` lists every project
 - `ACSTACK_HOME` replaces `~/.acstack` for every path in this section
-- Maps on the GitHub tracker stay in GitHub issues; maps never live in Git
+- Legacy GitHub maps stay in issues. Record maps can use a designated checkout.
 
 Every part keeps its name inside its home.
 
@@ -86,7 +86,7 @@ Every part keeps its name inside its home.
 | Legacy change records | `<project folder>/changes/` |
 | Legacy review artifacts | `<project folder>/alignment-packs/` |
 | Retired living specs and domain map; `migrate --retired delete` removes them | `<project folder>/specs/`, `<project folder>/domain-map.yaml` |
-| Design reviews, removed when their map is archived | `<project folder>/design-reviews/` |
+| Design reviews, kept when their map is archived | `<project folder>/design-reviews/` |
 | Browser connection | `<project folder>/agent-browser.json` |
 | Verification knowledge | `<project folder>/verification/VERIFICATION-KNOWLEDGE.md` |
 | Test baseline | `<project folder>/.test-baseline` |
@@ -319,34 +319,35 @@ How a boolean reads:
 
 ## workflow.maps
 
-*Two keys record where a map's nodes live, and what happens to those nodes at the end.*
+For new maps use `acstack project-data location <category> [choice]`. Categories are `settings`, `maps`, `reviews`, `snapshots`, `decisions`, and `glossary`. Omit the choice to inspect. `global` uses the shared project folder, `repository:<checkout>` uses `.acstack/` on a designated branch, and `custom:<folder>` uses an existing folder. Existing categories require separate migration. A missing directory or changed checkout blocks writes. Never put credentials or private coordination files in Git. Editable review copies cannot grant approval.
+
+### Legacy tracker settings
+
+These keys apply only to legacy maps. Record maps always retain a snapshot on closure.
 
 A **map** is a graph of question nodes and work nodes. A **tracker** is the backend that stores those nodes.
 
 | Key | Values | Default | What changes |
 | --- | --- | --- | --- |
 | `workflow.maps.tracker` | `github`, `files` | none | the `map`, `implement`, and `archive` skills read the matching backend document and use its operations |
-| `workflow.maps.persist` | `true`, `false` | `false` | `true` moves a cleared map's node files to `<project folder>/archive/[YYYY-MM-DD]-[name]/nodes/`; `false` deletes `<project folder>/maps/<name>/` |
+| `workflow.maps.persist` | `true`, `false` | `false` | Legacy preference only. Keep originals by default. Ask separately before moving nodes to `<project folder>/archive/[YYYY-MM-DD]-[name]/nodes/` (`true`) or deleting them (`false`). Record maps always keep a snapshot. |
 
-- An absent `workflow.maps.tracker` means nobody has chosen yet
-    - The `map` skill then picks at the moment it first writes a map's nodes down, confirms the choice with the user, and writes the key
-    - It recommends `github` when `gh` holds a login for the repository's GitHub remote, and `files` otherwise
+- When `workflow.maps.tracker` is absent, confirm the source before working on a legacy map.
 - Anything that resets the `workflow` block to defaults has to keep `workflow.maps` intact
     - The key records where the node records already are
     - Dropping it strands every one of them on a backend no later session looks at
 - `workflow.maps.persist` acts on the files tracker only
     - The GitHub tracker has nothing to dispose of
         - A closed issue is already the archive
-    - The default deletes, because keeping the nodes leaves a second copy of every decision and the two copies drift apart
-- Maps never live in Git: files-tracker maps sit in the project folder, and GitHub-tracker maps are issues
-- Archiving a map deletes `<project folder>/design-reviews/<name>/` on either tracker, whatever `workflow.maps.persist` says
+    - Preserve originals and reviews unless the user explicitly authorizes deletion. A retention setting alone does not authorize disposal.
 
 ### Design docs on a map
 
 `design-doc <map>` opens a live review. The map supplies the design:
 
-- The root holds the brief. Its optional `Design doc` block holds section summaries, shared requirements, workflows, worked examples, and code structure
-- Element nodes describe the architecture. Goals define success. Work nodes and their blockers supply the Plan
+- The root summarizes the proposal in the Overview. A `notes` node with a `Design section` block expands a point on its parent page (`answers`). Set `childrenHeading` on the root or a section to introduce its children
+- The root's optional `Design doc` block also holds summaries, shared requirements, workflows, worked examples, and code structure
+- Element nodes describe the architecture. Work nodes and their blockers supply the Plan
 
 Keep these fields on the map, outside `project.yaml`. Run `design-doc <map> --check` to validate links before review. A valid map can still have open decisions.
 

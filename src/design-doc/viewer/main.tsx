@@ -6,6 +6,7 @@ import '@xyflow/react/dist/style.css';
 import './viewer.css';
 import './workspace.css';
 import './review.css';
+import { MapWorkspace } from './map-workspace.js';
 import { useWorkspace, Workspace } from './workspace.js';
 import { buildDiagram, type Diagram as DiagramModel, initialExpandedGroups, projectDiagram, reconcileSelection, revealElement, type MeasuredGeometry } from './alignment-graph.js';
 import { Diagram, MeasureDiagram, type ViewportAnchor, type Zoom } from './diagram.js';
@@ -26,7 +27,7 @@ import type { MockLink } from './mocks-modal.js';
 import { DesignApproval, DesignApprovalProvider, useBlockerNavigation, useDesignReview } from './design-approval.js';
 import { type Annotation, type Draft, annotationId, diagramId, pack, liveComments, handoffPrompt, followLiveUpdates, usePackRevision, useReviewAnnotations } from './pack.js';
 
-const orientation = pack.viewState.orientation ?? 'top-to-bottom';
+const orientation = pack.viewState?.orientation ?? 'top-to-bottom';
 
 function DocLink({ id, children }: { id: string; children?: React.ReactNode }) {
   const route = resolveLink(id, pack);
@@ -188,7 +189,7 @@ function App() {
       source: reverse ? edge.target : edge.source, target: reverse ? edge.source : edge.target,
       points: reverse ? [...edge.points].reverse() : edge.points };
   }) } : diagram, [trace, diagram]);
-  const context = active.flowStep ? `step:${active.flowStep.id}` : active.goal || active.task ? `task:${active.id}` : selected;
+  const context = active.flowStep ? `step:${active.flowStep.id}` : active.section || active.task ? `task:${active.id}` : selected;
   const addComment = (target: Annotation['target'], comment: string, selectedText?: string, quoteAnchor?: Annotation['quoteAnchor']) => {
     setAnnotations([
       ...annotations,
@@ -395,6 +396,6 @@ function App() {
 
 createRoot(document.getElementById('root') as HTMLElement).render(
   <StrictMode>
-    <DesignApprovalProvider><App /></DesignApprovalProvider>
+    {'workspace' in pack && pack.workspace === 'maps' ? <MapWorkspace /> : <DesignApprovalProvider><App /></DesignApprovalProvider>}
   </StrictMode>
 );

@@ -11,4 +11,4 @@ estimate: 2
 
 # Validate store tables
 
-Check that every table name is unique and every reference points at a real column.
+Check the [map tables](#009) before building the review. Report the duplicate table or missing column so the agent can repair the map.

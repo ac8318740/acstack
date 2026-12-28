@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { homedir } from 'node:os';
+import { resolveRecords } from './record-locations.js';
 
 export const ACSTACK_DIR = '.acstack';
 export const LEGACY_ACSTACK_DIR = 'acstack';
@@ -31,7 +32,7 @@ export const PROJECT_FOLDER_LABEL = '<project folder>';
 
 /** The project.yaml `acstack config` reads and writes. */
 export function projectFile(root?: string): string {
-  return acstackFile(PROJECT_FILE, root);
+  return root ? resolveRecords(root, 'settings') : acstackFile(PROJECT_FILE);
 }
 
 /**

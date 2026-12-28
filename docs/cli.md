@@ -23,11 +23,12 @@ project folder (`acstack project-data path` prints it), including
 
 | Command | Purpose |
 |---|---|
-| `acstack project-data` | Locate and migrate the repository's project data |
+| `acstack project-data` | Locate and migrate project data. Use `location <category>` to check a designated path. |
+| `acstack maps <name>` | Show ready tasks, use `--input -` for [checked JSON requests](workflows.md#start-a-record-map), or `--review` for private browser review |
 | `acstack list` | List active changes, or legacy specs |
 | `acstack show <name>` | Display a change, or a legacy spec |
 | `acstack archive` | Archive a completed change |
-| `acstack node create/read/update/list/kinds` | Read and write map nodes |
+| `acstack node create/read/update/list/kinds` | Read and write legacy map nodes |
 | `acstack node frontier/walk` | Traverse a map |
 | `acstack config` | Read and change host and project configuration |
 | `acstack design-doc <map>` | Serve a map's design doc for live review |

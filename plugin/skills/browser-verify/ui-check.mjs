@@ -577,7 +577,7 @@ export function launchChrome(bin = process.env.CHROME || 'google-chrome') {
 
 // Objective breaks first, then the new interaction and cross-page checks, then inferred style rules.
 const RANK = ['overlap', 'clipped', 'mount-error', 'jiggle-control', 'jiggle-transient', 'jiggle-above', 'jiggle-beside', 'jiggle-chrome',
-  'cross-page', 'misaligned', 'sibling-height', 'sibling-width', 'sibling-padding', 'edge', 'uneven-gap', 'z-index', 'color', 'type-size', 'type-family', 'italic',
+  'cross-page', 'misaligned', 'sibling-height', 'sibling-width', 'sibling-padding', 'edge', 'near-line', 'uneven-gap', 'heading-gap', 'z-index', 'color', 'type-size', 'type-family', 'italic',
   'spacing', 'contrast', 'target-size', 'type-weight', 'lone-word', 'narrow-text'];
 /** Dedupe by rule+selector+actual, collapse repeats of one rule+actual+expected, rank, cap. */
 export function rank(findings, limit = 10) {
@@ -767,6 +767,11 @@ function tabPool(browser) {
   } };
 }
 
+/** Files measured violations under findings, or under review when the rule marks them judge (maybe deliberate). */
+function sort(res, violations, where) {
+  for (const { judge, ...v } of violations) (judge ? res.review : res.findings).push({ ...v, where });
+}
+
 // Each export of each changed component file, mounted alone. Resolves to its findings and the files that mounted.
 async function mountAlone(ctx, pool, comps, out) {
   const res = { findings: [], review: [], mounted: new Set() };
@@ -795,7 +800,7 @@ async function mountAlone(ctx, pool, comps, out) {
           if (!m.ok) { out.stats.mounts.failed++; out.skipped.push(`${where}: ${reason(m.error)}`); continue; }
           out.stats.mounts.ok++;
           res.mounted.add(file);
-          res.findings.push(...m.violations.map((v) => ({ ...v, where })));
+          sort(res, m.violations, where);
           const acts = await interactions(tab, where, '#root');
           out.stats.interactionMs.push(...acts.times); out.stats.dependencies.push(...acts.map);
           res.findings.push(...acts.suspect); res.review.push(...acts.judge);
@@ -892,7 +897,7 @@ async function pageChecks(ctx, pool, out, alone) {
             if (!marked) { out.stats.notRendered.push(`${r.name} renders ${comps[ci].label} hidden or not at all`); continue; }
             out.stats.inPage.push(comps[ci].label);
             const v = await tab.evaluate(`acstackMeasure.run({scope: '[data-acstack-scope]'})`);
-            res.findings.push(...v.violations.map((x) => ({ ...x, where })));
+            sort(res, v.violations, where);
             const acts = await interactions(tab, where, '[data-acstack-scope]');
             out.stats.interactionMs.push(...acts.times); out.stats.dependencies.push(...acts.map);
             res.findings.push(...acts.suspect); res.review.push(...acts.judge);

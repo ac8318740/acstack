@@ -8,11 +8,12 @@ export function questionsForScope(questions: MapQuestion[], scope: string, diagr
   if (scope === 'all') return questions;
   return questions.filter(question => scope.startsWith('selection:')
     ? questionLocation(question, diagram, graph) === scope.slice(10)
-    : `${question.target.type === 'node' ? 'item' : 'edge'}:${question.target.id}` === scope);
+    : `${question.target.type === 'node' ? 'item' : question.target.type}:${question.target.id}` === scope);
 }
 
 // Project hidden targets onto their visible container or merged relationship.
 export function questionLocation(question: MapQuestion, diagram: Diagram, graph: AlignmentPack['graph']): string {
+  if (question.target.type === 'task') return `task:${question.target.id}`;
   if (question.target.type === 'node') return diagram.nodeToVisible[question.target.id] ?? `item:${question.target.id}`;
   const visible = diagram.edges.find(edge => edge.childEdgeIds.includes(question.target.id));
   if (visible) return `edge:${visible.childEdgeIds[0]}`;

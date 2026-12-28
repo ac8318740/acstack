@@ -14,7 +14,17 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 ## Purpose
 
-Archive verifies tested behavior and durable decisions before closing the root and disposing of the map's nodes and design reviews.
+Archive verifies tested behavior and durable decisions before preserving the map's history.
+
+## Record maps
+
+Use `~/.claude/acstack/bin/acstack maps <name> --input -` with the requests in `docs/workflows.md`. Skip all legacy disposal steps for record maps.
+
+1. Check scope against the repository. Resolve outstanding claims and feedback. Verify tasks and use `prove` for each outcome, children first, against the final revision. Reuse a check only where it proves the stated behavior.
+2. Verify that the lasting tests, decisions, and guidance exist in the repository. Name them in `artifacts`. Report remaining limits and unpublished work.
+3. Ask before `close`. Use `achieved` only with verified results. For obsolete work, offer `abandoned` and give the reason. Report the snapshot path. On failure preserve the open effort and investigate. Never delete records or use an archive as current guidance.
+
+## Legacy tracker maps
 
 ## Step 1: Locate the map
 
@@ -125,30 +135,18 @@ gh issue close <root issue number> --reason completed
 
 A root the map already resolved or closed stays that way. Never reopen it.
 
-## Step 5: Dispose of the nodes
+## Step 5: Preserve legacy history
 
-**Confirm first when you invoked this yourself.** A user who typed
-`/acstack:archive` has already asked for disposal – proceed.
+Keep the originals and reviews. Archive requests never imply deletion. If the user separately requests disposal, name each affected path and wait for explicit confirmation. Never include a record map in legacy disposal.
 
-If you reached this skill on your own after a map cleared, name what you
-will delete or move, including the map's design reviews. Then wait for the user's go-ahead. Deletion is
-irreversible and they never asked for it.
-
-`workflow.maps.persist` in `<project folder>/project.yaml` decides (default `false`):
+`workflow.maps.persist` suggests the legacy action only after permission:
 
 | Value             | Action                                                       |
 | ----------------- | ------------------------------------------------------------ |
 | `false` (default) | delete `<project folder>/maps/<name>/`                                 |
 | `true`            | move the nodes to `<project folder>/archive/[YYYY-MM-DD]-[name]/nodes/` |
 
-Default is delete because keeping the nodes leaves a second copy of every
-decision, and the two drift. On the GitHub tracker there are no nodes to
-dispose of – closed issues are already the archive.
-
-Design reviews belong to their map. On either tracker, and whatever
-`workflow.maps.persist` says, delete `<project folder>/design-reviews/<name>/`.
-Step 2 already checked approval, and Step 3 moved anything lasting into tests
-and records.
+Closed issues retain their own history. Preserve `<project folder>/design-reviews/<name>/` independently of tracker settings.
 
 Retain these records:
 
@@ -167,7 +165,7 @@ Never change the Git index or force-add records to commit them.
 
 - Nodes resolved / out-of-scope counts
 - Residue: tests spot-checked, ADRs and glossary entries written
-- Disposal: node deletion or archive path, removed design reviews, and retained provenance
+- History: original or archive paths, reviews, and retained provenance
 - Reminder: commit with `/acstack:commit`
 
 ## Legacy: archiving a `<project folder>/changes/` directory

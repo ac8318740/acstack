@@ -54,12 +54,20 @@
   });
 
   // Tokens: custom properties declared on :root or html, resolved to px through a probe.
-  function tokens() {
+  function tokens(spacingAliases) {
     const names = new Set();
     const walk = (rules) => {
       for (const r of rules) {
         if (r.cssRules && !r.selectorText) { walk(r.cssRules); continue; }
-        if (!r.selectorText || !/(^|,)\s*(:root|html)\s*(,|$)/.test(r.selectorText)) continue;
+        if (!r.selectorText) continue;
+        // Short size names can also mean type or width. Only consider those used for spacing.
+        // A shorthand containing var() can leave all its CSSOM longhands empty.
+        for (const prop of new Set(['padding', 'margin', 'gap', ...r.style])) {
+          if (!/^(padding|margin|gap|row-gap|column-gap)(-|$)/.test(prop)) continue;
+          const value = r.style.getPropertyValue(prop);
+          for (const [, name] of value.matchAll(/var\(\s*(--(?:x*[sl]|sm|md?|lg))\s*[,)]/g)) spacingAliases.add(name);
+        }
+        if (!/(^|,)\s*(:root|html)\s*(,|$)/.test(r.selectorText)) continue;
         for (const p of r.style) if (p.startsWith('--')) names.add(p);
       }
     };
@@ -254,7 +262,8 @@
 
   function run(opts = {}) {
     const els = elements(opts.scope);
-    const toks = tokens();
+    const spacingAliases = new Set();
+    const toks = tokens(spacingAliases);
     const sc = scales(toks);
     const v = insetOverlaps(els);
     const add = (rule, el, actual, expected) => v.push({ rule, selector: cssPath(el), actual, expected });
@@ -293,7 +302,119 @@
     const spacingValues = spacingOf(els, (el) => style.get(el));
     const spaceScale = sc.spacing || frequentScale(spacingOf(elements(document.body), getComputedStyle).map((x) => x[2]));
     for (const [el, p, val] of spacingValues) {
-      if (!inScale(val, spaceScale)) add('spacing', el, `${p}: ${val}px`, `${showScale(spaceScale)}px (${scaleNote(sc.spacing)})`);
+      if (inScale(val, spaceScale)) continue;
+      const scoped = [...spacingAliases].some(name => {
+        const raw = style.get(el).getPropertyValue(name).trim();
+        return /^\d+(?:\.\d+)?px$/.test(raw) && near(px(raw), val);
+      });
+      if (!scoped) add('spacing', el, `${p}: ${val}px`, `${showScale(spaceScale)}px (${scaleNote(sc.spacing)})`);
+    }
+
+    // A section heading belongs with the first row below it, even across list wrappers.
+    for (const heading of els.filter(el => el.matches('h2,h3,h4,h5,h6,[role="heading"]'))) {
+      const next = heading.nextElementSibling;
+      if (!style.has(next) || !['static', 'relative'].includes(style.get(heading).position)) continue;
+      let block = heading;
+      while (!block.previousElementSibling && style.has(block.parentElement) && block.parentElement.matches('section,div,li,ul,ol')) block = block.parentElement;
+      const prev = block.previousElementSibling;
+      if (!style.has(prev) || prev.matches('h1,h2,h3,h4,h5,h6,[role="heading"]')) continue;
+      const h = heading.getBoundingClientRect(), a = prev.getBoundingClientRect(), b = next.getBoundingClientRect();
+      if (!near(a.left, h.left) || !near(h.left, b.left) || a.bottom > h.top || h.bottom > b.top) continue;
+      const above = px(h.top - a.bottom), below = px(b.top - h.bottom + px(style.get(next).paddingTop));
+      if (above <= 8 && below >= above + 8) add('heading-gap', heading, `${above}px above, ${below}px below`, 'More space above the heading than before its first row');
+    }
+
+    // Separator lines of neighbouring regions: a few px apart reads as a slip, so they share a line or clearly differ.
+    // A box with side borders is a card, and a control's underline marks its state; neither is a separator.
+    const drawn = (s, side) => px(s[`border${side}Width`]) > 0 && s[`border${side}Style`] !== 'none' && !/^transparent$|, 0\)$/.test(s[`border${side}Color`]);
+    // Per direction: the two sides a line is drawn on, the two sides it runs between, its length, a crossing line's length and name.
+    const AXES = [['Top', 'Bottom', 'Left', 'Right', 'width', 'height', 'vertical'], ['Left', 'Right', 'Top', 'Bottom', 'height', 'width', 'horizontal']];
+    const low = (side) => side.toLowerCase();
+    /** What remains visible of rect `r` of `el` once scroll and overflow boxes clip it. */
+    const clipTo = (el, r) => {
+      let { left, top, right, bottom } = r;
+      for (let n = el; n && n !== document.documentElement; n = n.parentElement) {
+        const s = getComputedStyle(n);
+        if (s.overflowX === 'visible' && s.overflowY === 'visible') continue;
+        const c = n.getBoundingClientRect();
+        if (s.overflowX !== 'visible') { left = Math.max(left, c.left); right = Math.min(right, c.right); }
+        if (s.overflowY !== 'visible') { top = Math.max(top, c.top); bottom = Math.min(bottom, c.bottom); }
+      }
+      return { left, top, right, bottom };
+    };
+    // A control sits inside a bordered box or clear of it. One that the border of a neighbouring box runs through looks misplaced.
+    // A neighbour is a sibling of the control or of one of its ancestors, so a menu open over the page is not compared with the page under it.
+    // A badge may sit on a corner on purpose, so this is for a judge.
+    const boxes = els.filter((el) => { const r = el.getBoundingClientRect(); return r.width >= 48 && r.height >= 48 && ['Top', 'Bottom', 'Left', 'Right'].some((side) => drawn(style.get(el), side)); });
+    for (const el of els.filter((e) => e.matches(INTERACTIVE))) {
+      // Only the part on screen counts: a control scrolled under a neighbouring panel is cut off at the scroll box, not crossed by the panel's border.
+      const r = clipTo(el, el.getBoundingClientRect());
+      const hit = boxes.find((box) => {
+        if (box.contains(el) || el.contains(box) || !box.parentElement.contains(el)) return false;
+        const b = box.getBoundingClientRect();
+        return AXES.some(([s0, s1, c0, c1]) => [s0, s1].some((side) => drawn(style.get(box), side) && b[low(side)] > r[low(s0)] + 2 && b[low(side)] < r[low(s1)] - 2
+          && Math.min(r[low(c1)], b[low(c1)]) - Math.max(r[low(c0)], b[low(c0)]) > 2));
+      });
+      if (hit) v.push({ rule: 'straddle', selector: cssPath(el), judge: true, actual: `the border of ${cssPath(hit)} runs through it`, expected: 'inside the box or clear of it' });
+    }
+    /** Separator lines in one direction, each { el, side, at: its position, from, to: where it starts and ends }. */
+    const separators = ([s0, s1, c0, c1, length]) => {
+      const out = [];
+      for (const el of els) {
+        const s = style.get(el), r = el.getBoundingClientRect();
+        if (r[length] < 48 || drawn(s, c0) || drawn(s, c1) || el.matches('a,button,input,select,textarea,[role="tab"],[role="button"]')) continue;
+        for (const side of [s0, s1]) if (drawn(s, side)) out.push({ el, side: low(side), at: px(r[low(side)]), from: r[low(c0)], to: r[low(c1)] });
+      }
+      return out;
+    };
+    const rules = separators(AXES[0]);
+    const offLine = new Set();
+    for (const a of rules) for (const b of rules) {
+      const gap = b.from - a.to, d = Math.abs(a.at - b.at);
+      // Siblings are rows or cells of one group, which the sibling rules cover.
+      if (a.el.parentElement === b.el.parentElement || gap < -TOL || gap > 24 || d <= TOL || d > 8 || offLine.has(a.el) || offLine.has(b.el)) continue;
+      offLine.add(b.el);
+      add('near-line', b.el, `${b.side} line at ${b.at}px`, `${a.at}px, the line of ${cssPath(a.el)} beside it`);
+    }
+
+    // Two bars side by side on one line read as one strip, so a different text size in each looks like a slip.
+    // A sidebar title can be larger on purpose, so this is for a judge.
+    const textSizes = (el) => new Set(textEls.filter(t => el.contains(t)).map(t => px(style.get(t).fontSize)));
+    const oddBar = new Set();
+    for (const a of rules) for (const b of rules) {
+      const ra = a.el.getBoundingClientRect(), rb = b.el.getBoundingClientRect(), gap = b.from - a.to;
+      if (a.el.parentElement === b.el.parentElement || gap < -TOL || gap > 24 || !near(a.at, b.at) || !near(ra.top, rb.top) || !near(ra.bottom, rb.bottom) || oddBar.has(b.el)) continue;
+      const sa = textSizes(a.el), sb = textSizes(b.el);
+      if (!sa.size || !sb.size || [...sb].some(n => sa.has(n))) continue;
+      oddBar.add(b.el);
+      v.push({ rule: 'bar-type', selector: cssPath(b.el), judge: true, actual: `text at ${[...sb].join(', ')}px`, expected: `${[...sa].join(', ')}px, as in ${cssPath(a.el)}, the bar beside it on the same line` });
+    }
+
+    // Two separator lines meet a crossing line from opposite sides (horizontal lines at a vertical one, or vertical
+    // lines at a horizontal one): one reaching it while the other stops short breaks the parallel.
+    // An inset line can be deliberate, so this is for a judge.
+    const stopsShort = new Set();
+    for (const axis of AXES) {
+      const [s0, s1, c0, c1, , length, name] = axis, lines = separators(axis);
+      for (const post of els) {
+        const s = style.get(post), r = post.getBoundingClientRect();
+        if (r[length] < 48) continue;
+        for (const side of [c0, c1]) {
+          if (!drawn(s, side)) continue;
+          // The border is drawn inside the box, so the crossing line spans from x0 to x1.
+          const edge = r[low(side)], width = px(s[`border${side}Width`]);
+          const [x0, x1] = side === c0 ? [edge, edge + width] : [edge - width, edge];
+          const ends = lines.filter(l => l.at >= r[low(s0)] - TOL && l.at <= r[low(s1)] + TOL)
+            .flatMap(l => [{ l, before: true, gap: x0 - l.to }, { l, before: false, gap: l.from - x1 }])
+            .filter(e => e.gap >= -width - TOL && e.gap <= 24);
+          for (const a of ends) for (const b of ends) {
+            if (a.before === b.before || a.gap > TOL || b.gap <= TOL || Math.abs(a.l.at - b.l.at) > 8 || stopsShort.has(b.l.el)) continue;
+            stopsShort.add(b.l.el);
+            v.push({ rule: 'line-reach', selector: cssPath(b.l.el), judge: true, actual: `${b.l.side} line stops ${px(b.gap)}px short of the ${name} line at ${px(edge)}px`,
+              expected: `reaches it, as the line of ${cssPath(a.l.el)} does from the other side` });
+          }
+        }
+      }
     }
 
     // 3 and 4. Siblings and edges
@@ -429,6 +550,18 @@
       const r = el.getBoundingClientRect();
       if (r.width < 24 || r.height < 24) add('target-size', el, `${px(r.width)}x${px(r.height)}px`, 'at least 24x24px');
     }
+    // Icon-only buttons read as one set. One of a size no other has, clearly larger than every size the others share, looks oversized.
+    // Sets of different sizes (toolbar buttons, smaller ones inside cards) are left alone, and a main action can be larger on purpose, so this is for a judge.
+    const icons = els.filter((e) => e.matches('button,[role=button],a[href]') && !e.innerText.trim() && e.querySelector('svg,img'));
+    const boxSize = (el) => { const r = el.getBoundingClientRect(); return `${Math.round(r.width)}x${Math.round(r.height)}px`; };
+    const boxArea = (size) => { const [w, h] = size.split('x'); return parseFloat(w) * parseFloat(h); };
+    const bySize = new Map();
+    for (const el of icons) bySize.set(boxSize(el), (bySize.get(boxSize(el)) ?? 0) + 1);
+    const [largest] = [...bySize].filter(([, n]) => n > 1).map(([size]) => size).sort((a, b) => boxArea(b) - boxArea(a));
+    if (largest) for (const el of icons) {
+      const size = boxSize(el);
+      if (bySize.get(size) === 1 && boxArea(size) > 1.25 * boxArea(largest)) v.push({ rule: 'icon-size', selector: cssPath(el), judge: true, actual: size, expected: `about ${largest}, the largest size other icon buttons share` });
+    }
 
     // 7. Overlapping and clipped text, skipping text no one sees (sr-only, clipped away, opacity 0).
     const seen = (el) => {
@@ -441,18 +574,6 @@
       return true;
     };
     const lines = textEls.filter(seen).map((el) => [el, textRects(el)]);
-    // What remains visible of each line once scroll and overflow boxes clip it.
-    const clipTo = (el, r) => {
-      let { left, top, right, bottom } = r;
-      for (let n = el; n && n !== document.documentElement; n = n.parentElement) {
-        const s = getComputedStyle(n);
-        if (s.overflowX === 'visible' && s.overflowY === 'visible') continue;
-        const c = n.getBoundingClientRect();
-        if (s.overflowX !== 'visible') { left = Math.max(left, c.left); right = Math.min(right, c.right); }
-        if (s.overflowY !== 'visible') { top = Math.max(top, c.top); bottom = Math.min(bottom, c.bottom); }
-      }
-      return { left, top, right, bottom };
-    };
     const shown = lines.map(([el, rects]) => [el, rects.map((r) => clipTo(el, r))]);
     for (let i = 0; i < shown.length; i++) for (let j = i + 1; j < shown.length; j++) {
       const [a, ra] = shown[i]; const [b, rb] = shown[j];

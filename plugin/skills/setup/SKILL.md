@@ -13,6 +13,8 @@ $ARGUMENTS
 
 # Setup
 
+For record storage, explain the choices before writing. Use `~/.claude/acstack/bin/acstack project-data location <category> [choice]` once per requested category: `settings`, `maps`, `reviews`, `snapshots`, `decisions`, or `glossary`. Omit the choice to inspect. Global uses the shared project folder. `repository:<checkout>` uses `.acstack/` in one designated checkout. `custom:<folder>` uses an existing local directory. Confirm paths and visibility first. Never stage or publish records or store secrets in the repository. If records exist, stop and plan a migration. Do not move records during setup.
+
 One skill, two paths. What the project already has picks the path. Both paths
 join at the health check, so this skill states every fix once.
 

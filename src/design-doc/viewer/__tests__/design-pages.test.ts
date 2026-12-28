@@ -12,10 +12,11 @@ const pack: AlignmentPack = {
   packVersion: 'v1', source: { map: { id: 'map', version: '1' }, references: [] },
   viewState: { globalDepth: 1, expandedGroups: [], semanticZoom: 'business' },
   designDocument: { id: 'design', name: 'Mail delivery', summary: 'Send mail once.', detail: '## Scope\n\n**Delivery** only.',
-    questions: [{ id: 'privacy', question: 'Who can send mail?', target: { type: 'node', id: 'sender' } }],
-    goals: [
-      { id: 'reliable', label: 'Reliable', summary: 'Avoid loss.', status: 'in-progress' },
-      { id: 'once', parent: 'reliable', label: 'Once', summary: 'No repeats.', status: 'todo', hypothesis: '**Retry** safely.', doneWhen: 'No duplicates.' },
+    questions: [{ id: 'privacy', question: 'Who can send mail?', target: { type: 'node', id: 'sender' } },
+      { id: 'copies', question: 'Allow duplicate mail?', target: { type: 'task', id: 'once' } }],
+    sections: [
+      { id: 'reliable', label: 'Reliable', summary: 'Avoid loss.', childrenHeading: 'How retries work' },
+      { id: 'once', parent: 'reliable', label: 'Once', summary: 'No repeats.', detail: '**Retry** safely. No duplicates.' },
     ],
     plan: [
       { id: 'retry', title: 'Retry delivery', kind: 'work', status: 'todo', answers: 'once', blockedBy: [], critical: false },
@@ -36,7 +37,7 @@ const pack: AlignmentPack = {
     ],
     nodes: [
       { id: 'app', label: 'App', summary: 'Manage mail.', groupId: 'group', sourceRefs: [] },
-      { id: 'sender', label: 'Sender', summary: 'Deliver mail.', groupId: 'group', sourceRefs: [], elementKind: 'service',
+      { id: 'sender', label: 'Sender', summary: 'Deliver mail.', groupId: 'group', sourceRefs: [], elementKind: 'service', channels: ['web'], location: 'Local server',
         technicalSummary: '## Privacy\n\nDo not log addresses.', interfaces: ['SMTP'], before: { interfaces: ['HTTP'] } },
       { id: 'queue', label: 'Queue', summary: 'Save pending mail.', groupId: 'root', sourceRefs: [], tech: ['SQLite'], technology: ['WAL'], interfaces: ['Read mail.outbox'],
         tables: [{ name: 'mail', columns: [{ name: 'id', type: 'int', key: 'primary' }, { name: 'reply', type: 'int', nullable: true, references: 'mail.id' }] }] },
@@ -138,8 +139,14 @@ it('marks only differences when comparing versions', () => {
   expect(overview).toContain('<del>Old relay</del> → None');
 });
 
-it('keeps nested goals, plan order, task backlinks and annotation identities', () => {
-  expect(render('brief')).toContain('#reliable');
+it('keeps nested sections, plan order, task backlinks and annotation identities', () => {
+  expect(pages.get('brief')?.title).toBe('Overview');
+  expect(render('brief')).toMatch(/In this section[\s\S]*#reliable/);
+  expect(render('reliable')).toContain('How retries work');
+  expect(render('once')).toContain('Allow duplicate mail?');
+  expect(render('reliable')).not.toContain('Allow duplicate mail?');
+  expect(render('once')).not.toMatch(/Goals|In this section|How to verify it|Why this matters/);
+  for (const id of ['brief', 'reliable', 'once']) expect(render(id)).not.toMatch(/To do|In progress|circle-check/);
   expect(render('plan')).toContain('1 of 2 tasks done');
   expect(render('reliable')).toContain('#once');
   expect(render('once')).not.toMatch(/Hypothesis|Done when/);
@@ -186,6 +193,7 @@ it('keeps repeated handoffs in step order with separate architecture links', () 
   expect(render('send', 0)).not.toContain('#check');
   expect(render('ack').match(/Confirm\./g)).toHaveLength(1);
   expect(render('sender')).toContain('A2');
+  expect(render('sender')).toMatch(/Channels<\/dt><dd>Browser<\/dd>.*Location<\/dt><dd>Local server/);
 });
 
 it('explains a handoff around its trace without putting the explanation on the flowchart', () => {

@@ -24,7 +24,7 @@ export function targetLabel(target: Annotation['target']): string {
   if (target.type === 'task') {
     // The server accepts any node id for a task comment, so a resolved or removed item keeps its comments.
     const doc = pack.designDocument;
-    const known = doc?.plan?.some(item => item.id === target.id) || doc?.goals?.some(goal => goal.id === target.id);
+    const known = doc?.plan?.some(item => item.id === target.id) || doc?.sections?.some(section => section.id === target.id);
     return known ? linkLabel(target.id, pack) : 'A task no longer in the plan';
   }
   if (target.type === 'step') return linkLabel(target.id, pack);

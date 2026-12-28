@@ -2,13 +2,13 @@
 status: resolved
 mode: afk
 kind: work
-label: "Flows in approval"
-summary: "Include flows in what approval covers, so editing a flow asks for approval again."
-answers: "013"
+label: "Reopen review after edits"
+summary: "Require fresh approval when a step in the review walkthrough changes."
+answers: "007"
 blocked-by: []
 estimate: 1
 ---
 
-# Cover flows in approval
+# Reopen review after edits
 
-Include flows in what approval covers, so editing a flow asks for approval again.
+Include the walkthrough in the [version Sam approves](#013). Check that changing a step invalidates the earlier approval and that updating a task's status alone leaves it intact.

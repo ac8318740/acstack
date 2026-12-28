@@ -10,8 +10,7 @@ leaves behind. Apply both; they share a trigger and nothing else.
 
 ## Where the records live
 
-Both records live in the repository, in the current worktree. Each is
-optional and is on only when it exists:
+Check `~/.claude/acstack/bin/acstack project-data location decisions` and repeat for `glossary`. Use designated paths throughout this skill. Stop on location errors. For existing projects with no designation, preserve the current worktree paths below. Both records are optional:
 
 - ADRs: `<repo root>/.acstack/decisions/`
 - Glossary: `<repo root>/.acstack/CONTEXT.md`
