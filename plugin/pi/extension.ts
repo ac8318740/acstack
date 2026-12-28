@@ -22,8 +22,8 @@
  *                                                    hooks/context-pressure.mjs)
  *   tool_call            block a main agent's first whole read of a large
  *                        file                       (hooks/read-guard.mjs),
- *                        and a `git commit` that adds a table, endpoint,
- *                        or package nobody ruled on (hooks/shape-gate.mjs)
+ *                        and a `git commit` that adds a gated unit
+ *                        nobody ruled on            (hooks/shape-gate.mjs)
  *   tool_result          start the UI browser check after an edit, so it is
  *                        ready when the turn ends   (hooks/ui-check.mjs)
  *

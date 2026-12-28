@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests the shape gate hook, hooks/shape-gate.mjs: a `git commit` is denied
-# while the change adds a table, endpoint, or package with no recorded ruling,
+# while the change adds a gated unit with no recorded ruling,
 # and everything else passes. What counts as a unit, and the ruling ledger, are
 # covered by src/cli/shape.test.ts. The Pi handler is covered by
 # tests/test-pi-extension.sh.

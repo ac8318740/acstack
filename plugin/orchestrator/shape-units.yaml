@@ -10,7 +10,8 @@
 #          by its capture groups. Without it, each matching path is one unit
 #   drop   regex on file content. Each match removes one unit of that name in
 #          the same directory
-#   unit   `directory` counts the directory holding the file, not the file
+#   unit   `directory` counts the directory holding the file, not the file.
+#          `capture` counts what the first group of `path` that matched holds
 #   gate   true when adding one needs a recorded ruling before commit
 #   fallback  true when the row finds a second declaration of a unit, such as
 #          a model class beside the migration that creates its table.
@@ -66,6 +67,20 @@
   gate: true
   unit: directory
   path: '(?:^|/)(?:pyproject\.toml|package\.json|Cargo\.toml|go\.mod)$'
+  skip: *tests
+
+# A dot directory is left out: the tool that reads it chose its name.
+- kind: top-directory
+  gate: true
+  unit: capture
+  path: '^([^/.][^/]*)/'
+
+# A directory named `old`, or a copy such as `app.py.orig`, `app_bak.py`, or
+# `app.py.old`. `app_old.py` passes, because names like `how_old.py` do too. Git already holds the earlier version.
+- kind: leftover
+  gate: true
+  unit: capture
+  path: '^((?:.*?/)?old)/|^(.*(?:[._-](?:orig|bak)(?:\.\w+)?|\.old))$'
   skip: *tests
 
 - kind: directory

@@ -278,9 +278,13 @@ How a boolean reads:
 
 ### The shape gate
 
-*The gate stops a `git commit` while the change adds a table, endpoint, or package that nobody has ruled on.*
+*The gate stops a `git commit` while the change adds a unit from a gated kind that nobody has ruled on.*
 
-- The gate enforces Extend before you add in `orchestrator/AGENTS.md`
+- The gate enforces Extend before you add and Keep the file tree clean in `orchestrator/AGENTS.md`
+- The gated kinds are tables, endpoints, packages, top-level directories, and leftovers
+    - A top-level directory whose name starts with a dot is not gated, and neither is a directory inside an existing one
+    - A leftover is a directory named `old`, or a copy such as `app.py.orig`, `app_bak.py`, or `app.py.old`, outside test files
+    - A moved or renamed unit counts as added, so it needs a ruling too
 - It runs `acstack shape check` on Claude Code and Codex as a `PreToolUse` hook (`hooks/shape-gate.mjs`), and on pi in the extension's `tool_call` handler
     - It watches every agent, including delegated ones
     - It judges the whole working tree, including changes the commit leaves out

@@ -136,7 +136,9 @@ fi
 
 Keep the shared `.claude-plugin/plugin.json` in the built package. Codex 0.163.0 gives a root `plugin.json` precedence but skips its hooks.
 
-Codex also caps each hook's injected output at 2,500 tokens by default. The orchestrator's SessionStart handler sets `additionalContextLimit: 0` to deliver the full trusted policy without writing it to disk. Other hooks keep their limits.
+Codex also caps each hook's injected output at 2,500 tokens by default. The orchestrator's SessionStart handlers set `additionalContextLimit: 0` to deliver the full trusted policy without writing it to disk. Other hooks keep their limits.
+
+Claude Code shows the model only a 2 KB preview of a hook output over 10,000 characters. `hooks/hooks.json` therefore runs `hooks/session-start.sh` once per policy part, and `hooks/lib/orchestrator.mjs` cuts the parts at `## ` headings; its `PART_COUNT` matches the number of entries. `tests/startup-project-data-harness.mjs` fails when a part grows too long or the two counts differ.
 
 Codex cannot load agent roles directly from the plugin. SessionStart installs them into `$CODEX_HOME/agents/` (default `~/.codex/agents/`) if the selected home exists. Each startup refreshes generated files and leaves same-name user roles alone.
 

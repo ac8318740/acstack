@@ -26,7 +26,7 @@ export interface UnitKind {
   skip?: string;
   match?: string;
   drop?: string;
-  unit?: 'directory';
+  unit?: 'directory' | 'capture';
   gate?: boolean;
   fallback?: boolean;
 }
@@ -52,7 +52,7 @@ export function loadUnitKinds(files: readonly string[]): UnitKind[] {
 /**
  * How many of each unit `files` hold, keyed `kind:id`.
  *
- * A path unit's id is its path. A content unit's id is `<directory>#<name>`,
+ * A path unit's id is its path, or the part its row captures. A content unit's id is `<directory>#<name>`,
  * so moving one between files of a directory changes nothing, and a `drop` in
  * one file cancels a `match` in another. A `fallback` row counts a name only
  * when no other row of its kind found it anywhere in `files`, whatever the
@@ -68,10 +68,12 @@ export function scan(kinds: readonly UnitKind[], files: readonly string[], read:
     const path = new RegExp(kind.path);
     const skip = kind.skip ? new RegExp(kind.skip) : null;
     for (const file of files) {
-      if (!path.test(file) || skip?.test(file)) continue;
+      const hit = path.exec(file);
+      if (!hit || skip?.test(file)) continue;
       const directory = posix.dirname(file);
       if (!kind.match) {
-        counts.set(`${kind.kind}:${kind.unit === 'directory' ? directory : file}`, 1);
+        const captured = kind.unit === 'capture' ? hit.slice(1).find(Boolean) : undefined;
+        counts.set(`${kind.kind}:${kind.unit === 'directory' ? directory : captured ?? file}`, 1);
         continue;
       }
       const text = read(file);
@@ -345,7 +347,7 @@ function gateOff(entry: string): boolean {
 }
 
 export function register(program: Command): void {
-  const command = program.command('shape').description('Count the tables, endpoints, packages, directories, and files a change adds and removes')
+  const command = program.command('shape').description('Count the structural units (tables, endpoints, packages, directories, files) a change adds and removes')
     .option('--base <ref>', 'compare with the merge base of <ref> and HEAD, instead of HEAD')
     .action((options: { base?: string }) => {
       try { printReport(shapeOf(options.base), options.base); } catch (error) { fail((error as Error).message); }
@@ -367,6 +369,7 @@ export function register(program: Command): void {
           `Each new unit of these kinds needs a ruling: ${shape.gated.join(', ')}. Extend before you add, in orchestrator/AGENTS.md, lists the reasons that count.`,
           '',
           '- Put the behavior in a unit that already exists, or',
+          '- Remove a leftover copy you made, and move or ignore a directory that does not belong in Git (ask before you delete a file you did not create), or',
           '- Have the reviewer or the user rule on each unit (/acstack:pre-commit-review), then record each one they accept:',
           `  ${ACCEPT_USAGE}`,
           '',
