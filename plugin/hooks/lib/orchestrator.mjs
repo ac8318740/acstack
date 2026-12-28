@@ -1,8 +1,9 @@
 // The orchestrator policy as a session receives it, shared by
 // hooks/session-start.sh and pi/extension.ts.
 //
-// Run directly as `node orchestrator.mjs <project folder> <plugin root>`, it
-// prints the SessionStart hook output for a lead session.
+// Run directly as `node orchestrator.mjs <project folder> <plugin root> <part>`,
+// it prints the SessionStart hook output for one part of a lead session's policy,
+// or nothing when the policy has fewer parts.
 
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -43,11 +44,29 @@ export function orchestratorContext(text, role, folder, root) {
   return `${policy}\n\nThis repository's ACStack project folder: ${folder}\n${root ? `ACStack plugin root: ${root}\n` : ''}${learned}`;
 }
 
+// Claude Code replaces a hook output over 10,000 characters with a 2 KB preview. The margin covers a count in bytes.
+const PART_LIMIT = 9500;
+// The number of entries in hooks.json that run session-start.sh.
+const PART_COUNT = 3;
+
+/**
+ * `policy` cut before `## ` headings into at most PART_COUNT parts of up to
+ * PART_LIMIT characters; joined, they equal it. A longer section stays whole,
+ * and the last part takes whatever is left, so nothing is ever dropped.
+ */
+export function policyParts(policy) {
+  const parts = [''];
+  for (const section of policy.split(/^(?=## )/m)) {
+    if (parts.length < PART_COUNT && parts.at(-1) && parts.at(-1).length + section.length > PART_LIMIT) parts.push('');
+    parts[parts.length - 1] += section;
+  }
+  return parts;
+}
+
 // Run as the hook's last step, not imported. The plugin may be reached through a symlink.
 if (runDirectly(import.meta.url)) {
-  const [folder, root] = process.argv.slice(2);
+  const [folder, root, part] = process.argv.slice(2);
   const text = readFileSync(join(root, 'orchestrator', 'AGENTS.md'), 'utf8');
-  console.log(JSON.stringify({
-    hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: orchestratorContext(text, 'lead', folder, root) },
-  }));
+  const additionalContext = policyParts(orchestratorContext(text, 'lead', folder, root))[Number(part) - 1];
+  if (additionalContext) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext } }));
 }

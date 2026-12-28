@@ -11,7 +11,7 @@ What it reports, and what each field is evidence for:
 | Field | Evidence for |
 | --- | --- |
 | `orchestrator.herdr_binary` | herdr is installed here (absolute path, or `null`) |
-| `orchestrator.hosting_this_session` | Which orchestrator's terminal pane this very session is running in, read from the `HERDR_ENV` variable herdr exports |
+| `orchestrator.hosting_this_session` | Which orchestrator's terminal pane this very session is running in, read from `HERDR_ENV`, which herdr sets to `1` in its panes |
 | `browser.agent_browser_binary` | The `agent-browser` command-line tool, which is what drives a browser during verification |
 | `browser.bridge_port_answers` | Something answered on local port 19988, which is where the Playwriter bridge – a reverse-SSH setup that lets an agent on this machine drive a real Chrome browser on the developer's own machine – forwards that browser's debugging port |
 | `browser.chromium_binaries` | Chromium-family browsers found on this machine, which is what headless verification launches |

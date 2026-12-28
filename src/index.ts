@@ -13,6 +13,7 @@ import { register as feedback } from './cli/feedback.js';
 import { register as handoff } from './cli/handoff.js';
 import { register as lintProse } from './cli/lint-prose.js';
 import { register as shape } from './cli/shape.js';
+import { register as teardown } from './cli/teardown.js';
 import { resolveVersion } from './lib/version.js';
 import { fail } from './lib/utils.js';
 
@@ -36,6 +37,7 @@ feedback(program);
 handoff(program);
 lintProse(program);
 shape(program);
+teardown(program);
 
 program.addHelpText(
   'after',

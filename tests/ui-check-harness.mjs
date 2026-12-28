@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { rank, importedNames, compareInstances, sourceFindings, addedLines, linkedCss, launchChrome, serve, newFindings } from '../plugin/skills/browser-verify/ui-check.mjs';
+import { check as uiCheck, rank, importedNames, compareInstances, sourceFindings, addedLines, linkedCss, launchChrome, serve, newFindings } from '../plugin/skills/browser-verify/ui-check.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 let pass = 0; let fail = 0; let skip = 0;
@@ -110,6 +110,27 @@ check('sourceFindings flags a literal font-family, not a token or its definition
     out.findings?.some((f) => f.rule === 'type-size') && out.skipped?.some((n) => /no esbuild/.test(n)), out);
   check('the CLI reads paths with spaces and skips test files', out.findings?.some((f) => f.selector === 'Spaced Card.tsx:1')
     && !out.findings?.some((f) => f.selector.startsWith('tests/')), out.findings);
+  {
+    // #510: a standalone page with no tokens to use gets no token findings; one that can reach tokens still does.
+    const css = 'td{padding:5px;font-size:14px;background:#eef6ff}';
+    const page = (name, head) => writeFileSync(join(repo, name), `<!doctype html>${head}\n<style>${css}</style>\n<table><tr><td>ok</td></tr></table>\n`);
+    page('report.html', '<link rel="stylesheet" href="https://fonts.test/a.css"><!--note: generated--><script type="module">import m from "https://cdn.test/m.mjs"</script>');
+    page('italic.html', '<style>p{font-style:italic}</style>');
+    page('own-tokens.html', '<style>:root{--space-1:4px}</style>');
+    page('uses-tokens.html', '<style>p{color:var(--ink)}</style>');
+    page('linked.html', '<link rel=stylesheet href=app.css>');
+    page('entry.html', '<script type="module" src="/src/main.ts"></script>');
+    writeFileSync(join(repo, 'row.component.html'), '<td style="padding:5px">ok</td>\n');
+    const rules = async (name) => (await uiCheck(repo, { browser: false, files: [join(repo, name)] })).findings.map((x) => x.rule);
+    let got = await rules('report.html');
+    check('a standalone page with no tokens gets no token findings', got.length === 0, got);
+    got = await rules('italic.html');
+    check('a standalone page keeps findings that need no token', got.join() === 'italic', got);
+    for (const name of ['own-tokens.html', 'uses-tokens.html', 'linked.html', 'entry.html', 'row.component.html']) {
+      got = await rules(name);
+      check(`${name} is still checked for tokens`, got.includes('spacing'), got);
+    }
+  }
   const link = mkdtempSync(join(tmpdir(), 'ui-check-link-'));
   symlinkSync(join(root, 'plugin/skills'), join(link, 'skills'));
   const linked = spawnSync(process.execPath, [join(link, 'skills/browser-verify/ui-check.mjs'), '--repo', repo, '--no-browser'], { encoding: 'utf8', timeout: 30000 });

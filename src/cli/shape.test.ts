@@ -13,7 +13,7 @@ const shipped = loadUnitKinds([join(findPluginRoot()!, SHAPE_UNITS_PATH)]);
 
 /** The units the shipped kinds find in `files`, a map of path to content. */
 const units = (files: Record<string, string>, kinds = shipped) =>
-  [...scan(kinds, Object.keys(files), file => files[file]).keys()].filter(key => !/^(file|directory):/.test(key)).sort();
+  [...scan(kinds, Object.keys(files), file => files[file]).keys()].filter(key => !/^(file|directory|top-directory):/.test(key)).sort();
 
 /** One sample per shipped pattern: what must count, beside look-alikes that must not. */
 const SAMPLES: Array<[name: string, files: Record<string, string>, expected: string[]]> = [
@@ -42,6 +42,10 @@ const SAMPLES: Array<[name: string, files: Record<string, string>, expected: str
   ['packages are the directories holding a manifest', {
     'libs/a/pyproject.toml': '', 'libs/a/src/a.py': '', 'web/package.json': '{}', 'Cargo.toml': '',
   }, ['package:.', 'package:libs/a', 'package:web']],
+  ['leftovers: an old directory once, and each renamed copy', {
+    'src/old/a.py': '', 'src/old/deep/old/b.py': '', 'old/c.py': '', 'src/app.py.orig': '', 'src/run.sh.worker-orig': '', 'src/app_bak.py': '', 'src/app.py.old': '', 'notes.bak': '',
+    'src/threshold.py': '', 'src/bold/a.py': '', 'src/folder/old.py': '', 'src/how_old.py': '', 'tests/fixtures/a.orig': '',
+  }, ['leftover:notes.bak', 'leftover:old', 'leftover:src/app.py.old', 'leftover:src/app.py.orig', 'leftover:src/app_bak.py', 'leftover:src/old', 'leftover:src/run.sh.worker-orig']],
 ];
 
 describe('the shipped unit kinds', () => {
@@ -55,9 +59,14 @@ describe('the shipped unit kinds', () => {
     expect(idle).toEqual([]);
   });
 
+  it('count each top-level directory once, and leave out dot directories', () => {
+    const keys = [...scan(shipped, ['a/b/c.py', 'a/d.py', 'e.md', '.github/x.yml'], () => '').keys()];
+    expect(keys.filter(key => key.startsWith('top-directory:'))).toEqual(['top-directory:a']);
+  });
+
   it('count every file, and each directory that holds one', () => {
     expect([...scan(shipped, ['a/b/c.py', 'a/b/d.py', 'e.md'], () => '').keys()].sort()).toEqual([
-      'directory:.', 'directory:a/b', 'file:a/b/c.py', 'file:a/b/d.py', 'file:e.md',
+      'directory:.', 'directory:a/b', 'file:a/b/c.py', 'file:a/b/d.py', 'file:e.md', 'top-directory:a',
     ]);
   });
 });
@@ -102,7 +111,7 @@ describe('scan', () => {
 
   it('skips a file whose content cannot be read', () => {
     expect(units({ 'db/0001.sql': 'create table a (id int);' }, shipped).length).toBe(1);
-    expect([...scan(shipped, ['db/0001.sql'], () => null).keys()]).toEqual(['directory:db', 'file:db/0001.sql']);
+    expect([...scan(shipped, ['db/0001.sql'], () => null).keys()]).toEqual(['top-directory:db', 'directory:db', 'file:db/0001.sql']);
   });
 });
 
@@ -309,6 +318,20 @@ describe('the command', { timeout: 20_000 }, () => {
     expect(blocked.stdout).toContain('job:jobs/nightly.job');
   });
 
+  it('gates a new top-level directory and a leftover, and passes a new directory inside an existing one', () => {
+    rmSync(join(repo, 'db/0002.sql'));
+    write('db/seeds/users.csv', '');
+    expect(run(['shape', 'check']).status).toBe(0);
+    write('scripts/load.py', '');
+    write('db/old/users.csv', '');
+    const blocked = run(['shape', 'check']);
+    expect(blocked.status).toBe(1);
+    expect(blocked.stdout).toContain('top-directory:scripts');
+    expect(blocked.stdout).toContain('leftover:db/old');
+    expect(run(['shape', 'accept', 'top-directory:scripts', 'leftover:db/old', '--by', 'user', '--reason', 'x']).status).toBe(0);
+    expect(run(['shape', 'check']).status).toBe(0);
+  });
+
   it('exits 2, which the hook lets through, when the unit file is broken or there is no repository', () => {
     write(SHAPE_UNITS_FILE, "- kind: job\n  path: '('\n", folder);
     expect(run(['shape', 'check']).status).toBe(2);
@@ -334,15 +357,15 @@ describe('the command', { timeout: 20_000 }, () => {
     write('api/app.py', '@router.get("/users")\ndef users(): ...\n');
     const whole = run(['shape', 'totals']);
     expect(whole.status).toBe(0);
-    expect(whole.stdout).toMatch(/^\s+table\s+endpoint\s+package\s+directory\s+file$/m);
-    expect(whole.stdout).toMatch(/^api\/\s+0\s+1\s+0\s+1\s+1$/m);
-    expect(whole.stdout).toMatch(/^db\/\s+3\s+0\s+0\s+2\s+3$/m);
-    expect(whole.stdout).toMatch(/^total\s+3\s+1\s+0\s+3\s+4$/m);
+    expect(whole.stdout).toMatch(/^\s+table\s+endpoint\s+package\s+top-directory\s+leftover\s+directory\s+file$/m);
+    expect(whole.stdout).toMatch(/^api\/\s+0\s+1\s+0\s+0\s+0\s+1\s+1$/m);
+    expect(whole.stdout).toMatch(/^db\/\s+3\s+0\s+0\s+0\s+1\s+2\s+3$/m);
+    expect(whole.stdout).toMatch(/^total\s+3\s+1\s+0\s+2\s+1\s+3\s+4$/m);
     expect(whole.stdout).not.toContain('table:');
 
     const scoped = run(['shape', 'totals', '.', '--units'], join(repo, 'db'));
-    expect(scoped.stdout).toMatch(/^\.\s+2\s+0\s+0\s+1\s+2$/m);
-    expect(scoped.stdout).toMatch(/^old\/\s+1\s+0\s+0\s+1\s+1$/m);
+    expect(scoped.stdout).toMatch(/^\.\s+2\s+0\s+0\s+0\s+1\s+1\s+2$/m);
+    expect(scoped.stdout).toMatch(/^old\/\s+1\s+0\s+0\s+0\s+0\s+1\s+1$/m);
     expect(scoped.stdout).toMatch(/table:db#notes\n\s+table:db#users\n\s+table:db\/old#logs/);
     expect(scoped.stdout).not.toContain('endpoint:');
   });

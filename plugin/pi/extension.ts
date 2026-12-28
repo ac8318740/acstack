@@ -22,8 +22,8 @@
  *                                                    hooks/context-pressure.mjs)
  *   tool_call            block a main agent's first whole read of a large
  *                        file                       (hooks/read-guard.mjs),
- *                        and a `git commit` that adds a table, endpoint,
- *                        or package nobody ruled on (hooks/shape-gate.mjs)
+ *                        and a `git commit` that adds a gated unit
+ *                        nobody ruled on            (hooks/shape-gate.mjs)
  *   tool_result          start the UI browser check after an edit, so it is
  *                        ready when the turn ends   (hooks/ui-check.mjs)
  *
@@ -634,9 +634,9 @@ export default function acstack(pi: ExtensionAPI): void {
 		const repo = ["edit", "write", "bash"].includes(event.toolName) && repoRoot(ctx.cwd);
 		if (repo) warm(repo);
 	});
-	// Collapsed: one summary line; expanded: undefined, so pi draws the full message.
+	// Collapsed: one summary line; expanded: the full message. ctrl+o sets every block; a click toggles this one.
 	pi.registerMessageRenderer?.("acstack-ui-check", (message, { expanded, outputPad, keyHint }, theme) => {
-		if (expanded) return undefined;
+		let open = expanded;
 		const text = String(message.content);
 		let counts = "";
 		try {
@@ -647,7 +647,21 @@ export default function acstack(pi: ExtensionAPI): void {
 		}
 		const pad = " ".repeat(outputPad);
 		return {
-			render: (width: number) => [pad + theme.fg("customMessageLabel", `UI check${counts}`.slice(0, Math.max(0, width - outputPad - 24))) + ` ${theme.fg("dim", `(${keyHint("app.tools.expand", "to expand")})`)}`],
+			render: (width: number) => {
+				const summary = pad + theme.fg("customMessageLabel", `UI check${counts}`.slice(0, Math.max(0, width - outputPad - 26))) + ` ${theme.fg("dim", `(${keyHint("app.tools.expand", open ? "to collapse" : "to expand")})`)}`;
+				if (!open) return [summary];
+				const body = text.split("\n").flatMap((line) => {
+					// A character takes at most two columns, and pi rejects a line wider than the terminal.
+					const max = Math.max(2, Math.floor((width - outputPad) / (/[^\x20-\x7e]/.test(line) ? 2 : 1)));
+					return line.match(new RegExp(`.{1,${max - 1}}(?: |$)|.{1,${max}}`, "gu")) ?? [""];
+				});
+				return [summary, ...body.map((line) => pad + theme.fg("customMessageText", line))];
+			},
+			handleMouse: (event: { type: string; button: string }) => {
+				if (event.type !== "click" || event.button !== "left") return undefined;
+				open = !open;
+				return { handled: true };
+			},
 			invalidate: () => {},
 		};
 	});

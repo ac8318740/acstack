@@ -41,7 +41,7 @@ A worktree orchestrator is the tool that owns worktrees and the panes working in
 "<plugin root>/skills/new-worktree/detect-orchestrator.sh"
 ```
 
-The script's header comment documents the five lines it prints. This skill branches on `active`, the orchestrator hosting this session; `owner` matters only to teardown.
+The script's header comment documents the four lines it prints. This skill branches on `active`, the orchestrator hosting this session. Herdr Core and Herdr App host terminals but do not manage worktrees, so there `active` is `none`.
 
 - If `warning` is non-empty, repeat it to the user verbatim before going any further
 - Branch on `active`. That is the section to run, and the only thing that decides it
@@ -90,11 +90,7 @@ Continue with whatever followed the worktree request:
 
 When the branch merges, tear the worktree down. Run the `teardown-worktree` skill. Do not do the steps by hand, and do not repeat them here.
 
-That skill moves this session out, removes the checkout, and deletes the merged local and remote branches. It picks up stale siblings in the same run. It runs the same detector as this skill, so both agree on the same host.
-
-Removal branches on the checkout's `owner`, not on `active`. The session's host creates a worktree, and the checkout's owner removes it. `teardown-worktree` owns that rule and the reasons behind it.
-
-Confirm the branch has merged or gone stale before the teardown starts.
+It proves the merge, checks who is using the checkout, and removes it with its merged branches.
 
 ## Never
 

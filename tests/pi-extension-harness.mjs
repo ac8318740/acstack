@@ -727,7 +727,21 @@ for (const delegated of [false, true]) {
   const render = (expanded) => reg.renderers['acstack-ui-check']({ content: blocked.entries[0].content }, { expanded, outputPad: 1, keyHint: (_k, d) => `ctrl+o ${d}` }, { fg: (_c, t) => t });
   const line = render(false).render(120);
   check('ui check: the message collapses to one summary line', line.length === 1 && /UI check: 1 to fix, 0 to judge \(ctrl\+o to expand\)/.test(line[0]), line);
-  check('ui check: expanded, pi draws the full message', render(true) === undefined);
+  const block = render(false);
+  const click = (button = 'left') => block.handleMouse({ type: 'click', button });
+  const full = () => block.render(60);
+  check('ui check: a click expands only that block to the full message, inside the width',
+    click()?.handled === true && full().join('').includes('"type-size"') && full().every((l) => l.length <= 60) && render(false).render(60).length === 1, full());
+  check('ui check: another click collapses it, and a right click does nothing',
+    click()?.handled === true && click('right') === undefined && full().length === 1);
+  const wide = reg.renderers['acstack-ui-check']({ content: '宽'.repeat(100) }, { expanded: true, outputPad: 1, keyHint: (_k, d) => d }, { fg: (_c, t) => t }).render(60).slice(1);
+  check('ui check: two-column characters stay inside the width', wide.length > 1 && wide.every((l) => 1 + l.trim().length * 2 <= 60), wide);
+  check('ui check: ctrl+o expands it, and a click then collapses it', (() => {
+    const b = render(true);
+    const lines = b.render(60).length;
+    b.handleMouse({ type: 'click', button: 'left' });
+    return lines > 1 && b.render(60).length === 1;
+  })());
   execFileSync(process.execPath, [path.join(root, 'skills/browser-verify/ui-check.mjs'), '--repo', dir, '--stop']);
 }
 

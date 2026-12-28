@@ -32,10 +32,12 @@ run the ack command now. Quote the command with the handoff file path in it.
 
 | The target is        | Nudge it with                                                  |
 | -------------------- | -------------------------------------------------------------- |
-| in a fresh pane      | `herdr agent prompt <name> "<nudge text>"`                     |
-| already running      | the host's agent-messaging tool (`SendMessage` on Claude Code) |
+| in a Herdr App tab   | `hc send <name> "<nudge text>"`                                |
+| in a herdr pane      | `herdr agent prompt <name> "<nudge text>"`                     |
+| any other session    | the host's agent-messaging tool (`SendMessage` on Claude Code) |
 
-Then restart the watcher. Keep every argument, add `--nudged`, and re-anchor.
+Then restart the watcher. Keep every argument, add `--nudged`, and re-anchor. A
+target watched with `--ack-after` from the start needs no re-anchoring.
 
 The second watch must not count from where the first one started. It would
 report an instant silence off turns that elapsed before the nudge.
@@ -48,8 +50,7 @@ Each route re-anchors differently:
 | `--fresh`            | passing `--turns` at double `workflow.handoff.ack_turns`                  |
 
 The token route gets a new anchor for free, because the nudge is a fresh
-delivery. The nudge counts as an attempt under *Generate the token fresh for
-every attempt*, in `running-agent.md`, so never send it carrying the first token.
+delivery. Never send the nudge with the first token.
 
 The fresh route has no such anchor – `--fresh` counts from record 0 again, over
 a transcript that already holds the spent turns. Double the budget covers the
@@ -147,6 +148,12 @@ id, its cwd, and the token before concluding anything about it.
 On `engaged: true`, report "proceeding, unacknowledged", whatever the outcome.
 The field rides on every result, so a timeout can carry it too. Never relaunch
 the handoff elsewhere while the target works on it.
+
+For a target other than Claude Code, `anchored` is always `false`. Read its
+screen instead: `hc read --lines 0 <name>` in Herdr App, or
+`herdr agent read <name> --source visible` in a herdr pane. If it is working on
+the handoff, treat it as engaged. If it is idle, treat it as silence. If it is
+blocked, report the prompt.
 
 Nothing in any of these reports may imply anyone owns the work.
 

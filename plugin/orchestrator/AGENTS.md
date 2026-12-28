@@ -57,6 +57,7 @@ Planning grows only as far as the fog (what nobody can state precisely yet) dema
 
 - **The way is clear**: `/acstack:implement`
 - **Something broke**: `/acstack:fix`. A bug has a root cause to find, not a decision to settle
+- **Existing files or code are messy**: `/acstack:cleanup`, including when the user asks to restructure or to apply ACStack principles
 - **Decisions need settling**: `/acstack:map`. It charts a map if none exists and works the frontier if one does
 
 `docs/workflows.md` in the plugin root defines the map vocabulary and the routes in full.
@@ -74,7 +75,7 @@ This section owns when to interrupt the user. Other files point here.
 
 ## Implementation discipline
 
-This section is the shared policy for anyone who implements or verifies work.
+This section is the shared policy for anyone who implements or verifies work. It is what a user means by "ACStack principles": reread it before you answer, and name the rule behind each change you propose.
 
 ### Assess and choose checks
 
@@ -123,15 +124,32 @@ A **unit** is a table, an endpoint, a package, a directory, or a file. New behav
     - A test, shadow, or dry run takes the normal path and is compared with a saved result
     - Data another system owns is read from that system
 - When a new unit is needed, shape it so the next kind arrives as data and needs no further unit
-- A new table, endpoint, or package needs a reason a reviewer can check against the code
-    - Reasons that count: its own identity and lifecycle, access or retention rules enforced per unit, a constraint the shared shape cannot express, a separate consumer or deployment that exists today, or a measured cost
+- A **gated unit** needs a reason a reviewer can check against the code: a new table, endpoint, package, or top-level directory, or a leftover (an `old/` directory, a `.orig` copy)
+    - Reasons that count: its own identity and lifecycle, access or retention rules enforced per unit, a constraint the shared shape cannot express, a separate consumer or deployment that exists today, a measured cost, or a move the user asked for
     - Reasons that do not count: a new feature or kind, future use, leaving existing code untouched, or a scope that owns only new files
     - The reviewer or the user accepts the reason; the author never accepts their own
 - A replacement removes what it replaces in the same effort, and code with no caller does not land
 - `~/.claude/acstack/bin/acstack shape` counts the units a change adds and removes, with each directory's total before and after
-    - `acstack shape check` fails while an added table, endpoint, or package has no recorded ruling; a hook runs it before `git commit`
+    - `acstack shape check` fails while an added gated unit has no recorded ruling; a hook runs it before `git commit`
     - `orchestrator/shape-units.yaml` in the plugin root defines the units; a project adds rows in `<project folder>/shape-units.yaml`
 - Review question: which existing unit could hold this, and what stops it?
+
+### Keep the file tree clean
+
+This section owns ACStack's file-placement rule. Other files point here. It covers every file you create, inside Git or not.
+
+- Choose where files go before you create the first one; when the work adds a directory, show the user the planned tree
+- A directory holds one responsibility, and its name says which
+    - Code sits with the repository's code, never under a documentation directory
+    - Source, inputs, and generated output stay apart
+- Code behind a result the user keeps lives in the repository from its first file, not in a home or temporary directory
+- Commit source and the small inputs it needs
+    - Ignore output a command can rebuild, and record that command beside the source
+    - For raw data too large for Git, record where it lives, and tell the user when only one copy exists
+- Git holds the history, so keep no `old/` directory, `.orig` copy, or `-v2` file
+    - Before you report the work done, remove the scratch and superseded files you created
+    - Ask before you delete a file that Git does not hold and no command can rebuild
+- Review question: could a newcomer guess where each file is, and does every file still have a use?
 
 ### Delegate investigation
 
@@ -152,7 +170,7 @@ This section owns ACStack's review protocol. Other files point here.
     - The author filters the findings against what the user asked: fix, decline with a reason, or ask the user
     - Trivial changes skip it: typos, formatting, and other nonbehavioral edits
 - Security boundaries, money, irreversible data changes, and unresolved correctness or impact uncertainty always need this review
-    - So does a change that adds a table, endpoint, or package; the reviewer rules on each one under Extend before you add
+    - So does a change that adds a gated unit; the reviewer rules on each one under Extend before you add
     - If it cannot run, report the block instead of claiming completion
 - Give a reviewer a bounded question, affected paths, requirements, known risks, and available check evidence
 - Adjacent cleanup is advisory: report it separately and ask before adding it to scope

@@ -1,29 +1,20 @@
 #!/usr/bin/env bash
 # Which worktree orchestrator should this session drive?
 #
-# Three facts and what they add up to, reported as five key=value lines on stdout:
+# Three facts and what they add up to, reported as four key=value lines on stdout:
 #
 #   declared_herdr – whether this host says it has herdr installed, as recorded
 #                    in the ACStack global config under host.orchestrators.herdr.
 #                    One of true, false, unset.
 #   detected       – which orchestrator is actually HOSTING this Claude session,
-#                    read from the environment markers herdr injects into the
+#                    read from the HERDR_ENV=1 marker herdr injects into the
 #                    terminals it opens. One of herdr, none.
 #   active         – the orchestrator to drive. Always equals detected: installed
 #                    is not the same as hosting, and hosting is what can be
 #                    driven.
-#   owner          – which orchestrator OWNS the checkout being looked at. A
-#                    checkout is one git worktree directory. Its path names the
-#                    owner: under herdr's worktree root it belongs to herdr,
-#                    anywhere else it is plain git. One of herdr, none. The
-#                    checkout is this session's working directory, or the path
-#                    given as the first argument.
 #   warning        – one plain-language sentence when something could not be read
 #                    or the facts sit oddly together. Empty when there is
 #                    nothing to say.
-#
-# Owning is not hosting. A herdr checkout opened in a plain terminal is owned by
-# herdr and hosted by nobody, so owner=herdr and active=none.
 #
 # Read-only: writes no files, runs no git command, changes no config.
 # Always exits 0 – a caller that cannot read the report has nothing to fall
@@ -106,99 +97,13 @@ else
   warn_herdr="$axis_warning"
 fi
 
-# --- owner ---------------------------------------------------------------
-
-# The checkout to examine: the path given as the first argument, or this
-# session's working directory when no argument is given.
-examined="${1:-.}"
-
-owner="none"
-
-# The physical location of directory $1: symlinks followed and .. segments
-# settled. Prints nothing when the path cannot be reached. cd and pwd are shell
-# builtins running in a subshell, so this reads the filesystem and changes
-# neither it nor this script's own directory.
-physical_path() {
-  ( cd -P -- "$1" 2>/dev/null && pwd -P ) 2>/dev/null
-}
-
-# Whether path $1 sits strictly underneath root $2. Strictly, because the root
-# is where checkouts live, not a checkout itself. The pattern is quoted, so the
-# match is literal, and the slash stops a sibling whose name merely starts with
-# the root's name – .herdr/worktrees-old, say – from counting.
-is_under() {
-  local path="$1" root="$2"
-  [ -n "$root" ] || return 1
-  case "$path" in
-    "$root"/*) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
-# herdr keeps its worktrees under one root. The root is $HOME/.herdr/worktrees
-# unless the user moved it, which they do by setting directory in the
-# [worktrees] section of $HOME/.config/herdr/config.toml. A leading ~/ there
-# means the home directory.
-herdr_root_configured() {
-  local cfg="$1" value
-  [ -f "$cfg" ] && [ -r "$cfg" ] || return 0
-
-  # One pass, first match wins: track which section each line sits in, and read
-  # directory only while inside [worktrees]. A quoted value gives up everything
-  # between its quotes, so a trailing comment is dropped with it.
-  value="$(awk '
-    /^[[:space:]]*\[/ {
-      s = $0
-      sub(/^[[:space:]]*/, "", s)
-      sub(/[[:space:]]*$/, "", s)
-      section = s
-      next
-    }
-    section == "[worktrees]" {
-      s = $0
-      sub(/^[[:space:]]*/, "", s)
-      if (s ~ /^directory[[:space:]]*=/) {
-        sub(/^directory[[:space:]]*=[[:space:]]*/, "", s)
-        sub(/[[:space:]]*$/, "", s)
-        if (s ~ /^"/) { sub(/^"/, "", s); sub(/".*$/, "", s) }
-        print s
-        exit
-      }
-    }
-  ' "$cfg" 2>/dev/null | tr -d '\n')"
-
-  printf '%s' "$value"
-}
-
-# No home directory means the root has no location, so nothing can be owned.
-if [ -n "${HOME:-}" ]; then
-  herdr_root="$(herdr_root_configured "${HOME}/.config/herdr/config.toml")"
-  # shellcheck disable=SC2088  # the case below matches a literal "~/" prefix read from config.toml, then expands it
-  case "$herdr_root" in
-    "") herdr_root="${HOME}/.herdr/worktrees" ;;
-    "~") herdr_root="$HOME" ;;
-    "~/"*) herdr_root="${HOME}/${herdr_root#\~/}" ;;
-  esac
-
-  # Both sides are compared physically, so a symlink on either one cannot make a
-  # checkout look like it lives somewhere it does not. A root that does not
-  # exist keeps its written form: nothing can sit under it either way.
-  examined_phys="$(physical_path "$examined")"
-  herdr_root_phys="$(physical_path "$herdr_root")"
-  [ -n "$herdr_root_phys" ] || herdr_root_phys="$herdr_root"
-
-  if [ -n "$examined_phys" ] && is_under "$examined_phys" "$herdr_root_phys"; then
-    owner="herdr"
-  fi
-fi
-
 # --- detected -----------------------------------------------------------
 
-# herdr marks the terminals it opens. An exported-but-empty variable is a
-# leftover, not a marker, so each is tested for non-empty. The markers are read
-# straight from the environment, never via the CLI, so this still works when the
-# CLI is unreadable.
-if [ -n "${HERDR_ENV:-}" ] || [ -n "${HERDR_PANE_ID:-}" ]; then
+# herdr sets HERDR_ENV=1 in the terminals it opens. Any other value means no: an
+# agent launcher sets 0 on a child that inherits a pane's HERDR_PANE_ID but does
+# not own the pane, so a pane id alone proves nothing. The marker is read straight
+# from the environment, so this still works when the CLI is unreadable.
+if [ "${HERDR_ENV:-}" = 1 ]; then
   detected="herdr"
 fi
 
@@ -236,7 +141,6 @@ fi
 printf 'declared_herdr=%s\n' "$declared_herdr"
 printf 'detected=%s\n' "$detected"
 printf 'active=%s\n' "$active"
-printf 'owner=%s\n' "$owner"
 printf 'warning=%s\n' "$warning"
 
 exit 0

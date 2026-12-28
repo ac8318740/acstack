@@ -25,7 +25,7 @@ flowchart TD
     AXES --> ORCH["Orchestrator axis<br/>(host.orchestrators.herdr)"]
     AXES --> BROW["Browser axes<br/>(host.browser.*)"]
     AXES --> OPT["Optional axes<br/>(preview, terminal workspace, element picker)"]
-    ORCH -->|"pick the worktree tool"| WT["new-worktree, teardown-worktree"]
+    ORCH -->|"pick the worktree tool"| WT["new-worktree"]
     BROW -->|"pick the browser"| FV["frontend-verifier"]
     PROJ["What this project prefers<br/>(frontend.browser.* in project.yaml)"] --> FV
     OPT -.->|"nothing reads them yet"| CHK["acstack config check lists them"]
@@ -37,7 +37,7 @@ flowchart TD
 
 | Axis | Values | Required | Stored in | What changes behaviour on it |
 | --- | --- | --- | --- | --- |
-| `host.orchestrators.herdr` | `true`, `false` | yes | global config | `detect-orchestrator.sh`, so both worktree skills; check 2 runs `herdr api snapshot` |
+| `host.orchestrators.herdr` | `true`, `false` | yes | global config | `detect-orchestrator.sh`, so `new-worktree`; check 2 runs `herdr api snapshot` |
 | `host.browser.remote` | `true`, `false` | yes, with a frontend | global config | `acstack config browser-mode`, so `frontend-verifier`; checks 3 and 4 |
 | `host.browser.headless` | `true`, `false` | yes, with a frontend | global config | the same |
 | `host.browser.local` | `true`, `false` | yes, with a frontend | global config | the same |
@@ -64,14 +64,13 @@ Where the file lives, and how the CLI reads a value:
 
 - Answering no is a real answer
     - The worktree skills then use plain git under `.claude/worktrees`
-- `skills/new-worktree/detect-orchestrator.sh` prints five lines: `declared_herdr`, `detected`, `active`, `owner`, and `warning`
-    - `detected` reads the markers herdr sets in its terminals, `HERDR_ENV` and `HERDR_PANE_ID`
+- `skills/new-worktree/detect-orchestrator.sh` prints four lines: `declared_herdr`, `detected`, `active`, and `warning`
+    - `detected` reads the marker herdr sets in its terminals, `HERDR_ENV=1`
     - `active` always equals it
-- `owner` comes from the checkout's path root, not from the session
-    - herdr owns everything under its worktree root, `~/.herdr/worktrees` by default
-    - Any other path is plain git
-    - The session's host creates a checkout
-    - The checkout's owner removes it
+- `teardown-worktree` reads no declaration. `acstack teardown` asks the running tools instead
+    - The process table shows who uses a checkout, whichever terminal hosts them
+    - Herdr Core and herdr add their tabs and panes when their servers run, and Docker adds its containers
+    - An open herdr workspace is removed through herdr, and anything else with Git
 
 **herdr.**
 
