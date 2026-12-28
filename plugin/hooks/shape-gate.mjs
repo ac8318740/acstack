@@ -1,5 +1,5 @@
 // The shape gate: a `git commit` is stopped while the change adds a gated unit
-// (a table, an endpoint, a package) that has no recorded ruling.
+// (a `gate: true` kind in orchestrator/shape-units.yaml) that has no recorded ruling.
 //
 // Run as the PreToolUse hook for Claude Code and Codex, it reads the hook input
 // on stdin and prints a deny decision, or nothing. pi/extension.ts imports

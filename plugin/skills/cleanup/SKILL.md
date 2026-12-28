@@ -1,6 +1,6 @@
 ---
 name: cleanup
-description: Audit existing code for cleanup, consolidation, or ACStack compliance. Ask before edits or any loss of behavior or data. Use pre-commit-review for uncommitted changes.
+description: Audit existing code or files for cleanup, restructuring, consolidation, or compliance with ACStack principles. Ask before edits or any loss of behavior or data. Use pre-commit-review for uncommitted changes.
 argument-hint: "[directory to clean up]"
 ---
 
@@ -30,6 +30,7 @@ $ARGUMENTS
 - The table has a row per subdirectory and a column per unit kind. Run the command on a row to see inside it
 - `--units` names each unit that would need a ruling if a change added it today
 - Keep the output: it is the count before
+- `acstack shape` needs a Git checkout. For files outside one, list the tree with sizes instead, and treat every deletion as lossy unless a command can rebuild the file
 
 ## Step 2: Audit, changing nothing
 
