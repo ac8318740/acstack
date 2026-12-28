@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Maximize2, MessageSquarePlus, Minimize2 } from 'lucide-react';
+import { ChevronRight, Maximize2, MessageSquarePlus, Minimize2 } from 'lucide-react';
 import type { workspace } from '../../cli/maps.js';
 import { SidebarMarkdown } from './sidebar-markdown.js';
 
@@ -10,7 +10,7 @@ import { SidebarMarkdown } from './sidebar-markdown.js';
 export type Page = ReturnType<typeof workspace> & { before?: boolean };
 export type Design = Page['figure'][number]['record'];
 /** Selects a record: its page stays on screen and the drawer opens on `panel` (details unless stated). */
-export type Select = (id: string, panel?: 'details' | 'review') => void;
+export type Select = (id: string, panel?: 'details' | 'comments') => void;
 /**
  * One Design page. The workspace draws the title, `lead`, and `Figure` on the page, and `Facts` in the drawer once a record is selected.
  * A page without `Facts` already says everything in its figure, so the drawer offers only the review.
@@ -51,7 +51,7 @@ export function Ref({ page, id }: { page: Page; id: string }) {
 export function Pick({ id, selected, select, children }: { id: string; selected?: string; select: Select; children: ReactNode }) {
   return <a href={`#item/${id}`} aria-current={selected === id || undefined} onClick={e => { e.preventDefault(); select(id); }}>{children}</a>;
 }
-/** Opens the review for one block. It sits in the block's top right corner and shows on hover or keyboard focus. */
+/** Opens the comments for one block. It sits in the block's top right corner and shows on hover or keyboard focus. */
 export function CommentButton({ label, onClick }: { label: string; onClick: () => void }) {
   return <button type="button" className="annotate comment" aria-label={`Comment on ${label}`} title={`Comment on ${label}`} onClick={onClick}>
     <MessageSquarePlus size={16} aria-hidden="true" /></button>;
@@ -108,13 +108,15 @@ export function Refs({ title, page, links = [] }: { title: string; page: Page; l
 
 const kinds = { overview: 'section', flow: 'flow', step: 'step', architecture: 'component', code: 'file' };
 /** Everything recorded about the selected record: what all records share, then its page's `Facts`. Nothing when `selected` is not a design record. */
-export function Details({ page, selected, Facts }: { page: Page; selected?: string; Facts: NonNullable<DesignPage['Facts']> }) {
+export function Details({ page, selected, Facts, Title = 'h2', fullHref }: { page: Page; selected?: string; Facts: NonNullable<DesignPage['Facts']>; /** `h1` when the details are the page itself. */ Title?: 'h1' | 'h2';
+  /** Where the record has the whole page; the top line then ends in a link to it. */ fullHref?: string }) {
   const shown = page.figure.find(({ record }) => record.id === selected);
   if (!shown) return null;
   const r = shown.record;
   return <section className="designDetails" aria-label={r.title}>
-    <div className="eyebrow">{words((r.view === 'architecture' && r.role) || kinds[r.view])}{r.change && <> · <Change value={r.change} /></>} · {shown.approved ? 'Approved' : 'Awaiting review'}</div>
-    <h2>{r.title}</h2>
+    <div className="eyebrow"><span>{words((r.view === 'architecture' && r.role) || kinds[r.view])}{r.change && <> · <Change value={r.change} /></>} · {shown.approved ? 'Approved' : 'Awaiting approval'}</span>
+      {fullHref && <a className="openFull" href={fullHref} aria-label="Open full page" title="Open full page"><Maximize2 size={14} aria-hidden="true" /></a>}</div>
+    <Title>{r.title}</Title>
     {r.summary && <p>{r.summary}</p>}
     <Prose>{r.body}</Prose>
     {r.before && <><h3>Today</h3><p>{r.before}</p></>}
@@ -135,7 +137,7 @@ export const overview: DesignPage = {
     return <>
       <Prose>{page.objective.body}</Prose>
       {every(page, 'overview').map(r => <section key={r.id} className="commentable" aria-current={selected === r.id || undefined}>
-        <CommentButton label={r.title} onClick={() => select(r.id, 'review')} />
+        <CommentButton label={r.title} onClick={() => select(r.id, 'comments')} />
         <h2>{r.title}</h2>
         {r.summary && <p>{r.summary}</p>}
         <Prose>{r.body}</Prose>
@@ -173,7 +175,7 @@ export const flows: DesignPage = {
     return <>{only(page, 'flow').map(flow => {
       const rows = stepsOf(page, flow.id);
       const lanes = only(page, 'architecture').map(c => c.id).filter(id => rows.some(s => s.from === id || s.to === id));
-      return <Frame className="flow" key={flow.id} label={flow.title} comment={() => select(flow.id, 'review')}>
+      return <Frame className="flow" key={flow.id} label={flow.title} comment={() => select(flow.id, 'comments')}>
         <figcaption><h2>{flow.title} <Change value={flow.change} /></h2>
           {flow.summary && <p>{flow.summary}</p>}
           {flow.example && <p>Example: {flow.example}</p>}</figcaption>
@@ -204,20 +206,66 @@ export const flows: DesignPage = {
   },
 };
 
-const folder = (path = '') => path.slice(0, path.lastIndexOf('/') + 1);
-/** Code structure page: the files the change touches, grouped by folder, with what each is responsible for and which part it belongs to. */
+type Code = Extract<Design, { view: 'code' }>;
+type Folder = { name: string; path: string; folders: Folder[]; files: Code[]; about?: Code };
+const pathOf = (r: Code) => r.path ?? r.title;
+/**
+ * The directory tree of the code records, folders and files each sorted by name. The root has no name.
+ * A record whose path ends in "/" describes that folder. A folder that holds only one folder, and has no record, joins it into one row ("src/maps").
+ */
+export function codeTree(records: Code[]): Folder {
+  const root: Folder = { name: '', path: '', folders: [], files: [] };
+  const at = (path: string) => path.split('/').slice(0, -1).reduce((parent, name) => {
+    let found = parent.folders.find(f => f.name === name);
+    if (!found) parent.folders.push(found = { name, path: `${parent.path}${name}/`, folders: [], files: [] });
+    return found;
+  }, root);
+  for (const r of records) if (pathOf(r).endsWith('/')) at(pathOf(r)).about = r; else at(pathOf(r)).files.push(r);
+  const tidy = (f: Folder): Folder => {
+    const folders = f.folders.map(tidy).sort((a, b) => a.name.localeCompare(b.name));
+    return f.name && folders.length === 1 && !f.files.length && !f.about ? { ...folders[0], name: `${f.name}/${folders[0].name}` }
+      : { ...f, folders, files: f.files.sort((a, b) => pathOf(a).localeCompare(pathOf(b))) };
+  };
+  return tidy(root);
+}
+const inside = (f: Folder): Folder[] => f.folders.flatMap(child => [child, ...inside(child)]);
+const filesIn = (f: Folder): number => f.files.length + f.folders.reduce((n, child) => n + filesIn(child), 0);
+/** Code structure page: the files the change touches as a directory tree, one line each, with what each is responsible for. A file's details name the parts it belongs to. */
 export const code: DesignPage = {
   title: 'Code structure',
   question: 'Which files change, and what is each responsible for?',
   sides: true,
-  lead: page => `${count(only(page, 'code').length, 'file')}. Select one to see its interface, what uses it, and how it fails.`,
+  lead: page => `${count(only(page, 'code').filter(r => !pathOf(r).endsWith('/')).length, 'file')}. Select one to see its interface, what uses it, and how it fails.`,
   Figure({ page, selected, select }) {
-    const files = only(page, 'code').map(r => ({ r, path: r.path ?? r.title })).sort((a, b) => a.path.localeCompare(b.path));
-    return <Frame className="codeTree records" label="Code structure"><Table columns={['Path', 'Change', 'Responsibility', 'Part of']} rows={files.flatMap(({ r, path }, index) => [
-      ...folder(path) !== folder(files[index - 1]?.path) ? [[<code>{folder(path)}</code>]] : [],
-      [<Pick id={r.id} selected={selected} select={select}><code>{path.slice(folder(path).length)}</code></Pick>, <Change value={r.change} />, r.summary,
-        r.references?.map(id => <div key={id}><Ref page={page} id={id} /></div>)],
-    ])} /></Frame>;
+    const root = codeTree(only(page, 'code'));
+    const folders = inside(root);
+    // Every folder starts open, so the page shows the whole structure.
+    const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
+    const path = every(page, 'code').find(r => r.id === selected)?.path;
+    // A file selected from elsewhere, such as a link in another record's details, has its folders opened.
+    useEffect(() => { if (path) setClosed(closed => new Set([...closed].filter(folder => !path.startsWith(folder) || path === folder))); }, [path]);
+    // A row that stands for a record carries its own comment button, shown while the row is hovered or holds focus.
+    const name = (depth: number, children: ReactNode, r?: Code) => <><div className="treeName" style={{ '--depth': depth } as CSSProperties}>{children}</div>
+      {r && <CommentButton label={r.title} onClick={() => select(r.id, 'comments')} />}</>;
+    const rows = (f: Folder, depth: number): ReactNode[][] => [
+      ...f.folders.flatMap(child => {
+        const open = !closed.has(child.path), label = <code>{child.name}/</code>;
+        return [[name(depth, <>
+          <button type="button" aria-expanded={open} aria-label={`${open ? 'Collapse' : 'Expand'} ${child.path}`}
+            onClick={() => setClosed(new Set(open ? [...closed, child.path] : [...closed].filter(p => p !== child.path)))}><ChevronRight size={14} aria-hidden="true" /></button>
+          {child.about ? <Pick id={child.about.id} selected={selected} select={select}>{label}</Pick> : label}
+          <small>{count(filesIn(child), 'file')}</small></>, child.about), <Change value={child.about?.change} />, child.about?.summary],
+        ...open ? rows(child, depth + 1) : []];
+      }),
+      ...f.files.map(r => [name(depth, <><span /><Pick id={r.id} selected={selected} select={select}><code>{pathOf(r).slice(f.path.length)}</code></Pick></>, r),
+        <Change value={r.change} />, r.summary]),
+    ];
+    return <Frame className="codeTree records" label="Code structure">
+      {folders.length > 0 && <div className="treeTools">
+        <button type="button" className="btn" disabled={!closed.size} onClick={() => setClosed(new Set())}>Expand all</button>
+        <button type="button" className="btn" disabled={folders.every(f => closed.has(f.path))} onClick={() => setClosed(new Set(folders.map(f => f.path)))}>Collapse all</button>
+      </div>}
+      <Table columns={['Path', 'Change', 'Responsibility']} rows={rows(root, 0)} /></Frame>;
   },
   Facts({ page, record: r }) {
     return r.view === 'code' && <>

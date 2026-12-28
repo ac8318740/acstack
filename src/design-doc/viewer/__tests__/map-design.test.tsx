@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { code, Details, flows, only, overview, type Page } from '../map-design.js';
+import { code, codeTree, Details, flows, only, overview, type Page } from '../map-design.js';
 
 const part = (id: string, extra = {}) => ({ id, kind: 'design', view: 'architecture', title: id, ...extra });
 const step = (id: string, from: string, to: string, after?: string[]) => ({ id, kind: 'design', view: 'step', home: 'F', title: id, from, to, after });
@@ -25,9 +25,17 @@ it('orders steps by what they follow and draws each arrow from sender to receive
   expect(reply).toContain('colSpan="2" data-to="start"');
   expect(alone).toMatch(/Alone<\/a>.*<td><\/td><td><\/td><td><\/td>$/);
 });
-it('groups files by folder and lists what uses the selected file', () => {
+it('draws files as a directory tree and lists what uses the selected file', () => {
   expect(rows(draw(code.Figure)).map(row => row.replace(/<[^>]+>/g, ' ').replace(/ +/g, ' ').trim())).toEqual(
-    ['shop/', 'a.ts', 'b.ts Added Shop', 'warehouse/', 'c.ts']);
+    ['shop/ 2 files', 'a.ts', 'b.ts Added', 'warehouse/ 1 file', 'c.ts']);
+  // Each of the three files has its own comment button; the folders have no record, so none.
+  expect(draw(code.Figure).match(/aria-label="Comment on /g)).toHaveLength(3);
+  const file = (path: string) => ({ id: path, kind: 'design', view: 'code', title: path, path }) as Parameters<typeof codeTree>[0][number];
+  const tree = codeTree([file('src/maps/store.ts'), file('src/cli/maps.ts'), file('src/maps/'), file('README.md'), file('docs/guide/a.md')]);
+  const names = (f: typeof tree): unknown => [f.name, ...f.folders.map(names), ...f.files.map(r => r.path)];
+  // A folder with a record of its own keeps its row; a folder that holds only one folder joins it.
+  expect(names(tree)).toEqual(['', ['docs/guide', 'docs/guide/a.md'], ['src', ['cli', 'src/cli/maps.ts'], ['maps', 'src/maps/store.ts']], 'README.md']);
+  expect(tree.folders[1].folders[1].about?.id).toBe('src/maps/');
   expect(renderToStaticMarkup(<Details page={page} selected="A" Facts={code.Facts!} />)).toContain('Used by</h3><ul><li><a href="#item/B">b</a><small>Calls it</small>');
 });
 it('lists only changed components and open decisions on the overview', () => {

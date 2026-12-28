@@ -341,6 +341,23 @@ export function fitViewport(bounds: Box, area: Box, minZoom: number, maxZoom: nu
 }
 
 /**
+ * The nearest box an arrow key reaches from `from`: one that starts past `from`'s edge in that direction, preferring boxes in line with it.
+ * Undefined when nothing lies that way.
+ */
+export function neighbour<T extends Box>(boxes: T[], from: Box, key: string): T | undefined {
+  const [dx, dy] = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, number[]>)[key] ?? [0, 0];
+  let best: T | undefined, least = Infinity;
+  for (const box of boxes) {
+    const x = box.x + box.width / 2 - from.x - from.width / 2, y = box.y + box.height / 2 - from.y - from.height / 2;
+    const along = x * dx + y * dy, across = Math.abs(x * dy + y * dx);
+    // A box past the edge has no overlap with `from` along the arrow's axis, so a taller card in the same row is not "below".
+    const gap = along - (dx ? box.width + from.width : box.height + from.height) / 2;
+    if (gap >= 0 && along + 2 * across < least) { best = box; least = along + 2 * across; }
+  }
+  return best;
+}
+
+/**
  * Where to look after revealing a blocker's element: the whole diagram when it reads at 0.75 or more,
  * otherwise the element centred at full size. `area` is the canvas part clear of the toolbar and bottom controls.
  */

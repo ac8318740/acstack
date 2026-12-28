@@ -1,7 +1,9 @@
 import { channelLabel } from '../review-protocol.js';
 import type { AlignmentNode } from '../packs.js';
 
-const TYPES: Record<string, string> = { actor: 'Actor', person: 'Person', component: 'Component', application: 'Application', service: 'Service', store: 'Store', 'external-system': 'External system' };
+// A card's type by name: a design element's role, or on the Map a record's type.
+export const TYPES: Record<string, string> = { actor: 'Actor', person: 'Person', component: 'Component', application: 'Application', service: 'Service', store: 'Store', 'external-system': 'External system',
+  outcome: 'Outcome', question: 'Question', task: 'Task', page: 'Design page', overview: 'Overview section', flow: 'Flow', step: 'Step', architecture: 'Component', code: 'Code file' };
 type Progress = NonNullable<AlignmentNode['progress']>;
 const STATUS: Record<Progress[number]['status'], string> = { todo: 'To do', 'in-progress': 'In progress', done: 'Done', blocked: 'Blocked' };
 
@@ -13,7 +15,8 @@ function overall(progress: Progress): Progress[number]['status'] {
   return has('blocked') ? 'blocked' : 'todo';
 }
 
-export function ElementMetadata({ kind, channels, interfaces, progress, change }: { kind?: string; channels?: string[]; interfaces?: string[]; progress?: Progress; change?: string }) {
+/** `state` names the element's own status in place of the count of work items done. */
+export function ElementMetadata({ kind, channels, interfaces, progress, change, state }: { kind?: string; channels?: string[]; interfaces?: string[]; progress?: Progress; change?: string; state?: string }) {
   const labels = interfaces ?? channels?.map(channelLabel);
   const status = progress?.length ? overall(progress) : undefined;
   const done = progress?.filter(item => item.status === 'done').length ?? 0;
@@ -21,7 +24,8 @@ export function ElementMetadata({ kind, channels, interfaces, progress, change }
     <span className="type-pill" data-kind={kind}>{kind ? TYPES[kind] ?? kind : 'Item'}</span>
     {labels?.length ? <span className="channel-pills" role="group" aria-label="Interfaces">{labels.map(label => <span key={label} className="channel-pill">{label}</span>)}</span> : null}
     {change && <span className="change-pill" data-change={change}>{change[0].toUpperCase() + change.slice(1)}</span>}
-    {status && <span className="progress-pill" data-status={status} aria-label={`Work: ${STATUS[status]}, ${done} of ${progress!.length} done`}>{STATUS[status]} {done}/{progress!.length}</span>}
+    {status && (state ? <span className="progress-pill" data-status={status}>{state}</span>
+      : <span className="progress-pill" data-status={status} aria-label={`Work: ${STATUS[status]}, ${done} of ${progress!.length} done`}>{STATUS[status]} {done}/{progress!.length}</span>)}
   </span>;
 }
 

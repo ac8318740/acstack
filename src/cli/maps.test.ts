@@ -101,7 +101,7 @@ it('watches only consented shared rules on both sides, even after missed notices
 it('approves only selected contents, never partial or stale consent', () => {
   const flow = { id: 'F', title: 'Flow', kind: 'design', view: 'flow', references: ['D'] };
   const step = { ...flow, id: 'S', view: 'step', home: 'F', from: 'A', to: 'D', outcome: 'Saved', exceptions: 'Retries' };
-  const { apply, run, read } = fixture([flow, { ...step, variants: ['a', 'b'] }, { ...step, id: 'S2' },
+  const { apply, run, read, p } = fixture([flow, { ...step, variants: ['a', 'b'] }, { ...step, id: 'S2' },
     { id: 'A', kind: 'design', title: 'App', view: 'architecture', role: 'component', connections: [{ to: 'D', label: 'Saves to' }] },
     { id: 'D', kind: 'design', title: 'Store', view: 'architecture' }, { id: 'Q', kind: 'question', title: 'Resume?', affects: ['S'] }]);
   const approve = { op: 'approve', selection: ['F'], explicit: true };
@@ -111,6 +111,7 @@ it('approves only selected contents, never partial or stale consent', () => {
   expect(read().state.reviews).toEqual({});
   apply({ op: 'choose', id: 'S', variant: 'a' });
   apply({ op: 'comment', id: 'S', text: 'Why?' });
+  expect(workspace(p, 'demo', new URLSearchParams('tab=plan')).threads).toMatchObject([{ id: 'S', comments: [{ text: 'Why?' }] }]);
   expect(() => apply({ ...approve, answers: { Q: 'yes' } })).toThrow(/feedback/);
   expect(read().state.reviews.Q).toBeUndefined();
   apply({ op: 'resolve', id: 'S', index: 0, disposition: 'Explained' });
@@ -127,18 +128,25 @@ it('refuses to approve a thin design and names each gap', () => {
   const store = { ...design, id: 'D', view: 'architecture', role: 'store', change: 'changed' };
   const { apply, run } = fixture([store, { ...design, id: 'A', view: 'architecture', role: 'application', home: 'D', connections: [{ to: 'D', label: 'Reads' }] },
     { ...design, id: 'E', view: 'architecture' }, { ...design, id: 'F', view: 'flow' }, { ...design, id: 'S', view: 'step', home: 'F', from: 'E', to: 'D' },
-    { ...design, id: 'C', view: 'code' }, { ...design, id: 'G', view: 'architecture', change: 'removed' }, { ...design, id: 'V', view: 'overview' }]);
+    { ...design, id: 'C', view: 'code' }, { ...design, id: 'G', view: 'architecture', change: 'removed' }, { ...design, id: 'V', view: 'overview' },
+    // The task builds A, which is a part of D. That does not count as work on D.
+    { ...design, id: 'H', view: 'overview', change: 'added' }, { ...save, id: 'T', implements: ['A', 'H'] }]);
   expect(run({ op: 'check' })).toMatchObject({ gaps: [
+    'D: it is marked changed, but no task in the Plan makes this change, so name it in the task that does (implements on that task)',
     'D: it is marked changed, so say what it does today (before)', 'D: name its platform, technology, and place (e.g., Supabase, Postgres, schema public)', 'D: lay out its tables or objects',
     'A: remove the connection to D; nesting already shows it', 'A: name the platform and technology it runs on',
     'E: choose a role', 'E: connect it to another component', 'F: add at least two steps', 'F: say what happens when a step fails (exceptions on that step)',
-    'S: state the outcome', 'S: add a connection between E and D, or name the components that do connect', 'C: give its path', 'C: link it to a component or step (references)'] });
+    'S: state the outcome', 'S: add a connection between E and D, or name the components that do connect', 'C: give its path', 'C: link it to a component or step (references)',
+    'G: it is marked removed, but no task in the Plan makes this change, so name it in the task that does (implements on that task)'] });
   expect(() => apply({ op: 'approve', selection: ['D'], explicit: true })).toThrow(/D: lay out its tables or objects/);
   expect(run({ op: 'read', id: 'D' })).toMatchObject({ approved: false, blockers: [] });
-  expect(apply({ op: 'approve', selection: ['V', 'G'], explicit: true })).toEqual({ approved: ['V', 'G'] });
+  expect(() => apply({ op: 'approve', selection: ['G'], explicit: true })).toThrow(/G: it is marked removed/);
+  // A record no change is promised for needs no task, and an added record with its task is ready.
+  expect(apply({ op: 'approve', selection: ['V', 'H'], explicit: true })).toEqual({ approved: ['V', 'H'] });
   apply({ op: 'edit', items: [{ ...store, before: 'Kept on disk', platform: 'Supabase', technology: 'Postgres', place: 'schema public', objects: [{ path: 'a/{id}.json', format: 'JSON', holds: 'One receipt' }] },
-    { ...design, id: 'A', view: 'architecture', role: 'application', platform: 'Azure', technology: 'Node', connections: [{ to: 'D', label: 'Reads' }] }] });
-  expect(apply({ op: 'approve', selection: ['D', 'A'], explicit: true })).toEqual({ approved: ['D', 'A'] });
+    { ...design, id: 'A', view: 'architecture', role: 'application', platform: 'Azure', technology: 'Node', connections: [{ to: 'D', label: 'Reads' }] },
+    { ...save, id: 'T', implements: ['A', 'H', 'D', 'G'] }] });
+  expect(apply({ op: 'approve', selection: ['D', 'A', 'G'], explicit: true })).toEqual({ approved: ['D', 'A', 'G'] });
 });
 it('gives every Design page all design records and the open decisions, whichever record is selected', () => {
   const part = { kind: 'design', view: 'architecture', title: 'X' };
@@ -153,14 +161,19 @@ it('gives every Design page all design records and the open decisions, whichever
   expect(figure('tab=item&id=A')).toEqual([]);
   expect(figure('tab=plan')).toEqual([]);
 });
-it('lists every record and every declared link for the full map', () => {
+it('lists every record for the Map and marks the links that place a record below another', () => {
   const part = { kind: 'design', view: 'architecture', title: 'X' };
-  const { p } = fixture([{ ...save, start: ['Q'] }, { id: 'Q', kind: 'question', title: 'Resume?', affects: ['W'] },
-    { ...part, id: 'W', connections: [{ to: 'N', label: 'Reads' }] }, { ...part, id: 'N' }]);
+  const { p } = fixture([{ ...save, start: ['Q'] }, { id: 'Q', kind: 'question', title: 'Resume?', affects: ['W'] }, { id: 'R', kind: 'question', title: 'Retry?' },
+    { ...part, id: 'W', connections: [{ to: 'N', label: 'Reads' }] }, { ...part, id: 'N', home: 'W' }]);
   const page = workspace(p, 'demo', new URLSearchParams('tab=map&id=Q'));
-  expect(page.atlas!.nodes.map(n => [n.id, n.type])).toEqual([['O', 'outcome'], ['A', 'task'], ['Q', 'question'], ['W', 'architecture'], ['N', 'architecture']]);
-  expect(page.atlas!.edges).toEqual([{ from: 'A', to: 'Q', label: 'Starts after', field: 'start' },
-    { from: 'Q', to: 'W', label: 'Affects', field: 'affects' }, { from: 'W', to: 'N', label: 'Reads', field: 'connections' }]);
+  expect(page.atlas!.nodes.map(n => [n.id, n.type])).toEqual([['O', 'outcome'], ['A', 'task'], ['Q', 'question'], ['R', 'question'], ['W', 'architecture'], ['N', 'architecture']]);
+  // The task waits for an open question, and nothing is approved yet.
+  expect(page.atlas!.nodes.map(n => `${n.status} ${n.state}`)).toEqual(['todo To do', 'blocked Waiting', 'blocked Open', 'blocked Open', 'todo Awaiting review', 'todo Awaiting review']);
+  const edges = (drawn: boolean) => page.atlas!.edges.filter(e => e.drawn === drawn).map(e => `${e.from} ${e.label} ${e.to}`);
+  // A task that names no outcome belongs to the objective, a part sits below its whole, and the objective raises a question no task waits for.
+  expect(edges(true)).toEqual(['O Needs A', 'A Starts after Q', 'Q Affects W', 'W Contains N', 'O Raises R']);
+  // A link that only describes the design is listed with its records.
+  expect(edges(false)).toEqual(['W Reads N']);
   expect(page.selected.record.id).toBe('Q');
   expect(page.items).toEqual([]);
 });

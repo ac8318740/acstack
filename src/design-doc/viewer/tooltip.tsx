@@ -99,5 +99,8 @@ export function AppTooltipLayer() {
       else target.removeAttribute('aria-describedby');
     };
   }, [target, id]);
-  return target ? createPortal(<div ref={tip} id={id} role="tooltip" className="ui-tooltip" style={{ position: 'fixed', ...position }} onPointerEnter={() => keepOpen.current()} onPointerLeave={() => leave.current()}>{target.dataset.tooltip}</div>, document.body) : null;
+  return target ? createPortal(<div ref={tip} id={id} role="tooltip" className="ui-tooltip" style={{ position: 'fixed', ...position }} onPointerEnter={() => keepOpen.current()} onPointerLeave={() => leave.current()}>{target.dataset.tooltip}
+    {/* Quieter lines under the message: a fact about the target, which `data-tooltip-mark="flag"` starts with its corner flag, then how to use it. */}
+    {target.dataset.tooltipNote && <small data-mark={target.dataset.tooltipMark}>{target.dataset.tooltipNote}</small>}
+    {target.dataset.tooltipHint && <small>{target.dataset.tooltipHint}</small>}</div>, document.body) : null;
 }

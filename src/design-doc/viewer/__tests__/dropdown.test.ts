@@ -27,12 +27,12 @@ function elements(node: ReactNode): ReactElement<Props>[] {
   if (!isValidElement<Props>(node)) return [];
   return [node, ...Children.toArray(node.props.children).flatMap(elements)];
 }
-function harness() {
+function harness(filter?: string) {
   vi.stubGlobal('document', { body: {} });
   let value = 'a';
   const changed = vi.fn((next: string) => { value = next; });
   const options = [{ value: 'a', label: 'Apple' }, { value: 'b', label: 'Banana' }, { value: 'c', label: 'Cherry' }];
-  const tree = () => { hooks.cursor = 0; hooks.effects = []; return elements(Dropdown({ label: 'Fruit', value, options, onChange: changed })); };
+  const tree = () => { hooks.cursor = 0; hooks.effects = []; return elements(Dropdown({ label: 'Fruit', value, options, onChange: changed, filter })); };
   const trigger = () => tree().find(node => node.props.role === 'combobox')!;
   const focus = vi.fn();
   trigger().props.ref!.current = { focus, closest: () => null, contains: (target: unknown) => target === 'trigger' };
@@ -119,4 +119,33 @@ it('flips above a low trigger and clamps long menus within narrow viewports', ()
   expect(dropdownPosition({ left: 980, top: 650, bottom: 690, width: 300 }, 600, { width: 1024, height: 720 })).toEqual({ left: 716, top: 366, width: 300, maxHeight: 280 });
   const small = dropdownPosition({ left: 4, top: 50, bottom: 90, width: 300 }, 600, { width: 220, height: 400 });
   expect(small).toEqual({ left: 8, top: 94, width: 204, maxHeight: 280 });
+});
+
+it('narrows the options as the reader types in the filter, and Enter chooses the first match', () => {
+  const h = harness('Find fruit');
+  h.trigger().props.onClick!();
+  const input = () => h.tree().find(node => node.type === 'input')! as unknown as ReactElement<{ onChange: (event: unknown) => void; onKeyDown: (event: unknown) => void }>;
+  input().props.onChange({ target: { value: 'AN' } });
+  expect(h.tree().filter(node => node.props.role === 'option')).toHaveLength(1);
+  input().props.onKeyDown({ key: 'Enter', preventDefault: vi.fn(), stopPropagation: vi.fn() });
+  expect(h.changed).toHaveBeenLastCalledWith('b');
+  expect(h.trigger().props['aria-expanded']).toBe(false);
+});
+
+it('shows each option\'s note and lets the filter find options by it, plural or not', () => {
+  vi.stubGlobal('document', { body: {} });
+  const options = [{ value: 'a', label: 'Save a receipt', note: 'Task' }, { value: 'b', label: 'Resume exports', note: 'Objective' }, { value: 'c', label: 'Task list', note: 'Code file' }];
+  const tree = () => { hooks.cursor = 0; hooks.effects = []; return elements(Dropdown({ label: 'Record', value: 'a', options, onChange: vi.fn(), filter: 'Find' })); };
+  tree().find(node => node.props.role === 'combobox')!.props.onClick!();
+  const rows = () => tree().filter(node => node.props.role === 'option').map(node => elements(node).filter(part => part.type === 'span' || part.type === 'small').map(part => part.props.children));
+  expect(rows()[0]).toEqual(['Save a receipt', 'Task']);
+  const type = (value: string) => (tree().find(node => node.type === 'input')! as unknown as ReactElement<{ onChange: (event: unknown) => void }>).props.onChange({ target: { value } });
+  type('tasks');
+  expect(rows().map(row => row[0])).toEqual(['Save a receipt']);
+  type('task');
+  expect(rows().map(row => row[0])).toEqual(['Save a receipt', 'Task list']);
+  type('s');
+  expect(rows().map(row => row[0])).toEqual(['Save a receipt', 'Resume exports', 'Task list']);
+  type('zz');
+  expect(rows()).toEqual([]);
 });

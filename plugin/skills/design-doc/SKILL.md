@@ -26,11 +26,12 @@ Write `design` records, one `view` per page. Omit a page the change does not aff
 | Overview (`overview`) | One record: today's problem, the change, who benefits, the main cost, what is excluded | Say what they are approving after reading only this |
 | Flows (`flow`, `step`) | One `flow` with its `example`. Two to nine `step` records with `home` set to the flow, `after` for order, `from` and `to` naming components, what it `carries`, the `outcome`, and `exceptions` on each step that can fail | Follow the story from step titles alone, including one failure |
 | Architecture (`architecture`) | One record per component: `role` (`person`, `application`, `component`, `store`, `external-system`), its responsibility in `summary`, and `connections` with a verb-led `label`. Put a part inside its application with `home` | Say which part owns each rule and where it runs |
-| Code structure (`code`) | One record per affected module: full `path`, responsibility, `interfaces` with their `results`, `failures`, and `references` to the components and steps it serves | Say which file owns each rule without opening it |
+| Code structure (`code`) | One record per affected module: full `path`, responsibility in a one-line `summary` (the page lists it beside the path; a `path` ending in `/` describes a folder), `interfaces` with their `results`, `failures`, and `references` to the components and steps it serves | Say which file owns each rule without opening it |
 
 - Give an `application` its `platform` and `technology`, and an `external-system` its `platform` (who provides it). Give a `store` all three plus `place`, and lay out its `tables` (columns with `type`, `key`, `references`) or `objects` (`path`, `format`, `holds`). Explain access separately from hosting
 - Declare a connection once, on the component that acts. Its reverse is a second connection. Nesting already connects a part to its application
 - Mark what differs from today with `change` (`added`, `changed`, `removed`). For `changed`, say in `before` what it does today
+- Name every record that has a `change` in the `implements` of the task that makes the change. A task that names its whole or one of its parts does not count
 - Use `references` for secondary links and `variants` for alternatives. Put an open choice in a `question` with `affects`. Never invent behavior to pass the check
 
 For example, exports should resume after the last batch the warehouse saved:
@@ -52,7 +53,9 @@ For example, exports should resume after the last batch the warehouse saved:
  {"kind":"design","view":"step","id":"S2","home":"F","after":["S1"],"title":"Send batches 7 to 10","from":"W","to":"DB",
   "carries":"Orders 601 to 1,000 under the original export ID","outcome":"All 1,000 orders are saved once."},
  {"kind":"design","view":"code","id":"C","title":"Resume logic","path":"shop/src/export/worker.ts","references":["W","S2"],
-  "summary":"Chooses the next batch from the last receipt.","failures":"Reports the batch it stopped at when the connection drops."}]
+  "summary":"Chooses the next batch from the last receipt.","failures":"Reports the batch it stopped at when the connection drops."},
+ {"kind":"task","id":"T1","title":"Resume from the last receipt","implements":["W"],
+  "check":"Stop an export after batch 6, restart it, and count 1,000 orders saved once."}]
 ```
 
 Send these as `items` in a `create` or `edit` request. Then send `{"op":"check"}` and fix every gap it lists. A gap blocks approval. If one needs a decision or evidence, add a `question` and call the design a draft.

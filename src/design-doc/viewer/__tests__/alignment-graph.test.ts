@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AlignmentPackSchema } from '../../packs.js';
 import { designDocToPack } from '../../doc.js';
 import { EX, exampleDesign } from '../../../test-project.js';
-import { buildDiagram, CARD_WIDTH, diagramBounds, edgePath, fitViewport, initialExpandedGroups, projectDiagram, reconcileSelection, wrapLabel } from '../alignment-graph.js';
+import { buildDiagram, CARD_WIDTH, diagramBounds, edgePath, fitViewport, initialExpandedGroups, neighbour, projectDiagram, reconcileSelection, wrapLabel } from '../alignment-graph.js';
 import { scoreDiagram } from './layout-fixtures.js';
 
 const node = (id: string, groupId: string) => ({ id, groupId, label: `Item ${id}`, summary: `Summary ${id}` });
@@ -260,4 +260,24 @@ describe('fitting the view', () => {
     expect(view.x + 200 * view.zoom).toBeLessThanOrEqual(430);
     expect(view.x - 30).toBeCloseTo(430 - (view.x + 200 * view.zoom));
   });
+});
+
+it('moves an arrow key to the nearest card in that direction', () => {
+  const card = (id: string, x: number, y: number, height = 80) => ({ id, x, y, width: 300, height });
+  // A top row of three, the middle one taller, then one card below the left and one far below the middle.
+  const top = card('top', 400, 0), left = card('left', 0, 200), middle = card('middle', 400, 200, 240), right = card('right', 800, 200);
+  const under = card('under', 0, 500), deep = card('deep', 400, 900);
+  const cards = [top, left, middle, right, under, deep];
+  const go = (from: typeof top, key: string) => neighbour(cards, from, key)?.id;
+  expect(go(top, 'ArrowDown')).toBe('middle');
+  expect(go(left, 'ArrowRight')).toBe('middle');
+  expect(go(middle, 'ArrowRight')).toBe('right');
+  // The taller card beside it overlaps its row, so it is not below; the card in line wins over a nearer one to the side.
+  expect(go(left, 'ArrowDown')).toBe('under');
+  expect(go(middle, 'ArrowDown')).toBe('deep');
+  expect(go(right, 'ArrowUp')).toBe('top');
+  expect(go(under, 'ArrowUp')).toBe('left');
+  expect(go(top, 'ArrowUp')).toBeUndefined();
+  expect(go(right, 'ArrowRight')).toBeUndefined();
+  expect(go(top, 'Enter')).toBeUndefined();
 });

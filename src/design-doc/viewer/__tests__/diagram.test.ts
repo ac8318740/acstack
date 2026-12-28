@@ -268,10 +268,9 @@ it('activates focused node and edge wrappers with Enter or Space, not nested con
     expect(press(key, new Target(false, 'item:app'))).not.toHaveBeenCalled();
     expect(onSelect).not.toHaveBeenCalled();
   }
-  // Arrows move the view without selecting; with Ctrl they stay free for the page's navigation.
+  // Arrows move focus between cards without moving the view or selecting; with Ctrl they stay free for the page's navigation.
   expect(press('ArrowDown', new Target(true, 'item:app'))).toHaveBeenCalledOnce();
-  expect(setViewport).toHaveBeenLastCalledWith({ x: 10, y: -60, zoom: 1 });
-  setViewport.mockClear();
+  expect(setViewport).not.toHaveBeenCalled();
   expect(press('ArrowDown', new Target(true, 'item:app'), { ctrlKey: true })).not.toHaveBeenCalled();
   expect(setViewport).not.toHaveBeenCalled();
   expect(onSelect).not.toHaveBeenCalled();

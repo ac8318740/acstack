@@ -1,10 +1,10 @@
-import { useCallback, useMemo, useState, type CSSProperties } from 'react';
+import { useCallback, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
 import type { AlignmentGraph, AlignmentNode } from '../packs.js';
 import { DESIGN_ROOT_GROUP } from '../review-protocol.js';
 import { buildDiagram, diagramBounds, projectDiagram, type Diagram as Layout, type MeasuredGeometry } from './alignment-graph.js';
 import { Diagram, MeasureDiagram } from './diagram.js';
-import { count, every, Frame, only, Refs, Rows, Table, type Design, type DesignPage } from './map-design.js';
+import { count, every, Frame, only, Refs, Rows, Table, type Design, type DesignPage, type Select } from './map-design.js';
 
 type Component = Extract<Design, { view: 'architecture' }>;
 const container = (id: string) => `design:container:${id}`;
@@ -72,6 +72,27 @@ function Canvas({ page, selected, select }: Parameters<DesignPage['Figure']>[0])
   const content = JSON.stringify(every(page, 'architecture'));
   const records = useMemo(() => JSON.parse(content) as Component[], [content]);
   const graph = useMemo(() => systemGraph(page.name, records), [page.name, records]);
+  const used = Object.entries(roles).filter(([role]) => records.some(r => r.role === role));
+  return <GraphCanvas label="Architecture" graph={graph} phase={page.before ? 0 : 1} selected={selected} select={select}>
+    <figcaption><dl className="roleKey">{used.map(([role, [label, meaning]]) => <div key={role} data-role={role}><dt>{label}</dt><dd>{meaning}</dd></div>)}</dl></figcaption>
+  </GraphCanvas>;
+}
+
+/**
+ * A graph on the shared canvas, in a figure that can fill the page. A card or a frame selects the record it stands for.
+ * While a changed graph is laid out, the previous drawing stays on screen.
+ */
+export function GraphCanvas({ className = '', label, graph, phase = 1, selected, select, start, reveal, controls, children }: {
+  className?: string; label: string; graph: AlignmentGraph; /** 0 draws the system before the change. */ phase?: number; selected?: string; select: Select;
+  /** The record the first view shows at reading size when the whole graph would be too small to read. */
+  start?: string;
+  /** A record to bring into view. The canvas moves once for each new object. */
+  reveal?: { id: string };
+  /** Drawn above the canvas, such as filters. */
+  controls?: ReactNode;
+  /** Drawn below the canvas, such as a key. */
+  children?: ReactNode;
+}) {
   const [expanded, setExpanded] = useState(() => graph.groups.map(group => group.id));
   const key = `${[...expanded].sort().join('|')}:business`;
   const projection = useMemo(() => projectDiagram(graph, expanded), [graph, expanded]);
@@ -79,23 +100,26 @@ function Canvas({ page, selected, select }: Parameters<DesignPage['Figure']>[0])
   const measure = useCallback((geometry: MeasuredGeometry) => {
     void buildDiagram(graph, expanded, geometry).then(layout => setBuilt({ graph, key, layout }), () => setBuilt({ graph, key, layout: null }));
   }, [graph, expanded, key]);
-  const current = built?.graph === graph ? built : undefined;
-  const bounds = current?.layout && diagramBounds(current.layout);
-  const used = Object.entries(roles).filter(([role]) => records.some(r => r.role === role));
-  /** The canvas names a card or a frame; either one selects the component it stands for. */
-  function pick(id: string | null, panel?: 'review') {
+  const bounds = built?.layout && diagramBounds(built.layout);
+  /** The canvas names a card or a frame; either one selects the record it stands for. */
+  function pick(id: string | null, panel?: 'comments') {
     const target = id?.startsWith('item:') ? id.slice(5) : id?.startsWith(`group:${container('')}`) ? id.slice(container('').length + 6) : undefined;
     if (target) select(target, panel);
   }
+  const visible = (id?: string) => id && built?.layout ? built.layout.nodeToVisible[id] : undefined;
+  // The same object until the request or the card that stands for the record changes, so a redraw does not move the canvas again.
+  const shown = visible(reveal?.id);
+  const revealed = useMemo(() => shown ? { id: shown } : undefined, [reveal, shown]);
   // Filling the page, the canvas takes the wheel; inside the page, the wheel keeps scrolling the page.
-  return <Frame className="architecture" label="Architecture">{full => <>
-    {current?.key !== key && <div className="systemCanvas measuring"><MeasureDiagram diagram={projection} zoom="business" onMeasured={measure} /></div>}
+  return <Frame className={`architecture ${className}`} label={label}>{full => <>
+    {controls}
+    {(built?.graph !== graph || built.key !== key) && <div className="systemCanvas measuring"><MeasureDiagram diagram={projection} zoom="business" onMeasured={measure} /></div>}
     <div className="systemCanvas" style={bounds ? { '--w': bounds.width, '--h': bounds.height } as CSSProperties : undefined}>
-      {current?.layout === null && <div role="alert">Could not draw the architecture.</div>}
-      {current?.layout && <ReactFlowProvider><Diagram inline wheel={full} diagram={current.layout} layoutKey={current.key} phase={page.before ? 0 : 1}
-        selected={selected ? current.layout.nodeToVisible[selected] ?? null : null} expanded={expanded} setExpanded={setExpanded}
-        zoom="business" setZoom={() => {}} onSelect={id => pick(id)} onAnnotate={id => pick(id, 'review')} commentCounts={new Map()} /></ReactFlowProvider>}
+      {built?.layout === null && <div role="alert">Could not draw {label}.</div>}
+      {built?.layout && <ReactFlowProvider><Diagram inline wheel={full} diagram={built.layout} layoutKey={built.key} phase={phase}
+        selected={visible(selected) ?? null} focusId={visible(start)} reveal={revealed} expanded={expanded} setExpanded={setExpanded}
+        zoom="business" setZoom={() => {}} onSelect={id => pick(id)} onAnnotate={id => pick(id, 'comments')} commentCounts={new Map()} /></ReactFlowProvider>}
     </div>
-    <figcaption><dl className="roleKey">{used.map(([role, [label, meaning]]) => <div key={role} data-role={role}><dt>{label}</dt><dd>{meaning}</dd></div>)}</dl></figcaption>
+    {children}
   </>}</Frame>;
 }

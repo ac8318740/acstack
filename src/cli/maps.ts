@@ -94,9 +94,14 @@ export function execute(project: string, name: string, input: unknown) {
   }, action !== 'accept-edits' && action.op === 'create' ? action.items : undefined, action !== 'accept-edits' && 'peer' in action ? action.peer : undefined);
 }
 
-// Every field that points at another record, with the words that describe the link. A connection or a use carries its own label.
-const linkFields = { requiredFor: 'Required for', start: 'Starts after', finish: 'Finishes after', references: 'Refers to', implements: 'Implements',
-  affects: 'Affects', after: 'Comes after', coveredBy: 'Covered by', home: 'Part of', from: 'Goes from', to: 'Goes to', connections: '', uses: '' };
+// Every field that points at another record, with the words that read down the Map from the record drawn above. A connection or a use carries its own label.
+const linkFields = { start: 'Starts after', finish: 'Finishes after', references: 'Refers to', implements: 'Implements',
+  affects: 'Affects', after: 'Comes before', coveredBy: 'Covered by', home: 'Contains', from: 'Goes from', to: 'Goes to', connections: '', uses: '' };
+// These fields name the record drawn above: a part names its whole, and a step names the step before it.
+const namesAbove = new Set(['home', 'after']);
+// The links that place a record on the Map: what the work needs, waits for, and builds, and the whole each part belongs to.
+// The other links describe the design itself, which its own pages draw.
+const placing = new Set(['requiredFor', 'start', 'finish', 'affects', 'implements', 'home']);
 
 export function workspace(project: string, name: string, params: URLSearchParams) {
   return transaction(project, name, null, map => {
@@ -146,14 +151,33 @@ export function workspace(project: string, name: string, params: URLSearchParams
     // A Design page draws all of its records, whichever one is selected, and names records from the other pages.
     const figure = tab === 'design' || (tab === 'item' && selected.kind === 'design') ? all.flatMap(r => r.kind === 'design' ? [show(r)] : []) : [];
     const decisions = figure.length ? all.filter(r => r.kind === 'question' && !verified(map, r.id, undefined, memo)).map(({ id, title }) => ({ id, title })) : [];
-    // The full map: every record as written and every link a record declares. shortcut: sends and draws all records at once, page it when maps pass a few hundred records.
-    const atlas = tab === 'map' ? {
-      nodes: all.map(r => ({ id: r.id, title: r.title, type: r.kind === 'design' ? r.view : r.kind })),
-      edges: all.flatMap(r => Object.entries(linkFields).flatMap(([field, label]) => [(r as Record<string, unknown>)[field] ?? []].flat()
-        .map(to => typeof to === 'string' ? { from: r.id, to, label, field } : { from: r.id, ...(to as { to: string; label: string }), field })
-        .map(({ from, to, label, field }) => ({ from, to, label, field })))),
-    } : undefined;
-    return { name, design, views, figure, decisions, atlas, revision: map.revision, external: map.external, closed: map.state.closed, selected: show(selected),
+    // The Map page: every record and every link, each link from the record above to the record below.
+    // A link is `drawn` when it places a record; the rest are listed with the record.
+    // What an outcome needs includes the records that name no outcome and so belong to the objective.
+    // shortcut: sends and draws all records at once, page it when maps pass a few hundred records.
+    let atlas;
+    if (tab === 'map') {
+      const edges = [...[...map.children].flatMap(([from, needs]) => needs.map(to => ({ from, to, label: 'Needs', field: 'requiredFor' }))),
+        ...all.flatMap(r => Object.entries(linkFields).flatMap(([field, label]) => [(r as Record<string, unknown>)[field] ?? []].flat()
+          .map(named => typeof named === 'string' ? { to: named, label } : named as { to: string; label: string })
+          .map(({ to, label }) => namesAbove.has(field) ? { from: to, to: r.id, label, field } : { from: r.id, to, label, field })))]
+        .map(edge => ({ ...edge, drawn: placing.has(edge.field) }));
+      // Work traces up to the objective through what each outcome needs, and the viewer hangs design records from their Design pages.
+      // That leaves a question no task waits for, which the objective raises.
+      const placed = new Set(edges.flatMap(edge => edge.drawn ? [edge.to] : []));
+      for (const r of all) if (r.kind === 'question' && !placed.has(r.id)) edges.push({ from: map.root, to: r.id, label: 'Raises', field: 'objective', drawn: true });
+      // Each record's state in a word, and the status the Map fills its card with.
+      const state = (r: typeof all[number]): ['todo' | 'in-progress' | 'done' | 'blocked', string] =>
+        r.kind === 'design' ? reviewState(map, r).approved ? ['done', 'Approved'] : ['todo', 'Awaiting review']
+          : verified(map, r.id, undefined, memo) ? ['done', r.kind === 'question' ? 'Answered' : 'Done']
+            : r.kind === 'question' ? ['blocked', 'Open']
+              : r.kind === 'task' && map.state.claims[r.id] ? ['in-progress', 'In progress']
+                : r.kind === 'task' && blockers(map, r).length ? ['blocked', 'Waiting'] : ['todo', 'To do'];
+      atlas = { nodes: all.map(r => { const [status, label] = state(r); return { id: r.id, title: r.title, type: r.kind === 'design' ? r.view : r.kind, status, state: label }; }), edges };
+    }
+    // Every record with comments, so the drawer can list them across the map.
+    const threads = all.flatMap(r => { const comments = map.state.reviews[r.id]?.comments; return comments?.length ? [{ id: r.id, title: r.title, comments }] : []; });
+    return { name, design, views, figure, decisions, atlas, threads, revision: map.revision, external: map.external, closed: map.state.closed, selected: show(selected),
       outcomes: outcomes.length, proven: outcomes.filter(r => verified(map, r.id, undefined, memo)).length,
       objective: lookup(map, map.root), total: tasks.length, done: tasks.length - pending.length, effort, count: tab === 'item' ? related.length : matches.length, items,
       remainingHours: pending.every(r => r.estimate) ? pending.reduce((sum, r) => sum + r.estimate!, 0) : null,

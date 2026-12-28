@@ -47,13 +47,17 @@ export const item: z.ZodType<Item, z.ZodTypeDef, unknown> = z.unknown().transfor
 export type Graph = ReturnType<typeof graph>;
 /** What a design record still lacks before a reviewer can judge it; each entry starts with the record's ID. Empty for other kinds. */
 export function designGaps(map: Pick<Graph, 'items' | 'backlinks'>, r: Item): string[] {
-  if (r.kind !== 'design' || r.change === 'removed') return [];
+  if (r.kind !== 'design') return [];
   const gaps: string[] = [];
   const need = (ok: unknown, message: string) => { if (!ok) gaps.push(`${r.id}: ${message}`); };
   const design = (key?: string) => { const found = key ? map.items.get(key) : undefined; return found?.kind === 'design' ? found : undefined; };
   const users = (map.backlinks.get(r.id) ?? []).flatMap(key => design(key) ?? []);
   const parts = users.filter(u => u.home === r.id);
   const inside = (child: string, ancestor: string) => { for (let at = design(child)?.home; at; at = design(at)?.home) if (at === ancestor) return true; return false; };
+  // A change the design promises needs work that makes it: a task that names this record, not one that names its whole or a part.
+  const built = (map.backlinks.get(r.id) ?? []).some(key => { const task = map.items.get(key); return task?.kind === 'task' && task.implements?.includes(r.id); });
+  need(!r.change || built, `it is marked ${r.change}, but no task in the Plan makes this change, so name it in the task that does (implements on that task)`);
+  if (r.change === 'removed') return gaps;
   need(r.change !== 'changed' || r.before, 'it is marked changed, so say what it does today (before)');
   if (r.view === 'flow') {
     need(parts.length > 1, 'add at least two steps');
