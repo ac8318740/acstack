@@ -1,4 +1,4 @@
-import type { AlignmentEdge, AlignmentNode, AlignmentPack, DesignFlow, DesignGoal, FlowStep, PlanItem } from '../packs.js';
+import type { AlignmentEdge, AlignmentNode, AlignmentPack, DesignFlow, DesignSection, FlowStep, PlanItem } from '../packs.js';
 import { workflowOrder } from '../workflow-order.js';
 import type { Diagram } from './alignment-graph.js';
 
@@ -40,7 +40,7 @@ export function findStep(pack: AlignmentPack, id: string): { flow: NonNullable<N
   return undefined;
 }
 
-/** Where a prose link `[text](#id)` goes: the root, element, step, plan item, goal, or question; undefined when nothing has the id. */
+/** Where a prose link `[text](#id)` goes: the root, element, step, plan item, section, or question; undefined when nothing has the id. */
 export function resolveLink(id: string, pack: AlignmentPack): Route | undefined {
   const doc = pack.designDocument;
   if (doc?.id === id) return { tab: 'overview' };
@@ -48,7 +48,7 @@ export function resolveLink(id: string, pack: AlignmentPack): Route | undefined 
   if (findStep(pack, id)) return { tab: 'workflow', id };
   if (doc?.flows?.some(flow => flow.id === id)) return { tab: 'workflow', id };
   if (doc?.plan?.some(item => item.id === id)) return { tab: 'plan', id };
-  if (doc?.goals?.some(goal => goal.id === id)) return { tab: 'overview', id };
+  if (doc?.sections?.some(section => section.id === id)) return { tab: 'overview', id };
   if (doc?.questions?.some(question => question.id === id)) return { tab: 'review', id };
   if (pack.graph.edges.some(edge => edge.id === id)) return { tab: 'architecture', id: pack.graph.edges.find(edge => edge.id === id)!.fromNodeId };
   return undefined;
@@ -69,7 +69,7 @@ export function linkLabel(id: string, pack: AlignmentPack): string {
     ?? findStep(pack, id)?.step.title
     ?? doc?.flows?.find(flow => flow.id === id)?.name
     ?? doc?.plan?.find(item => item.id === id)?.title
-    ?? doc?.goals?.find(goal => goal.id === id)?.label
+    ?? doc?.sections?.find(section => section.id === id)?.label
     ?? doc?.questions?.find(question => question.id === id)?.question
     ?? pack.graph.groups.find(group => group.id === id)?.label
     ?? id;
@@ -140,7 +140,7 @@ export function stepBacklinks(step: FlowStep, pack: AlignmentPack) {
 }
 
 /** A plan item's target and the ids blocking it: plan items in pack order, then anything else (an element, say). */
-export function planBacklinks(item: PlanItem, pack: AlignmentPack) {
+export function planBacklinks(item: PlanItem, pack: { designDocument?: { plan?: PlanItem[] } }) {
   const plan = (pack.designDocument?.plan ?? []).map(other => other.id);
   return { answers: item.answers, blockers: [...plan.filter(id => item.blockedBy.includes(id)), ...item.blockedBy.filter(id => !plan.includes(id))] };
 }
@@ -174,7 +174,7 @@ export type Page = {
   change?: AlignmentNode['change'];
   pack?: AlignmentPack;
   document?: AlignmentPack['designDocument'];
-  goal?: DesignGoal;
+  section?: DesignSection;
   task?: PlanItem;
   flow?: DesignFlow;
   flowStep?: FlowStep;
@@ -196,10 +196,9 @@ export function buildPages(pack: AlignmentPack): Map<string, Page> {
     pages.set(page.id, { ...page, children: [] });
   }
   const { designDocument: document, graph, workflows, structure, summaries } = pack;
-  add({ id: 'brief', title: 'Design brief', summary: document?.summary ?? '', document, pack });
-  const goals = new Set(document?.goals?.map(goal => goal.id));
-  for (const goal of document?.goals ?? []) {
-    add({ id: goal.id, title: goal.label, summary: goal.summary, parent: goal.parent && goals.has(goal.parent) ? goal.parent : 'brief', goal });
+  add({ id: 'brief', title: 'Overview', summary: document?.summary ?? '', document, pack });
+  for (const section of document?.sections ?? []) {
+    add({ id: section.id, title: section.label, summary: section.summary, parent: section.parent ?? 'brief', section });
   }
   if (workflows?.length || document?.flows?.length) add({ id: 'workflows', title: 'Flows', summary: summaries?.workflows ?? '' });
   add({ id: 'architecture', title: 'Architecture', summary: summaries?.architecture ?? '' });

@@ -1,16 +1,13 @@
 import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import { ArchitectureLink } from './architecture-preview.js';
 import { codePath, present, references, stepElements, type Page } from './doc-model.js';
-import type { AlignmentNode, DesignGoal, DesignTable, FlowStep } from '../packs.js';
+import type { AlignmentNode, DesignSection, DesignTable, FlowStep } from '../packs.js';
 import { SidebarMarkdown } from './sidebar-markdown.js';
 
-export const goalStatus = { todo: 'To do', 'in-progress': 'In progress', done: 'Done' };
-
-export function GoalDetail({ goal }: { goal: DesignGoal }) {
-  return <>
-    {goal.hypothesis && <section><h2>Why this matters</h2><div className="markdown" data-annotate-type="task" data-annotate-id={goal.id}><SidebarMarkdown hideImages>{goal.hypothesis}</SidebarMarkdown></div></section>}
-    {goal.doneWhen && <section><h2>How to verify it</h2><div className="markdown" data-annotate-type="task" data-annotate-id={goal.id}><SidebarMarkdown hideImages>{goal.doneWhen}</SidebarMarkdown></div></section>}
-  </>;
+export function SectionDetail({ section }: { section: DesignSection }) {
+  return section.detail && <div className="markdown" data-annotate-type="task" data-annotate-id={section.id}>
+    <SidebarMarkdown hideImages>{section.detail}</SidebarMarkdown>
+  </div>;
 }
 
 export function StepDetail({ step }: { step: FlowStep }) {

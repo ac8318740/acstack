@@ -6,7 +6,7 @@ import { SidebarMarkdown } from './sidebar-markdown.js';
 import { reconcileSelection, type Diagram } from './alignment-graph.js';
 import { type Annotation, diagramId, labelOf, pack, targetLabel } from './pack.js';
 import { findStep } from './doc-model.js';
-import { GoalDetail, StepDetail } from './doc-views.js';
+import { SectionDetail, StepDetail } from './doc-views.js';
 import { DesignApproval, ElementLock, useDesignReview } from './design-approval.js';
 import { DesignQuestions, type AnswerDraft } from './design-questions.js';
 import { questionScopeForSelection, questionsForScope } from './question-targets.js';
@@ -54,12 +54,12 @@ export function Details({
 
   if (kind === 'step' || kind === 'task') {
     const step = kind === 'step' ? findStep(pack, refId)?.step : undefined;
-    const goal = kind === 'task' ? pack.designDocument?.goals?.find(item => item.id === refId) : undefined;
-    const summary = kind === 'task' && (goal?.summary ?? pack.designDocument?.plan?.find(item => item.id === refId)?.summary);
+    const section = kind === 'task' ? pack.designDocument?.sections?.find(item => item.id === refId) : undefined;
+    const summary = kind === 'task' && (section?.summary ?? pack.designDocument?.plan?.find(item => item.id === refId)?.summary);
     return <section className="section">
       <h2>{targetLabel({ type: kind, id: refId })}</h2>
       {summary && <p data-annotate-type="task" data-annotate-id={refId}>{summary}</p>}
-      {goal && <GoalDetail goal={goal} />}
+      {section && <SectionDetail section={section} />}
       {step && <StepDetail step={step} />}
     </section>;
   }

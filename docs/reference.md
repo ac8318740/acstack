@@ -75,7 +75,9 @@ Run `/acstack:learn` for an open review or name a problem, such as `/acstack:lea
 
 ### How the CLI stores a map
 
-A map's storage, called a tracker, provides four operations: create, read, update, and list. The CLI builds everything else on them.
+[Record maps](workflows.md#start-a-record-map) store editable JSON under `maps/<name>/records/`. The shared project folder holds private claims, generations, approval authority, recovery journals, and a rebuildable index under `coordination/`. Back up the records and private state together. Never publish the coordination folder. A local checkout on another machine does not share ownership.
+
+Legacy maps keep their original tracker until you explicitly import a copy:
 
 - The GitHub tracker keeps one issue per node
     - The first line of each issue body carries all of that node's edges, so one call reads the whole map

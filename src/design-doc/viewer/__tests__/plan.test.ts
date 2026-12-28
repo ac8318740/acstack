@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import type { AlignmentPack, PlanItem } from '../../packs.js';
-import { dependencyLayout, PlanCanvas, PlanDocument } from '../plan.js';
+import { dependencyLayout, PlanCanvas, PlanDocument, timeline } from '../plan.js';
 
 const plan: PlanItem[] = [
   { id: 'api', title: 'Build API', kind: 'work', answers: 'server', status: 'done', estimate: 8, blockedBy: [], critical: false },
@@ -12,13 +12,14 @@ const plan: PlanItem[] = [
 ];
 const pack = {
   graph: { nodes: [{ id: 'server', label: 'Server' }] },
-  designDocument: { rootId: '001', goals: [{ id: 'launch', label: 'Launch' }], plan },
+  designDocument: { rootId: '001', sections: [{ id: 'launch', label: 'Launch' }], plan },
 } as unknown as AlignmentPack;
 const render = (view: typeof PlanDocument, id: string) => renderToStaticMarkup(createElement(view, { pack, active: { id } }));
 
-it('groups tasks by goal without losing element work or counting decisions as completed work', () => {
+it('groups tasks by section without losing element work or counting decisions as completed work', () => {
   const html = render(PlanDocument, 'plan');
-  expect(html.match(/Build client/g)).toHaveLength(1);
+  expect(html.match(/href="#web"/g)).toHaveLength(1);
+  expect(html).toContain('Depends on: Build client, Choose region, Server, absent');
   expect(html).toContain('1 of 3 tasks done');
   expect(html).toContain('5 h left, 1 item not estimated');
   expect(html).toMatch(/href="#launch".*0 of 2 tasks done.*Build client.*Deploy.*href="#server">Server.*Build API.*Choose region/);
@@ -27,15 +28,39 @@ it('groups tasks by goal without losing element work or counting decisions as co
   expect(html).toContain('Still to decide');
 });
 
-it('keeps the task summary annotatable and links to its goal, dependencies, and dependents', () => {
+it('keeps the task summary annotatable and links to its section, dependencies, and dependents', () => {
   const html = render(PlanDocument, 'web');
   expect(html).toContain('data-annotate-type="task" data-annotate-id="web">Connect to the API.');
   expect(html).toMatch(/href="#launch".*href="#api".*href="#deploy"/);
   expect(render(PlanDocument, 'decide')).toContain('href="#brief"');
-  expect(html).toContain('Goal');
+  expect(html).toContain('Overview section');
   expect(render(PlanDocument, 'api')).toContain('Architecture');
   expect(html).toContain('3 h');
   expect(html).toContain('Critical path');
+});
+
+it('starts after the latest prerequisite, even out of order, and leaves unknown paths unscheduled', () => {
+  const [api, web, decide, deploy] = plan;
+  const join = { ...deploy, blockedBy: ['web', 'other'] };
+  const other = { ...web, id: 'other', estimate: 6 };
+  const { starts, duration } = timeline([join, other, web, api]);
+  expect([...starts.values()].sort((a, b) => a - b)).toEqual([0, 8, 8, 14]);
+  expect(starts.get('deploy')).toBe(14);
+  expect(duration).toBe(16);
+  expect(timeline([api, web, decide, deploy]).starts.has('deploy')).toBe(false);
+  expect(timeline([{ ...api, blockedBy: ['web'] }, web]).starts.size).toBe(0);
+  expect(timeline([{ ...api, estimate: 0.25 }]).unit).toBe('Minutes');
+  expect(timeline([{ ...api, estimate: 48 }]).unit).toBe('Days');
+  expect(timeline([{ ...api, estimate: 336 }]).unit).toBe('Weeks');
+});
+
+it('links the same items from Gantt and read-only Kanban', () => {
+  for (const view of [2, 3]) {
+    const html = renderToStaticMarkup(createElement(PlanDocument, { pack, active: { id: 'plan' }, view }));
+    for (const item of plan) expect(html).toContain(`href="#${item.id}"`);
+    expect(html).toContain(view === 2 ? 'Needs estimate' : 'Ready to start');
+    expect(html).not.toContain('draggable');
+  }
 });
 
 it('places parallel tasks between a shared prerequisite and convergence, once each', () => {

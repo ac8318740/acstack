@@ -191,11 +191,11 @@ project_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 # The config lives in the repository's project folder, which the CLI reports.
 has_frontend="false"
 acstack_cli="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/cli/bin/acstack.js"
-project_folder=""
+settings_file=""
 if [ -n "$project_root" ] && command -v node >/dev/null 2>&1; then
-  project_folder="$(node "$acstack_cli" project-data path 2>/dev/null || true)"
+  settings_file="$(node "$acstack_cli" project-data location settings 2>/dev/null || true)"
 fi
-if [ -n "$project_folder" ] && grep -q '^frontend:' "${project_folder}/project.yaml" 2>/dev/null; then
+if [ -n "$settings_file" ] && grep -q '^frontend:' "$settings_file" 2>/dev/null; then
   has_frontend="true"
 fi
 

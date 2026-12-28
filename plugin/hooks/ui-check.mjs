@@ -57,8 +57,10 @@ export async function blockReason(repo, files) {
   const r = await Promise.race([check(repo, { files }), late]);
   clearTimeout(timer);
   if (!r.findings.length && !r.review.length) return undefined;
-  return 'UI checks on the files changed this turn found the items below. Fix each finding, or tell the user ' +
-    'why it is intended. Judge each review item: fix it only if that clearly improves the UI. ' +
+  return 'UI checks on the files changed this turn found the items below. Each one may make the work look ' +
+    'unprofessional to the person using it, so look at the page and decide whether to update it before you ' +
+    'report the work as done. Fix each finding, or tell the user why it is intended. ' +
+    'Judge each review item: fix it only if that clearly improves the UI. ' +
     'If a finding is a false positive, offer to file it at https://github.com/ac8318740/acstack/issues (public: ' +
     'ask first, and include only a minimal made-up reproduction, no names, paths, or code from this project). ' +
     `This will not block again for these changes.\n${JSON.stringify({ findings: r.findings, review: r.review }, null, 1)}`;

@@ -175,7 +175,7 @@ check('sourceFindings flags a literal font-family, not a token or its definition
 
 // measure.js in headless Chrome.
 if (spawnSync(process.env.CHROME || 'google-chrome', ['--version']).status !== 0) {
-  skip += 10; console.log('  SKIP browser checks: no google-chrome (set CHROME to its path)');
+  skip += 14; console.log('  SKIP browser checks: no google-chrome (set CHROME to its path)');
 } else {
   const chrome = launchChrome();
   const tab = await chrome.tab();
@@ -186,6 +186,66 @@ if (spawnSync(process.env.CHROME || 'google-chrome', ['--version']).status !== 0
     const rules = async (scope) => [...new Set((await tab.evaluate(`acstackMeasure.run({scope: '${scope}'})`)).violations.map((v) => v.rule))].sort().join(' ');
     let got = await rules('#clean');
     check('no font-size tokens and Tailwind v4 --spacing: clean region stays clean', got === '', got);
+    // Use an odd size so Tailwind's half steps cannot mask the alias check.
+    await tab.evaluate(`document.body.insertAdjacentHTML('beforeend', '<style>.panel { --xl: 37px } .card { padding: var(--xl) }</style><div class="panel"><div class="card" id="scaled">Card</div></div><div id="raw" style="padding:37px">Other</div>')`);
+    got = await rules('#scaled');
+    check('spacing alias inherited from a component', got === '', got);
+    got = await rules('#raw');
+    check('a local alias does not excuse the same padding elsewhere', got === 'spacing', got);
+    await tab.evaluate(`document.body.insertAdjacentHTML('beforeend', '<div id="groups"><p style="margin:0">Summary</p><div><div><h2 style="margin:0 0 8px">Decisions</h2><a style="display:block;padding:16px 0">First question</a></div></div></div>')`);
+    got = await rules('#groups');
+    check('a heading that hugs the previous block instead of its first row is flagged', got.includes('heading-gap'), got);
+    await tab.evaluate(`document.querySelector('#groups h2').style.margin = '24px 0 0'`);
+    got = await rules('#groups');
+    check('a heading grouped with its first row passes', !got.includes('heading-gap'), got);
+    await tab.evaluate(`document.body.insertAdjacentHTML('beforeend', '<div id="tools" style="position:relative;padding-top:20px"><button style="position:absolute;top:0;right:0;width:32px;height:32px">X</button><div style="height:80px;border:1px solid #999">Canvas</div></div>')`);
+    got = await rules('#tools');
+    check('a control that a neighbouring box\'s border runs through is flagged', got.includes('straddle'), got);
+    await tab.evaluate(`document.querySelector('#tools').style.paddingTop = '40px'`);
+    got = await rules('#tools');
+    check('a control clear of the neighbouring box passes', !got.includes('straddle'), got);
+    await tab.evaluate(`document.querySelector('#tools button').style.top = '48px'`);
+    got = await rules('#tools');
+    check('a control inside the neighbouring box passes', !got.includes('straddle'), got);
+    await tab.evaluate(`document.body.insertAdjacentHTML('beforeend', '<div id="under" style="display:flex"><div style="width:100px;overflow:auto"><button style="width:160px;height:32px">Wide</button></div><div style="width:100px;height:80px;border:1px solid #999">Panel</div></div>')`);
+    got = await rules('#under');
+    check('a control scrolled under a neighbouring box passes', !got.includes('straddle'), got);
+    await tab.evaluate(`document.body.insertAdjacentHTML('beforeend', '<div id="icons">' + [26, 26, 32, 32, 44].map(n => '<button style="width:' + n + 'px;height:' + n + 'px;padding:0"><svg width="16" height="16"></svg></button>').join(' ') + '<button style="height:44px">Save</button></div>')`);
+    let sized = (await tab.evaluate(`acstackMeasure.run({scope: '#icons'})`)).violations.filter(f => f.rule === 'icon-size');
+    check('an icon button larger than the other icon buttons is flagged for review', sized.length === 1 && sized[0].judge && sized[0].actual === '44x44px', sized);
+    await tab.evaluate(`document.querySelectorAll('#icons button')[4].style.cssText = 'width:32px;height:32px;padding:0'`);
+    sized = (await tab.evaluate(`acstackMeasure.run({scope: '#icons'})`)).violations.filter(f => f.rule === 'icon-size');
+    check('icon buttons in sets of shared sizes pass, whatever size a text button is', sized.length === 0, sized);
+    await tab.evaluate(`document.body.insertAdjacentHTML('beforeend', '<div id="lines" style="display:flex"><div style="width:120px;padding-right:8px"><div style="height:41px;border-bottom:1px solid #999">Tabs</div></div><div style="flex:1"><div id="bar" style="height:36px;border-bottom:1px solid #999">Trail</div><button style="border:1px solid #999;height:30px">Go</button></div></div>')`);
+    got = await rules('#lines');
+    check('separator lines of neighbouring regions 5px apart are flagged', got.includes('near-line'), got);
+    await tab.evaluate(`document.querySelector('#bar').style.height = '41px'`);
+    got = await rules('#lines');
+    check('separator lines on one line pass, and a bordered control is not a separator', !got.includes('near-line'), got);
+    const barType = async () => (await tab.evaluate(`acstackMeasure.run({scope: '#lines'})`)).violations.filter((v) => v.rule === 'bar-type');
+    got = await barType();
+    check('bars on one line with one text size pass', got.length === 0, got);
+    await tab.evaluate(`document.querySelector('#bar').style.fontSize = '13px'`);
+    got = await barType();
+    check('bars on one line with different text sizes are flagged for a judge', got.length === 1 && got[0].judge === true && /#bar$/.test(got[0].selector) && /13px/.test(got[0].actual), got);
+    await tab.evaluate(`document.querySelector('#bar').style.fontSize = ''`);
+    await tab.evaluate(`document.querySelector('#bar').style.height = '80px'`);
+    got = await rules('#lines');
+    check('separator lines clearly apart pass', !got.includes('near-line'), got);
+    await tab.evaluate(`document.body.insertAdjacentHTML('beforeend', '<div id="reach" style="display:flex"><div style="width:120px;height:80px;padding:0 8px;border-right:1px solid #999"><div id="inset" style="height:36px;border-bottom:1px solid #999">Tabs</div></div><div style="flex:1"><div style="height:36px;border-bottom:1px solid #999">Trail</div></div></div>')`);
+    const reach = async () => (await tab.evaluate(`acstackMeasure.run({scope: '#reach'})`)).violations.filter((v) => v.rule === 'line-reach');
+    got = await reach();
+    check('a line stopping short of a vertical line the opposite line reaches is flagged for a judge', got.length === 1 && got[0].judge === true && /#inset$/.test(got[0].selector) && /8px short/.test(got[0].actual), got);
+    await tab.evaluate(`document.querySelector('#inset').style.margin = '0 -8px'`);
+    got = await reach();
+    check('lines that both reach the vertical line pass', got.length === 0, got);
+    await tab.evaluate(`document.body.insertAdjacentHTML('beforeend', '<div id="reachv" style="width:300px"><div style="height:80px;border-bottom:1px solid #999"><div style="width:100px;height:80px;border-right:1px solid #999">Above</div></div><div id="gap" style="padding-top:8px"><div id="short" style="width:100px;height:80px;border-right:1px solid #999">Below</div></div></div>')`);
+    const reachV = async () => (await tab.evaluate(`acstackMeasure.run({scope: '#reachv'})`)).violations.filter((v) => v.rule === 'line-reach');
+    got = await reachV();
+    check('a vertical line stopping short of a horizontal line the opposite line reaches is flagged for a judge', got.length === 1 && got[0].judge === true && /#short$/.test(got[0].selector) && /8px short of the horizontal line/.test(got[0].actual), got);
+    await tab.evaluate(`document.querySelector('#gap').style.padding = '0'`);
+    got = await reachV();
+    check('vertical lines that both reach the horizontal line pass', got.length === 0, got);
     got = await rules('#misaligned');
     check('a button 4px off its siblings\' top line is misaligned', got === 'misaligned', got);
     got = await rules('#icon-inset');

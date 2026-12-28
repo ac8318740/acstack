@@ -1,7 +1,7 @@
+import { channelLabel } from '../review-protocol.js';
 import type { AlignmentNode } from '../packs.js';
 
-const TYPES: Record<string, string> = { actor: 'Actor', component: 'Component', application: 'Application', service: 'Service', store: 'Store', 'external-system': 'External system' };
-const CHANNELS: Record<string, string> = { web: 'Web', mobile: 'Mobile', desktop: 'Desktop', cli: 'CLI', agent: 'Agent', email: 'Email', sms: 'SMS', voice: 'Voice' };
+const TYPES: Record<string, string> = { actor: 'Actor', person: 'Person', component: 'Component', application: 'Application', service: 'Service', store: 'Store', 'external-system': 'External system' };
 type Progress = NonNullable<AlignmentNode['progress']>;
 const STATUS: Record<Progress[number]['status'], string> = { todo: 'To do', 'in-progress': 'In progress', done: 'Done', blocked: 'Blocked' };
 
@@ -14,7 +14,7 @@ function overall(progress: Progress): Progress[number]['status'] {
 }
 
 export function ElementMetadata({ kind, channels, interfaces, progress, change }: { kind?: string; channels?: string[]; interfaces?: string[]; progress?: Progress; change?: string }) {
-  const labels = interfaces ?? channels?.map(channel => CHANNELS[channel] ?? channel);
+  const labels = interfaces ?? channels?.map(channelLabel);
   const status = progress?.length ? overall(progress) : undefined;
   const done = progress?.filter(item => item.status === 'done').length ?? 0;
   return <span className="metadata-pills">

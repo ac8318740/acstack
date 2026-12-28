@@ -100,7 +100,7 @@ it('keeps legacy step, goal, and plan feedback on the matching text and target',
   const original = pack.designDocument!;
   pack.designDocument = { ...original,
     flows: [{ id: 'flow', name: 'Sale', example: 'Buy a book', steps: [{ id: 'flow.1', title: 'Pay', elements: [], edges: [], detail: 'Pay online' }] }],
-    goals: [{ id: 'goal', label: 'Goal', summary: 'Reduce delays', status: 'todo' }],
+    sections: [{ id: 'goal', label: 'Delays', summary: 'Reduce delays' }],
     plan: [{ id: 'task', title: 'Task', kind: 'work', summary: 'Build checkout', status: 'todo', critical: false, blockedBy: [] }],
   };
   try {

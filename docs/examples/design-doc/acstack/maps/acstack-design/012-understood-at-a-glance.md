@@ -1,19 +1,23 @@
 ---
-status: open
+status: resolved
 mode: hitl
-kind: goal
-label: "Understood at a glance"
-summary: "Someone new to the project can follow the design in ten minutes."
+kind: notes
+label: "Visible confirmation"
+summary: "We recommend showing the saved answer until Sam closes the question so he can spot a wrong choice immediately."
 answers: "011"
 blocked-by: []
 ---
 
-# Understood at a glance
+# Visible confirmation
 
-## Hypothesis
+Sam needs to know that the server [confirmed the save](#confirm) before he moves on. Keeping "Hide email addresses" beside the question lets him compare the two at a glance.
 
-A reviewer approves faster and with fewer mistakes when the design starts with a plain summary and a worked example.
+Returning to the design immediately saves a click. Sam would have to reopen the question to check his answer.
 
-## Done when
+<details>
+<summary>Design section</summary>
 
-- A first-time reviewer can explain the design back after one read
+```yaml
+{}
+```
+</details>

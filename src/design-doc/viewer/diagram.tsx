@@ -208,7 +208,9 @@ function RestoreToggleFocus({ diagram, layoutKey, requestedKey, expanded, pendin
   return null;
 }
 
-export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selected: selection, onSelect, onAnnotate, onQuestions = () => {}, commentCounts, layoutKey = '', anchor, contentZoom = zoom, orientation = 'top-to-bottom', reveal, focusId, highlight, phase: controlledPhase, setPhase, inline = false, tracing = false }: {
+export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selected: selection, onSelect, onAnnotate, onQuestions = () => {}, commentCounts, layoutKey = '', anchor, contentZoom = zoom, orientation = 'top-to-bottom', reveal, focusId, highlight, phase: controlledPhase, setPhase, inline = false, wheel = !inline, tracing = false }: {
+  /** The wheel pans the canvas instead of scrolling the page. */
+  wheel?: boolean;
   tracing?: boolean;
   phase?: number; setPhase?: (phase: number) => void; inline?: boolean;
   /** Cards and arrows to emphasise while the rest fades, such as a workflow step's elements. Wins over the selection. */
@@ -224,7 +226,7 @@ export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selecte
   const [localPhase, setLocalPhase] = useState(2);
   const phase = controlledPhase ?? localPhase;
   const compare = pack.graph.nodes.some(node => node.change || node.before) || pack.graph.edges.some(edge => edge.change);
-  const { fitView, getViewport, setViewport } = useReactFlow();
+  const { fitView, getViewport, setViewport, zoomIn, zoomOut } = useReactFlow();
   // fit() runs from long-lived callbacks, so it reads the latest diagram here.
   const latest = useRef(diagram);
   latest.current = diagram;
@@ -345,10 +347,21 @@ export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selecte
     const name = (id: string) => byId.get(id)?.label ?? id;
     return { id: edge.id, hidden: hiddenEdge(edge), source: edge.source, target: edge.target, type: 'routed', ariaLabel: `${name(edge.source)} ${edge.label} ${name(edge.target)} (${edge.bidirectional ? 'both directions' : 'source to target'})`, data: { ...edge, ...actions, state, selectId: `edge:${edge.childEdgeIds[0]}`, comments, questions: questionCounts.get(`edge:${edge.childEdgeIds[0]}`) ?? 0, selected: edge === selectedEdge }, markerStart: edge.bidirectional ? { type: MarkerType.ArrowClosed, width: 14, height: 14, color: state === 'active' ? ACCENT : EDGE } : undefined, markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: state === 'active' ? ACCENT : EDGE }, zIndex: state === 'active' ? 2 : 0 };
   });
-  return <><div ref={canvas} className="diagram-canvas" data-tracing={tracing || undefined} data-phase={['before', 'after', 'changes'][phase]}><ReactFlow onMoveStart={event => { if (event) userMoved.current = true; }} nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} colorMode="light" zIndexMode="manual" elevateNodesOnSelect={false} {...canvasOptions(!inline)}
+  return <><div ref={canvas} className="diagram-canvas" data-tracing={tracing || undefined} data-phase={['before', 'after', 'changes'][phase]}><ReactFlow onMoveStart={event => { if (event) userMoved.current = true; }} nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} colorMode="light" zIndexMode="manual" elevateNodesOnSelect={false} {...canvasOptions(wheel)} tabIndex={0} aria-label="Diagram"
     onNodeClick={(_, node) => onSelect(node.id)} onEdgeClick={(_, edge) => edge.data && onSelect(edge.data.selectId)}
     onKeyDown={event => {
       fitShortcut(event, fit);
+      // Arrows move the view and plus or minus zoom it; with Ctrl they belong to the page's navigation.
+      const move = ({ ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] } as Record<string, number[]>)[event.key];
+      const scale = ({ '+': zoomIn, '=': zoomIn, '-': zoomOut } as Record<string, typeof zoomIn>)[event.key];
+      if ((move || scale) && !event.ctrlKey && !event.metaKey && !event.altKey && !(event.target as Element).closest('input,textarea,select,[contenteditable]')) {
+        event.preventDefault();
+        userMoved.current = true;
+        const view = getViewport();
+        if (move) void setViewport({ ...view, x: view.x + move[0] * 80, y: view.y + move[1] * 80 });
+        else void scale();
+        return;
+      }
       if (event.key !== 'Enter' && event.key !== ' ') return;
       const target = event.target;
       if (!(target instanceof Element) || !target.matches('.react-flow__node, .react-flow__edge')) return;
@@ -364,7 +377,7 @@ export function Diagram({ diagram, expanded, setExpanded, zoom, setZoom, selecte
         pending.current = null;
         setExpanded(open ? pack.graph.groups.map(group => group.id) : [DESIGN_ROOT_GROUP]);
       }} />}
-      {compare && !setPhase && <Switcher labels={['Before', 'After', 'Changes']} label="Design state" selection={phase} onChange={setLocalPhase} />}
+      {compare && controlledPhase === undefined && <Switcher labels={['Before', 'After', 'Changes']} label="Design state" selection={phase} onChange={setLocalPhase} />}
     </Panel>}
     {!inline && !modules && pack.designDocument?.questions?.length ? <Panel position="bottom-right" className="question-legend"><button type="button" className="btn" onClick={() => onQuestions(null)}><ListTodo size={14} aria-hidden="true" /> Design questions</button></Panel> : null}
   </ReactFlow></div>

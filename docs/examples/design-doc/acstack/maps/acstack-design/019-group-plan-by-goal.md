@@ -2,14 +2,12 @@
 status: open
 mode: hitl
 kind: decision
-label: "Group plan by goal?"
-summary: "Decide whether the plan lists tasks under the goal they serve or in one ordered list."
-answers: "012"
+label: "Label blocked tasks"
+summary: "Decide whether each blocked task should name the decision it needs or show that detail only when opened."
+answers: "001"
 blocked-by: []
 ---
 
-# Should the plan group tasks by goal?
+# Where should the Plan name a blocking decision?
 
-Grouping shows why each task exists. One ordered list shows what to do next.
-
-Recommendation: one ordered list, with each task naming its goal.
+I recommend naming the decision on the task so the team can see what needs settling before work starts. Putting it in the details leaves more room for task names. Readers would need to open each blocked task to see why it must wait.

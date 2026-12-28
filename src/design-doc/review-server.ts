@@ -44,7 +44,7 @@ export function createReviewServer(options: {
   html: string | (() => string);
   handoffPrompt?: string | (() => string);
   events?: EventHub;
-  get?: () => unknown;
+  get?: (query: URLSearchParams) => unknown;
   post: (body: unknown) => unknown;
   designReview?: { get: () => unknown; post: (body: unknown) => unknown };
   // Mock content for the page's modal, read-only and behind the token like every API.
@@ -84,13 +84,13 @@ export function createReviewServer(options: {
       });
       return;
     }
-    const endpoint = req.url === DESIGN_REVIEW_PATH ? options.designReview : req.url === ANNOTATIONS_PATH ? options : undefined;
+    const endpoint = req.url === DESIGN_REVIEW_PATH ? options.designReview : req.url?.split('?')[0] === ANNOTATIONS_PATH ? options : undefined;
     if (!endpoint || (req.method !== 'POST' && !(req.method === 'GET' && endpoint.get))) return reply(404, { error: 'Not found' });
     // Browsers omit Origin on same-origin GETs, so only writes can require it; a sandboxed frame sends "null".
     if (req.method === 'POST' && req.headers.origin !== `http://${req.headers.host}`) return reply(403, { error: 'Writes must come from this review page.' });
     if (req.headers[REVIEW_TOKEN_HEADER] !== token) return reply(403, { error: 'This page is from an older review. Reload it.' });
     if (req.method === 'GET') {
-      void Promise.resolve().then(() => endpoint.get?.()).then(body => reply(200, body)).catch((error: unknown) => {
+      void Promise.resolve().then(() => endpoint.get?.(new URLSearchParams(req.url?.split('?')[1]))).then(body => reply(200, body)).catch((error: unknown) => {
         reply(error instanceof ReviewHttpError ? error.status : 500, { error: error instanceof ReviewHttpError ? error.message : 'Cannot read review feedback' });
       });
       return;

@@ -21,7 +21,7 @@ export function embeddedJson(value: unknown): string {
 }
 
 // The viewer (src/design-doc/viewer) is inlined whole, so a pack opens offline with no remote scripts, styles, or fonts.
-export function renderAlignmentPackHtml(pack: AlignmentPack): string {
+export function renderAlignmentPackHtml(pack: AlignmentPack | { workspace: 'maps'; source: { map: { id: string } } }): string {
   return `<!doctype html>
 <html lang="en">
 <head>

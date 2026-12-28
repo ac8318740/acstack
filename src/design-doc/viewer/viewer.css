@@ -312,7 +312,8 @@ blockquote { padding-left: 10px; border-left: 2px solid var(--frame-border); col
 .segmented button:hover { background: var(--hover); color: var(--text); }
 .segmented [aria-checked='true'], .segmented [aria-checked='true']:hover { background: var(--accent); color: var(--bg); }
 
-.annotation-actions { position: absolute; right: 0; bottom: 100%; display: flex; gap: 4px; padding-bottom: 8px; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.12s; }
+/* The 8px of padding around the buttons and the short delay before hiding forgive a pointer that slips off their edge. */
+.annotation-actions { position: absolute; right: calc(-1 * var(--space-8)); bottom: 100%; display: flex; gap: var(--space-4); padding: var(--space-8); opacity: 0; visibility: hidden; pointer-events: auto; transition: opacity 0.12s 0.2s, visibility 0s 0.32s; }
 .annotate { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); box-shadow: var(--shadow); color: var(--accent); }
 .annotate:hover { background: var(--accent-soft); border-color: var(--accent); }
 .box:hover > .card-content > .annotation-actions,
@@ -323,7 +324,7 @@ blockquote { padding-left: 10px; border-left: 2px solid var(--frame-border); col
 .react-flow__node:focus-visible > .frame > .group-content > .annotation-actions,
 .edge-label:hover > .label-content > .annotation-actions,
 .label-content:focus-visible > .annotation-actions,
-.annotation-actions:focus-within { opacity: 1; visibility: visible; pointer-events: auto; }
+.annotation-actions:focus-within { opacity: 1; visibility: visible; pointer-events: auto; transition-delay: 0s; }
 
 .edge-label { position: absolute; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: var(--size-xs); line-height: 16px; white-space: nowrap; pointer-events: all; cursor: pointer; }
 .edge-label .badge { top: -10px; right: -10px; }

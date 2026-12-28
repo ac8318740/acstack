@@ -210,9 +210,9 @@ describe('design docs built from map nodes', () => {
     expect(doc.concerns.find(concern => concern.id === 'offline-review')?.elements).toEqual([EX['review-runtime'], EX.viewer, EX['design-source']]);
     expect(pack.graph.nodes.find(node => node.id === EX.viewer)?.technicalSummary).toContain('Design response:');
     expect(renderDesignDocMarkdown(doc)).toBe(readFileSync(join(EXAMPLE_ROOT, 'README.md'), 'utf8'));
-    // It exercises every view: a flow with nested steps, goals, a plan with a blocking decision, and store tables.
+    // It exercises every view: a flow with nested steps, sections, a plan with a blocking decision, and store tables.
     expect(doc.flows.map(flow => flow.steps.length)).toEqual([6]);
-    expect(doc.goals.map(goal => [goal.id, goal.parent, goal.status])).toEqual([['011', undefined, 'in-progress'], ['012', '011', 'in-progress'], ['013', undefined, 'done']]);
+    expect(doc.sections.map(page => [page.id, page.parent])).toEqual([['011', undefined], ['012', '011'], ['013', undefined], ['022', '011']]);
     expect(doc.plan.find(item => item.kind === 'decision')).toMatchObject({ id: '019', status: 'todo' });
     expect(doc.plan.some(item => item.critical)).toBe(true);
     expect(doc.items.find(item => item.id === EX['design-source'])?.tables?.map(table => table.name)).toEqual(['nodes', 'node_blockers']);
@@ -222,7 +222,7 @@ describe('design docs built from map nodes', () => {
     const html = renderToStaticMarkup(createElement(Markdown, { rehypePlugins: [rehypeRaw] }, markdown));
     const links = Array.from(html.matchAll(/href="#([^"]+)"/g), match => match[1]);
     const anchors = Array.from(html.matchAll(/<a name="([^"]+)"/g), match => match[1]);
-    expect(links).toEqual(expect.arrayContaining(['review.1', '008', '009', '012', '015', '016', '017', '021']));
+    expect(links).toEqual(expect.arrayContaining(['review.1', '008', '009', 'resolve', 'confirm', 'submit']));
     for (const id of links) expect(anchors.filter(anchor => anchor === id), `#${id}`).toHaveLength(1);
   });
   it('lays out the worked example at useful initial depth and every component expansion', async () => {
@@ -416,7 +416,7 @@ ${config.replace('    steps:', `    example: "See [first](#plan.1) and [code](#r
     nodes.push(node('010', { kind: 'goal', label: 'Browse', summary: 'See saved records' }), node('011', { kind: 'work', mode: 'afk', answers: '010' }));
     const { doc } = build(nodes);
     const pack = designDocToPack(doc);
-    expect(pack.designDocument).toMatchObject({ rootId: '001', flows: [{ id: 'plan', steps: [{ id: 'plan.1' }] }], goals: [{ id: '010' }], plan: [{ id: '011' }] });
+    expect(pack.designDocument).toMatchObject({ rootId: '001', flows: [{ id: 'plan', steps: [{ id: 'plan.1' }] }], sections: [{ id: '010' }], plan: [{ id: '011' }] });
     expect(pack.workflows?.[0].steps[1].parent).toBe('open');
     expect(pack.graph.nodes[0]).toMatchObject({ tech: ['React'], technology: ['TypeScript'] });
     expect(renderDesignDocMarkdown(doc)).toContain('under `open`');
@@ -593,7 +593,7 @@ describe('describing what changed since approval', () => {
     const after = { ...before, summary: 'Runs every command', channels: ['cli', 'web'], connections: [{ to: '003', direction: 'bidirectional', label: 'Reads' }, { to: '004', direction: 'one-way', label: 'Writes' }], mocks: { 'orders.json': 'b'.repeat(64) } };
     expect(elementChanges(before, after)).toEqual([
       { label: 'Summary changed', before: 'Runs commands', after: 'Runs every command' },
-      { label: 'Interfaces changed', before: 'cli', after: 'cli, web' },
+      { label: 'Interfaces changed', before: 'CLI', after: 'CLI, Browser' },
       { label: "Connection 'Reads' changed direction" },
       { label: "Connection 'Writes' added" },
       { label: 'Mock orders.json changed' },
@@ -679,7 +679,27 @@ describe('the multi-view design doc', () => {
     expect(() => build([root(''), ...base(), node('030', { kind: 'decision', answers: '002', body: 'Compare [it](#888)' })])).toThrow(/Node 030: dead link #888/);
   });
 
-  it('derives goals with their parent goal, sections, and status rolled up from the work under them', () => {
+  it('reviews section prose, headings and questions independently of tracker goals and tasks', () => {
+    const page = node('010', { kind: 'notes', status: 'resolved', summary: 'Keep receipts.', body: `Trade-offs\n\n${block('Design section', 'childrenHeading: How receipts work')}` });
+    const nodes = [root('childrenHeading: Shopping'), ...base(), page,
+      node('011', { kind: 'notes', answers: '010', summary: 'By email.', body: block('Design section', '{}') }),
+      node('012', { kind: 'decision', answers: '011', title: 'When?' }), node('013', { kind: 'notes' }), node('014', { kind: 'goal' })];
+    const { doc } = build(nodes);
+    expect(doc.sections.map(item => item.id)).toEqual(['010', '011']);
+    expect(doc.questions[0].target).toEqual({ type: 'task', id: '011' });
+    expect(designMapInputs(nodes, doc).openQuestions).toEqual(['012']);
+    expect(renderDesignDocMarkdown(doc)).toMatch(/### Shopping[\s\S]*Trade-offs[\s\S]*##### How receipts work[\s\S]*By email/);
+    const revision = doc.sourceRevision;
+    expect(build([root('childrenHeading: Payment'), ...nodes.slice(1)]).doc.sourceRevision).not.toBe(revision);
+    page.body = page.body!.replace('Trade-offs', 'Alternatives');
+    expect(build(nodes).doc.sourceRevision).not.toBe(revision);
+    page.body = '[Broken](#999)\n' + page.body;
+    expect(() => build(nodes)).toThrow(/dead link #999/);
+    page.answers = '002';
+    expect(() => build(nodes)).toThrow(/must answer/);
+  });
+
+  it('reads legacy goals as sections without rolling up work status', () => {
     const nodes = [root(''), ...base().map(n => n.id === '004' ? { ...n, answers: '010' } : n),
       node('010', { kind: 'goal', label: 'Sell', summary: 'People can buy', body: '## Hypothesis\n\nPeople want lamps\n\n## Done when\n\n- 10 orders a day' }),
       node('011', { kind: 'goal', answers: '010', label: 'Pay', summary: 'Payment works' }),
@@ -691,21 +711,25 @@ describe('the multi-view design doc', () => {
       node('023', { kind: 'work', mode: 'afk', answers: '013', status: 'out-of-scope' }),
     ];
     const { doc } = build(nodes);
-    expect(doc.goals).toEqual([
-      { id: '010', label: 'Sell', summary: 'People can buy', hypothesis: 'People want lamps', doneWhen: '- 10 orders a day', status: 'in-progress' },
-      { id: '011', label: 'Pay', summary: 'Payment works', parent: '010', status: 'done' },
-      { id: '012', label: 'Fast', summary: 'Pages are fast', status: 'done' },
-      { id: '013', label: 'Empty', summary: 'Nothing yet', status: 'todo' },
+    expect(doc.sections).toEqual([
+      { id: '010', label: 'Sell', summary: 'People can buy', detail: nodes.find(n => n.id === '010')?.body },
+      { id: '011', label: 'Pay', summary: 'Payment works', parent: '010' },
+      { id: '012', label: 'Fast', summary: 'Pages are fast' },
+      { id: '013', label: 'Empty', summary: 'Nothing yet' },
     ]);
     // An element answering a goal still gets its work as progress.
     expect(doc.items.find(item => item.id === '004')?.progress).toEqual([{ id: '021', title: 'Node 021', status: 'in-progress' }]);
-    expect(designDocToPack(doc).designDocument?.goals).toEqual(doc.goals);
+    expect(designDocToPack(doc).designDocument?.sections).toEqual(doc.sections);
+    const legacy = nodes.find(n => n.id === '010')!;
+    legacy.body = `Private notes\n\n${legacy.body}`;
+    expect(build(nodes).doc.sourceRevision).toBe(doc.sourceRevision);
+    expect(renderDesignDocMarkdown(build(nodes).doc)).not.toContain('Private notes');
   });
 
   it('plans work and the open questions blocking it, in dependency order, with estimates and the critical path', () => {
     const nodes = [root(''), ...base(),
       node('010', { kind: 'goal', label: 'Sell', summary: 'People can buy' }),
-      node('020', { kind: 'work', mode: 'afk', answers: '010', title: 'Build checkout', blockedBy: ['021', '030'], estimate: 5 }),
+      node('020', { kind: 'work', mode: 'afk', answers: '010', title: 'Build checkout', body: '## Done when\nA buyer receives a receipt.', blockedBy: ['021', '030'], estimate: 5 }),
       node('021', { kind: 'work', mode: 'afk', answers: '002', title: 'Add schema', status: 'resolved', estimate: 2 }),
       node('022', { kind: 'work', mode: 'afk', answers: '002', title: 'Spike', status: 'fog' }),
       node('023', { kind: 'work', mode: 'afk', answers: '002', title: 'Dropped', status: 'out-of-scope' }),
@@ -721,7 +745,7 @@ describe('the multi-view design doc', () => {
       ['021', 'work', 'done', []], ['022', 'work', 'unclear', []], ['024', 'work', 'in-progress', []], ['025', 'work', 'blocked', ['003']],
       ['031', 'research', 'todo', []], ['030', 'decision', 'blocked', ['031']], ['020', 'work', 'blocked', ['021', '030']],
     ]);
-    expect(doc.plan.find(item => item.id === '020')).toMatchObject({ title: 'Build checkout', answers: '010', estimate: 5, critical: true });
+    expect(doc.plan.find(item => item.id === '020')).toMatchObject({ title: 'Build checkout', answers: '010', estimate: 5, critical: true, doneWhen: 'A buyer receives a receipt.' });
     expect(doc.plan.filter(item => item.critical).map(item => item.id).sort()).toEqual(['020', '030', '031']);
     expect(designDocToPack(doc).designDocument?.plan).toEqual(doc.plan);
     // Work is the plan: it never changes what approval covers.
@@ -760,9 +784,9 @@ describe('the multi-view design doc', () => {
     const markdown = renderDesignDocMarkdown(build(nodes).doc).replace(/<a name="[\w.-]+"><\/a>/g, '');
     const at = (text: string) => markdown.indexOf(text);
     expect(at('## Overview')).toBeGreaterThan(-1);
-    expect(at('## Overview')).toBeLessThan(at('## Architecture'));
-    expect(at('## Architecture')).toBeLessThan(at('## Flows'));
-    expect(at('## Flows')).toBeLessThan(at('## Plan'));
+    expect(at('## Overview')).toBeLessThan(at('## Flows'));
+    expect(at('## Flows')).toBeLessThan(at('## Architecture'));
+    expect(at('## Architecture')).toBeLessThan(at('## Plan'));
     expect(markdown).toContain('#### Sell');
     expect(markdown).toContain('Ten orders');
     expect(markdown).toContain('- Tech: React 19, zod');

@@ -28,7 +28,16 @@ Without configuration, work directly on the request without tracker writes.
 If the request names a map, establish its storage prerequisite first rather
 than silently ignoring it.
 
-**A map exists** (or `$ARGUMENTS` names one):
+**Record maps**: Use `~/.claude/acstack/bin/acstack maps <name>` for ready work and `--input -` for JSON operations. Use the current revision, a fresh request ID, and the same holder for each checked write. Retry a lost response with the identical request. Never fall back to another tracker on a storage error.
+
+1. Read the brief, inspect the repository, and check shared rules. Use `compare` to show both assumptions. Ask whether to `link` active maps before coordinating. Resolve technical differences within scope. Bring conflicting intent to the user. Only affected work waits.
+2. `take` one ready task. Work solo or use AC Teams when available for independent scopes. The lead chooses a stable team holder and passes the map, task ID, holder, and generation to workers. Workers never claim or submit separately. Keep worker progress on the team board.
+3. After interruption, read the live claim. A worker stop or replacement leaves it intact. Ask before reassigning. Recheck the brief on rule changes and `refresh` only after understanding the new basis.
+4. Apply the implementation and verification steps below. The lead alone uses `submit` with evidence and the checked revision. Include necessary follow-ups and finish dependencies together. For Ready to integrate, retain ownership and resubmit after checking the combined result. Report remaining human checks separately.
+
+For these maps skip legacy node commands throughout this skill. See `docs/workflows.md` for request examples.
+
+**Legacy maps** (files or GitHub):
 
 All `--map` examples here use the files tracker. On GitHub, follow
 [the GitHub tracker](../map/trackers/github.md) for every read, claim,

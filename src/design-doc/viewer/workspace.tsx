@@ -139,7 +139,9 @@ export function Workspace({ state, controls, canvas, drawer, notices, reviewOpen
   };
   const traceFlow = index < 0 ? undefined : () => openTrace(stops[index].page.id);
   const showDependencies = () => { showCanvas(); setDependencies(true); };
-  const pageProps = { ...state, active, showCanvas, showDependencies, traceFlow, answerText, openReview, openQuestions, onQuestion, openSteps, setOpenSteps };
+  const [view, setView] = useState(0);
+  const [scale, setScale] = useState('Auto');
+  const pageProps = { ...state, active, planControls: { view, setView, scale, setScale }, showCanvas, showDependencies, traceFlow, answerText, openReview, openQuestions, onQuestion, openSteps, setOpenSteps };
   const count = openQuestions.length + commentCount;
   const toggleNav = () => {
     if (innerWidth < 1000) setReviewOpen(false);

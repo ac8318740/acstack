@@ -1,0 +1,34 @@
+.commandTrigger, .commandPalette {
+  --cp-bg: var(--bg, white);
+  --cp-muted: var(--body, #475569);
+  --cp-edge: 1px solid var(--border, #dbe1ea);
+  --cp-accent: var(--focus, #1946b7);
+  background: var(--cp-bg); color: var(--cp-muted); border: var(--cp-edge);
+  box-sizing: border-box; font: 400 var(--size-md, 14px)/1.45 var(--font, system-ui);
+}
+button.commandTrigger { display: flex; align-items: center; gap: 8px; width: min(36vw, 400px); height: 34px; padding: 4px 8px; cursor: pointer; }
+.commandTrigger span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.commandTrigger kbd { margin-left: auto; }
+:is(.commandTrigger, .commandPalette) kbd { padding: 2px 4px; }
+.commandPalette { position: fixed; inset: 12dvh 0 auto; margin: 0 auto; padding: 0; width: min(640px, 94vw); max-height: 82dvh; overflow: hidden; box-shadow: 0 16px 48px #101b3533; }
+.commandPalette[open] { display: flex; flex-direction: column; }
+.commandPalette::backdrop { background: var(--color-scrim, #1115); }
+.commandPalette :is(.commandField, [role=option], .commandHints) { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+.commandPalette .commandField { border-bottom: var(--cp-edge); color: var(--cp-accent); }
+.commandPalette .commandField input { flex: 1; min-width: 0; padding: 0; background: transparent; border: 0; outline: none; box-shadow: none; color: var(--ink, #131927); font: inherit; font-size: var(--size-lg, 16px); line-height: 24px; }
+.commandField button { display: grid; place-items: center; border: none; background: none; color: var(--cp-muted); width: 32px; height: 32px; cursor: pointer; }
+.commandResults { padding: 8px; height: min(368px, 52dvh); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.commandPalette [role=option] { padding: 12px; cursor: pointer; color: var(--ink, #131927); }
+.commandPalette [role=option]:hover { background: var(--wash, #f8fafc); }
+.commandPalette [role=option][aria-selected=true] { background: var(--tint, #edf2ff); color: var(--cp-accent); box-shadow: inset 3px 0 currentColor; }
+.commandPalette [role=option] span { font-weight: 500; overflow-wrap: anywhere; }
+.commandPalette [role=option] small { margin-left: auto; max-width: 40%; overflow-wrap: anywhere; color: var(--cp-muted); font-size: var(--size-sm, 13px); }
+.commandPalette [role=option][aria-selected=false] svg { visibility: hidden; }
+.commandPalette [role=status]:not(:empty) { padding: 16px; }
+.commandPalette .commandHints { gap: 4px; font-size: var(--size-sm, 13px); background: var(--wash, #f8fafc); border-top: var(--cp-edge); }
+.commandHints kbd:nth-child(n+3) { margin-left: 12px; }
+@media (max-width: 849px) {
+  button.commandTrigger { width: 34px; flex: none; }
+  .commandTrigger :is(span, kbd), .commandPalette .commandHints { display: none; }
+  .commandPalette { top: 4dvh; max-height: 92dvh; }
+}

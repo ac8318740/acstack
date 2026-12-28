@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { designDocToPack, designFromNodes, digest, type DesignDoc } from './doc.js';
 import { designMapInputs, readMapNodes, resolveMapNode, type ApprovalBlocker, type ElementChange } from './map.js';
 import { openDesignReview, readDesignReviewHistories, DesignAnswerSchema, LockCaptureSchema, validateDesignAnswer, ReconciliationSchema, RevisionTupleSchema, type ApprovedElement, type DesignAnswer, type StoredDesignReview } from './review.js';
+import { channelLabel } from './review-protocol.js';
 import { ReviewHttpError } from './review-server.js';
 import { checkElementMocks, unchosenMocks, variantCapture, variantDefaults } from './mocks.js';
 import { checkoutRoot } from '../lib/project.js';
@@ -64,7 +65,7 @@ export function elementChanges(before: ApprovedElement, after: ApprovedElement):
   if (before.detail !== after.detail) changes.push({ label: 'Detail changed', ...(before.detail && { before: clip(before.detail) }), ...(after.detail && { after: clip(after.detail) }) });
   text('Type changed', before.kind, after.kind);
   if (before.parent !== after.parent) changes.push({ label: 'Containment changed' });
-  text('Interfaces changed', before.channels.join(', ') || 'none', after.channels.join(', ') || 'none');
+  text('Interfaces changed', before.channels.map(channelLabel).join(', ') || 'none', after.channels.map(channelLabel).join(', ') || 'none');
   const key = (edge: ApprovedElement['connections'][number]) => `${edge.to} ${edge.label}`;
   for (const edge of after.connections) {
     const old = before.connections.find(item => key(item) === key(edge));

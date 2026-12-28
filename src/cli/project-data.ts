@@ -9,6 +9,7 @@ const PROMPTS: Record<MigrateQuestion, string> = {
   retired: 'Delete the retired specs/ and domain-map.yaml from the project folder?',
 };
 import { findProjectRoot, locateProject, orphanWarnings } from '../lib/project.js';
+import { resolveRecords, type Category } from '../lib/record-locations.js';
 import { fail } from '../lib/utils.js';
 
 function reportStranded(stranded: string[]): void {
@@ -17,6 +18,14 @@ function reportStranded(stranded: string[]): void {
 
 export function register(program: Command): void {
   const command = program.command('project-data').description("Locate and migrate this repository's ACStack project data");
+  command.command('location <category> [choice]').description('Read or designate maps, reviews, snapshots, settings, decisions, or glossary: global, repository:<checkout>, custom:<folder>')
+    .action((category: Category, choice?: string) => {
+      try {
+        const project = findProjectRoot();
+        if (!project) throw new Error('Set up the project folder first');
+        console.log(resolveRecords(project, category, choice));
+      } catch (error) { fail((error as Error).message); }
+    });
   command.command('path').description('Print the project folder for this repository, whether or not it exists yet; warn about legacy data')
     .action(() => {
       try {

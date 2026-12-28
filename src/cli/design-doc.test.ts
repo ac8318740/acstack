@@ -859,6 +859,7 @@ else if (args[0] === 'issue' && args[1] === 'close') {
   function env(root: string): NodeJS.ProcessEnv {
     const value: NodeJS.ProcessEnv = { ...process.env, PATH: join(root, 'bin'), HOME: root, XDG_CONFIG_HOME: root, GH_REPO: 'acme/fixture', NO_COLOR: '1' };
     delete value.SSH_CONNECTION;
+    value.ACSTACK_ALLOW_ISSUE_WRITES = existsSync(join(root, 'read-only')) ? '' : 'acme/fixture:demo';
     return value;
   }
   function cli(root: string, args: string[]) {
@@ -970,6 +971,14 @@ else if (args[0] === 'issue' && args[1] === 'close') {
       expect((readdirSync(join(before.reviewPath, '..', '..'), { recursive: true }) as string[]).filter(name => name.endsWith('.writer-lock'))).toEqual([]);
       expect(status(root).answers).toEqual({ '104': 'Keep it' });
     }, 20_000);
+
+    it('never edits issues on review alone', async () => {
+      const root = fixture('github', [...base(), { id: '104', kind: 'decision', status: 'open', answers: '102', body: question('{}') }]);
+      writeFileSync(join(root, 'read-only'), '');
+      const server = await start(root);
+      expect((await server.answer(await server.get(), { questionId: '104', answer: 'Keep it' })).ok).toBe(false);
+      expect(ghCalls(root).every(args => args[1] === 'list')).toBe(true);
+    });
 
     it('makes a command that overlaps a write by the server wait for it', async () => {
       const root = fixture('github', [...base(), { id: '104', kind: 'decision', status: 'open', answers: '102', body: question('{}') }]);
@@ -1208,7 +1217,7 @@ Keeps the last draft.
       const changed = await reopened.get();
       expect(changed.locked).toEqual([]);
       // The blocker says what changed, compared with the element as it was approved.
-      expect(changed.blockers).toEqual([{ kind: 'changed', targetId: '103', label: 'Node 103', nodeId: '103', changes: [{ label: 'Interfaces changed', before: 'none', after: 'web' }] }]);
+      expect(changed.blockers).toEqual([{ kind: 'changed', targetId: '103', label: 'Node 103', nodeId: '103', changes: [{ label: 'Interfaces changed', before: 'none', after: 'Browser' }] }]);
       expect(changed.approval.reason).toBe('Changed elements need re-approval');
       denied(await reopened.approve(changed));
       expect((await reopened.lock(changed, '103')).ok).toBe(true);

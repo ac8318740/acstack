@@ -10,6 +10,63 @@
 .shell :where(a, button):hover { color: var(--focus); }
 .shell.app { height: 100dvh; display: grid; grid-template-rows: var(--bar) minmax(0, 1fr); grid-template-columns: var(--navigation, var(--rail-width)) minmax(0, 1fr) var(--review, var(--rail-width)); }
 .shell > main { grid-area: 2 / 2; }
+.mapWorkspace { --edge-width: 32px; display: grid; height: 100dvh; grid-template: var(--bar) minmax(0, 1fr) / auto minmax(0, 1fr) auto; }
+.shell.mapWorkspace > main { grid-column: 2; }
+.mapDrawer { position: relative; grid-row: 2; width: var(--edge-width); overflow: clip; background: var(--wash); }
+.mapLeft { --panel: var(--rail); grid-column: 1; border-right: var(--line); }
+.mapRight { --panel: 400px; grid-column: 3; justify-self: end; border-left: var(--line); }
+.mapDrawer[data-open=true] { width: min(var(--panel), 100vw - var(--edge-width)); }
+.mapDrawer > button { position: absolute; top: 0; left: 0; z-index: var(--layer-menu); display: grid; place-items: center; width: calc(var(--edge-width) - 1px); height: 48px; color: var(--body); outline-offset: -2px; }
+.mapRight > button { left: auto; right: 0; }
+.mapDrawer > button:hover { background: var(--tint); }
+.mapDrawer > button[aria-expanded=true] { color: var(--focus); }
+.mapWorkspace :is(nav, aside, main) { overflow: auto; overflow-wrap: anywhere; }
+.mapWorkspace > main { scrollbar-gutter: stable; }
+/* A long record brings a scrollbar, which must not move the drawer's tabs and text. */
+.mapWorkspace aside { scrollbar-gutter: stable; }
+.mapDrawer :is(nav, aside) { position: absolute; inset: 0 auto 0 0; width: calc(min(var(--panel), 100vw - var(--edge-width)) - 1px); padding: var(--pad); }
+.mapDrawer [inert] { opacity: 0; visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .mapDrawer { transition: width 200ms cubic-bezier(.2,.7,.2,1); }
+  .mapDrawer :is(nav, .mapReview) { transition: opacity 120ms ease-out 60ms, visibility 0s; }
+  .mapDrawer [inert] { transition: opacity 80ms ease-in, visibility 0s 80ms; }
+}
+.mapWorkspace .rows [data-approved=true] { background: var(--tint); }
+.mapWorkspace .rows [data-approved] small { min-width: 5rem; text-align: right; }
+.mapWorkspace aside { left: auto; right: 0; padding-top: 0; }
+.mapWorkspace aside > h2 { position: sticky; top: 0; background: var(--wash); padding: var(--m) var(--edge-width) var(--m) 0; line-height: 24px; }
+.mapWorkspace :is(aside button, main > article > .heading a) { display: block; padding: var(--s); }
+.mapWorkspace nav { padding: 0 var(--s) var(--s); scrollbar-gutter: auto; }
+.mapWorkspace .paper { max-width: 1280px; }
+.mapWorkspace .mapTabs { position: sticky; top: 0; display: flex; padding: var(--s) 0 0 var(--l); background: var(--wash); border-bottom: var(--line); margin-bottom: var(--s); }
+.mapWorkspace .mapRight .mapTabs { padding: var(--s) var(--l) 0 0; }
+.mapWorkspace .mapTabs button { flex: auto; text-align: center; white-space: nowrap; border-bottom: 2px solid transparent; font-weight: 600; }
+.mapWorkspace .mapTabs button[aria-pressed=true] { color: var(--focus); border-color: currentColor; }
+.mapWorkspace nav :is(a, button) { display: block; padding: var(--space-4) var(--s); line-height: 22px; }
+.mapWorkspace .workspaceHeader { position: relative; grid-column: 1 / -1; flex-wrap: nowrap; justify-content: space-between; }
+.mapWorkspace .commandTrigger { margin-left: auto; }
+.mapWorkspace .workspaceHeader .crumbs { display: block; overflow: hidden; text-overflow: ellipsis; }
+.mapWorkspace nav .mapSection[aria-current] { color: var(--focus); background: var(--tint); font-weight: 600; }
+.mapWorkspace :is(.paper > section h2, .designDetails) a { color: var(--focus); text-decoration: underline; text-underline-offset: 3px; }
+.mapWorkspace :is(nav a, aside button):hover, .mapWorkspace [aria-pressed=true] { background: var(--tint); }
+.mapWorkspace :is(input, textarea, fieldset):not(.statusKey, .statusKey *) { display: block; width: 100%; min-width: 0; padding: var(--s); font: inherit; border: var(--line); }
+.mapWorkspace fieldset:not(.statusKey) { border: none; padding: 0; }
+.mapWorkspace aside :is(p, label, button) { display: block; margin-block: var(--m); }
+.mapWorkspace aside button { width: 100%; border: var(--line); }
+.mapWorkspace aside .mapTabs button { width: auto; margin: 0; border: 0; border-bottom: 2px solid transparent; }
+.mapWorkspace aside .mapTabs button[aria-pressed=true] { border-color: currentColor; }
+.mapWorkspace aside > .mapTabs + h2 { position: static; }
+.mapWorkspace pre { white-space: pre-wrap; }
+.mapWorkspace .rows small { margin-left: auto; }
+.mapWorkspace .rows h2 { margin: var(--l) 0 0; }
+.mapWorkspace .rows h2 + a { padding-top: var(--s); }
+.mapWorkspace .rows a > span { min-width: 2ch; }
+.mapWorkspace .rows a { align-items: baseline; }
+@media (max-width: 849px) {
+  .shell.mapWorkspace { grid-template-columns: var(--edge-width) minmax(0, 1fr) var(--edge-width); }
+  .mapDrawer { z-index: var(--layer-header); }
+  .mapWorkspace .paper { padding: var(--pad); }
+}
 .shell main > article { scrollbar-gutter: stable; scroll-padding-top: calc(var(--xl) + var(--pad)); }
 .drawerRail { grid-row: 2; background: var(--wash); }
 .leftRail { grid-column: 1; border-right: var(--line); }
@@ -276,9 +333,8 @@
   .entryChange { grid-area: 1/2; }
   .codeTools .viewSwitch button { padding-inline: var(--s); }
 }
-.facts { display: grid; align-items: baseline; grid-template-columns: auto 1fr; margin-top: var(--pad); gap: var(--s) var(--l); padding-block: var(--pad); border-block: var(--line); }
-.facts dt { margin-top: 0; color: var(--secondary); }
-.facts dd { margin: 0; }
+:where(.paper) .facts { display: grid; align-items: baseline; grid-template-columns: auto 1fr; margin-top: var(--pad); gap: var(--s) var(--l); padding-block: var(--pad); border-block: var(--line); }
+:where(.paper) .facts dt { margin-top: 0; color: var(--secondary); }
 .prior { margin-top: var(--pad); }
 .prior summary { cursor: pointer; color: var(--focus); }
 .crossLinks { display: grid; gap: var(--space-4); }
@@ -383,6 +439,8 @@
 .shell .review-controls { margin-left: 0; }
 .paper .markdown { margin-top: var(--pad); padding: 0; font: inherit; color: var(--body); }
 .paper > :is(.lead, .markdown:not(.markdown-table)) { max-width: 76ch; }
+/* A workspace page is wider than the document viewer, so its text blocks all share the paper's width. */
+.mapWorkspace .paper > :is(.lead, .markdown:not(.markdown-table)) { max-width: none; }
 .paper .markdown code { font-size: var(--size-md); padding-inline: var(--space-4); }
 .paper .markdown > :is(h1,h2,h3) { margin: var(--l) 0 var(--s); font-size: var(--size-xl); color: var(--ink); }
 .shell .markdown details { --indent: 20px; margin: var(--m) 0 0; padding: 0 0 0 var(--indent); border: 0; }
@@ -435,3 +493,202 @@
 .versions [data-changed] td:last-child { background: color-mix(in srgb, var(--ok) 9%, var(--bg)); }
 .versions [data-changed] th:first-child { font-weight: 600; color: var(--ink); }
 .paper .decision > div > .markdown { margin: var(--space-4) 0 var(--pad); }
+.architecture { margin: var(--pad) 0 0; min-width: 0; container-type: inline-size; }
+.roleKey { display: flex; flex-wrap: wrap; gap: var(--s) var(--l); margin: var(--m) 0 0; font-size: var(--size-sm); }
+.roleKey div { display: flex; gap: var(--s); }
+.roleKey dt { font-weight: 600; }
+.roleKey dd { margin: 0; color: var(--secondary); }
+.designDetails { min-width: 0; margin: 0; }
+.designDetails h2 { margin: 0 0 var(--s); }
+.designDetails h3 { margin: var(--l) 0 var(--s); }
+.designDetails :is(p, ul, dl) { margin: 0 0 var(--s); }
+.designDetails dl div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: var(--s); }
+.designDetails dt { color: var(--secondary); }
+.designDetails dd { margin: 0; }
+.tableScroll { overflow-x: auto; }
+.designDetails table { font-size: var(--size-sm); }
+.designDetails td:not(:last-child) { white-space: nowrap; }
+/* Every table on a Design page or in its details. A row holding the selected record is marked. */
+.designTable { width: 100%; border-collapse: collapse; }
+.designTable :is(th, td) { padding: var(--s); border-bottom: var(--line); text-align: left; vertical-align: top; font-weight: 400; }
+.designTable thead th { color: var(--secondary); font-size: var(--size-sm); font-weight: 600; }
+.designTable tr:has([aria-current]) { background: var(--tint); }
+.designTable [aria-current] { font-weight: 600; }
+.mapWorkspace :is(.designTable, figcaption, .paper > section li) a { color: var(--focus); }
+.mapWorkspace :is(.designTable, figcaption, .paper > section li) a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.change { font-size: var(--size-sm); font-weight: 600; white-space: nowrap; }
+.change[data-change=added] { color: var(--ok); }
+.change[data-change=changed] { color: var(--warn); }
+.change[data-change=removed] { color: var(--danger); }
+:is(.flow, .codeTree) { margin: var(--xl) 0 0; min-width: 0; }
+.flow { container-type: inline-size; }
+/* A table of records on a narrow page: each row stacks, and each cell carries its column's name. */
+.records { container: records / inline-size; }
+@container records (max-width: 620px) {
+  .designTable thead { display: none; }
+  .designTable :is(tbody, tr, th, td) { display: block; }
+  .designTable tbody tr { padding-block: var(--s); border-bottom: var(--line); }
+  .designTable tbody :is(th, td) { padding-block: var(--space-4); border: 0; }
+  .designTable td { position: relative; padding-left: calc(7rem + var(--m)); }
+  .designTable td::before { content: attr(data-label); position: absolute; left: var(--s); color: var(--secondary); font-size: var(--size-sm); }
+  .designTable td:empty { display: none; }
+}
+.mapWorkspace .paper > section ul { padding-left: var(--l); }
+.codeTree th[colspan] { padding-top: var(--m); color: var(--secondary); }
+.codeTree tbody th:not([colspan]) { padding-left: var(--l); white-space: nowrap; }
+/* A flow reads as a list of steps. With room, and up to six components, each component gets a column and each step an arrow. */
+.flow table { margin-top: var(--m); }
+.flow tbody th > div { display: flex; gap: var(--m); }
+.flow tbody th span:first-child { min-width: 2ch; color: var(--secondary); font-variant-numeric: tabular-nums; }
+.flow tbody small { display: block; }
+.flow :is(td, thead th + th) { display: none; }
+@container (min-width: 620px) {
+  .flow table:not([data-lanes]) { table-layout: fixed; }
+  .flow table:not([data-lanes]) th:first-child { width: 40%; }
+  .flow table:not([data-lanes]) :is(td, thead th + th) { display: table-cell; text-align: center; }
+  .flow table:not([data-lanes]) small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+/* One vertical rule under each component, repeated across a cell that spans several. */
+.flow td { position: relative; padding: 0; background: linear-gradient(90deg, transparent calc(50% - 1px), var(--rule) 0 calc(50% + 1px), transparent 0) 0 0 / calc(100% / var(--n, 1)) 100%; }
+/* The arrow runs between the centres of the first and last column it spans: a dot at the sender, a head at the receiver. */
+.flow td i { position: absolute; top: 50%; inset-inline: calc(50% / var(--n)); border-top: 2px solid var(--body); }
+.flow td i::before, .flow td i::after { content: ''; position: absolute; top: -5px; }
+.flow td i::before { left: -4px; width: 8px; height: 8px; border-radius: 50%; background: var(--body); }
+.flow td i::after { right: 0; border: 4px solid transparent; border-right: 0; border-left: 8px solid var(--body); }
+.flow td[data-to=start] i { transform: scaleX(-1); }
+.flow td[data-to=self] i::after { display: none; }
+.designDetails ul { padding-left: var(--l); }
+.designDetails code { overflow-wrap: anywhere; }
+/* The diagram fills the column's width and takes the height that needs, so the page scrolls and the text stays readable. */
+.architecture .systemCanvas:not(.measuring) { border: var(--line); min-height: 320px;
+  height: min(calc(100cqw * var(--h, 3) / var(--w, 4) + 170px), calc(var(--h, 300) * 1.25px + 170px)); }
+.roleKey dt { white-space: nowrap; }
+/* Design pages: the side of the change on screen, figure controls, and the way on to the other pages. */
+.mapWorkspace > main:has(> .pageBar) { grid-template-rows: auto minmax(0, 1fr); }
+.mapWorkspace > main { overflow: hidden; }
+.pageBar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-4) var(--m); min-height: var(--xl); padding: var(--space-4) var(--pad); border-bottom: var(--line); background: var(--bg); color: var(--secondary); font-size: var(--size-sm); }
+.trail > * + *::before { content: "/"; margin-inline: var(--s); color: var(--border); }
+.trail a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.trail [aria-current] { color: var(--ink); font-weight: 600; }
+.mapWorkspace .trail { overflow: visible; padding: 0; }
+.mapWorkspace .trail a { display: inline; padding: 0; }
+.sides, .sides button { border-radius: 0; }
+.sides { padding: 0; }
+.sides button { min-height: 24px; padding-block: 0; font-weight: 400; }
+.designFigure { position: relative; }
+.corner { position: absolute; z-index: var(--layer-header); top: var(--s); right: var(--s); display: flex; gap: var(--space-4); }
+.mapWorkspace .annotate { box-shadow: none; color: var(--secondary); }
+.commentable { position: relative; }
+.commentable > .comment { position: absolute; top: 0; right: 0; }
+.commentable[aria-current] h2 { color: var(--focus); }
+.comment { opacity: 0; }
+:is(.designFigure, .commentable):is(:hover, :focus-within) .comment { opacity: 1; }
+@media (hover: none) { .comment { opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) { .comment { transition: opacity 120ms ease-out; } }
+.designFigure > figcaption:first-of-type, .designFigure > figcaption:first-of-type h2, .commentable h2 { padding-right: var(--xl); }
+.codeTree { padding-top: var(--xl); }
+.paper:has(> .designFigure[data-full]) { display: grid; max-width: none; height: 100%; padding: 0; }
+.paper:has(> .designFigure[data-full]) > :not([data-full]) { display: none; }
+.mapWorkspace .designFigure[data-full] { margin: 0; min-height: 0; overflow: auto; padding: var(--pad); }
+.mapWorkspace .architecture[data-full] { display: grid; grid-template-rows: minmax(0, 1fr) auto; padding: 0; }
+.architecture[data-full] .systemCanvas { height: 100%; border: 0; }
+.architecture[data-full] figcaption { padding: 0 var(--pad) var(--m); }
+.mapWorkspace .guide { overflow: visible; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--m); margin-top: var(--xl); padding: var(--xl) 0 0; border-top: var(--line); }
+.guide h2 { grid-column: 1 / -1; margin: 0; font-size: var(--size-sm); color: var(--secondary); letter-spacing: 0; }
+.mapWorkspace .guide a { display: block; padding: var(--m); border: var(--line); color: var(--body); font-size: var(--size-sm); line-height: 1.5; }
+.guide a b { display: block; color: var(--ink); font-size: var(--size-lg); }
+.guide a:hover { border-color: var(--focus); color: var(--body); }
+.guide a:hover b { color: var(--focus); }
+/* Review drawer: one note, the actions that use it beside it, and approval set apart below. */
+.mapWorkspace aside .btn { display: inline-flex; width: auto; margin: 0; padding: var(--space-6) var(--m); border: 1px solid var(--border); }
+.mapWorkspace aside .btn:hover:not(:disabled) { border-color: var(--focus); }
+.mapWorkspace aside .btn.primary { background: var(--focus); border-color: var(--focus); color: var(--bg); }
+.mapWorkspace aside .btn.primary:hover:not(:disabled) { background: var(--accent-strong); color: var(--bg); }
+.mapWorkspace aside label { font-size: var(--size-sm); font-weight: 600; }
+.mapWorkspace aside fieldset { margin: 0; }
+.mapWorkspace aside textarea { margin: var(--space-6) 0 0; font-weight: 400; resize: vertical; }
+.mapWorkspace aside textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
+.reviewState { color: var(--secondary); font-size: var(--size-sm); }
+.reviewState b { margin-right: var(--s); color: var(--ink); }
+.reviewState[data-approved] b { color: var(--ok); }
+.reviewBlocker { padding: var(--s) var(--m); background: var(--tint); font-size: var(--size-sm); }
+.reviewActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s); }
+.reviewThread { margin: var(--pad) 0 0; padding: 0; list-style: none; font-size: var(--size-sm); }
+.reviewThread li { padding: var(--m) 0; border-top: var(--line); }
+.reviewThread :is(small, .btn) { display: block; margin-top: var(--s); color: var(--secondary); }
+.reviewApprove { display: grid; gap: var(--s); margin-top: var(--pad); padding-top: var(--pad); border-top: var(--line); }
+.mapWorkspace aside .reviewApprove .btn { display: flex; }
+.mapWorkspace aside > small { display: block; margin-top: var(--pad); color: var(--secondary); font-size: var(--size-sm); line-height: 1.5; }
+.mapWorkspace .paper > .lead + :not(section) { margin-top: var(--pad); }
+/* The drawer toggles, drawer tabs, and page bar form one strip, so their lines and text share a row. */
+.mapDrawer > button { height: var(--xl); }
+.mapWorkspace :is(.mapTabs, .mapRight .mapTabs) { height: var(--xl); padding-top: 0; }
+.mapWorkspace :is(nav, aside) .mapTabs button { display: grid; place-items: center; padding-block: 0; }
+.pageBar { padding-block: 0; }
+.roleKey { font-size: var(--size-xs); gap: var(--space-4) var(--pad); }
+.react-flow:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+/* Drawer tab lines run to the drawer's edge line, as the page bar's line does from the other side. */
+.mapWorkspace nav .mapTabs { margin-inline: calc(-1 * var(--s)); padding: 0 var(--s) 0 var(--edge-width); }
+.mapWorkspace aside .mapTabs { margin-inline: calc(-1 * var(--pad)); padding: 0 var(--edge-width) 0 var(--pad); }
+/* The page bar and the drawer tabs beside it read as one strip, so they share a text size. */
+.pageBar, .pageBar .sides button { font-size: var(--size-md); }
+/* Details read as a property sheet: faint lines part the header, each section, and each row. */
+.designDetails h3 { margin-top: var(--pad); padding-top: var(--m); border-top: var(--line); color: var(--secondary); font-size: var(--size-sm); }
+.designDetails dl { margin-top: var(--m); border-top: var(--line); }
+.designDetails dl div { padding-block: var(--space-6); }
+.designDetails dl div + div, .designDetails > ul > li + li { border-top: var(--line); }
+.designDetails > ul { padding: 0; list-style: none; }
+.designDetails > ul > li { padding-block: var(--space-6); }
+.designDetails > ul > li > span { color: var(--secondary); }
+.designDetails > ul > li > small { display: block; color: var(--secondary); font-size: var(--size-sm); }
+.designDetails .eyebrow { display: block; }
+/* The full map: one column per record type, told apart by a mark's shape and the card's fill. */
+/* The link to every record sits at the foot of the drawer, below the pages of the open tab. */
+.mapWorkspace .mapLeft nav { display: flex; flex-direction: column; }
+.mapWorkspace .mapLeft nav > * { flex: none; }
+/* A spacer takes the free height and keeps a gap when the drawer is short. */
+.mapWorkspace .mapLeft nav::after { content: ''; flex: 1 0 var(--l); order: 1; }
+.mapWorkspace nav .mapAll { order: 2; color: var(--secondary); font-size: var(--size-xs); }
+/* The switch and the expand button share one row above the canvas, ending at the canvas's right edge. */
+.mapWorkspace .atlas { --tool: 32px; --inset: 0px; margin: var(--pad) 0 0; padding: calc(var(--tool) + var(--s)) 0 0; }
+.mapWorkspace .atlas[data-full] { --inset: var(--s); padding-top: calc(var(--tool) + 2 * var(--s)); }
+.atlas .corner { top: var(--inset); right: var(--inset); }
+.atlas .corner .annotate { width: var(--tool); height: var(--tool); }
+@media (hover: none), (pointer: coarse) { .mapWorkspace .atlas { --tool: 44px; } }
+.atlasScroll { overflow: auto; max-height: 72dvh; border: var(--line); background: var(--wash); }
+.atlas[data-full] .atlasScroll { max-height: none; border: 0; }
+.atlasGraph { position: relative; margin: var(--pad); }
+.atlasGraph svg { position: absolute; inset: 0; }
+.atlasGraph path { stroke: var(--box-border); }
+.atlasGraph path.active { stroke: var(--focus); stroke-width: 2; }
+.atlasGraph [data-type] { --type: var(--focus); }
+.atlasGraph [data-type=outcome] { --type: var(--ok); }
+.atlasGraph [data-type=question] { --type: var(--warn); }
+.atlasGraph [data-type=overview] { --type: var(--secondary); }
+.atlasGraph [data-type=flow] { --type: oklch(44% 0.1 305); }
+.atlasGraph [data-type=step] { --type: oklch(50% 0.1 340); }
+.atlasGraph [data-type=architecture] { --type: oklch(42% 0.08 175); }
+.atlasGraph [data-type=code] { --type: oklch(45% 0.09 230); }
+.atlasGraph i { flex: none; width: 10px; height: 10px; background: var(--type); clip-path: polygon(0 0, 60% 0, 100% 40%, 100% 100%, 0 100%); }
+.atlasGraph [data-type=task] i { clip-path: none; }
+.atlasGraph [data-type=outcome] i { clip-path: circle(); }
+.atlasGraph [data-type=question] i { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.atlasColumn { position: absolute; top: 0; display: flex; align-items: center; gap: var(--s); color: var(--secondary); font-size: var(--size-sm); white-space: nowrap; }
+.mapWorkspace .atlasNode { position: absolute; display: flex; align-items: center; gap: var(--s); width: 200px; height: 48px; padding: 0 var(--m); border: 1px solid var(--box-border);
+  background: color-mix(in srgb, var(--type) 9%, var(--bg)); color: var(--ink); font-size: var(--size-sm); line-height: 1.3; text-decoration: none; }
+.atlasNode span { display: -webkit-box; line-clamp: 2; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.atlasNode:hover, .atlasNode[aria-current] { border-color: var(--focus); }
+.atlasNode[aria-current] { box-shadow: 0 0 0 2px var(--focus); }
+.atlasGraph[data-picked] .atlasNode:not([data-near]) > * { opacity: 0.45; }
+.atlasGraph[data-picked] path:not(.active) { opacity: 0.35; }
+.atlasFocus { position: absolute; top: var(--inset); right: calc(var(--inset) + var(--tool) + var(--m)); display: flex; align-items: flex-end; gap: var(--s); height: var(--tool); color: var(--secondary); font-size: var(--size-xs); line-height: 1; white-space: nowrap; cursor: pointer; }
+.mapWorkspace .atlasFocus input { appearance: none; position: relative; flex: none; width: 24px; height: 14px; margin: 0; padding: 0; border: 0; background: var(--box-border); cursor: pointer; transition: background 0.15s; }
+.mapWorkspace .atlasFocus input::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; background: var(--bg); transition: translate 0.15s; }
+.mapWorkspace .atlasFocus input:checked { background: var(--focus); }
+.atlasFocus input:checked::after { translate: 10px; }
+.atlasFocus input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mapWorkspace .atlasNode { transition: left 0.3s, top 0.3s, opacity 0.2s, visibility 0.2s; }
+.mapWorkspace .atlasNode[data-hidden] { opacity: 0; visibility: hidden; }
+.atlasGraph svg { animation: atlasIn 0.3s 0.2s both; }
+@keyframes atlasIn { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .mapWorkspace .atlasNode, .atlasGraph svg, .atlasFocus input, .mapWorkspace .atlasFocus input::after { transition: none; animation: none; } }

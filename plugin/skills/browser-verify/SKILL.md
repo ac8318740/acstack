@@ -118,6 +118,12 @@ Loading the file defines `window.acstackMeasure` and returns a report for `<body
 | `spacing` | Padding, vertical margin, or gap off the spacing scale |
 | `sibling-padding`, `sibling-height` | Same-role siblings with unequal padding, or unequal height within one row |
 | `edge` | Sibling left or right edges within 4px of each other but not equal |
+| `near-line` | Separator lines of side-by-side regions (such as a sidebar's tab strip and the page's top bar) that sit up to 8px apart instead of on one line |
+| `line-reach` | Two separator lines meet a crossing line from opposite sides (horizontal lines at a vertical line, or vertical lines at a horizontal one), and one stops up to 24px short while the other reaches it. Marked `judge: true`: the turn-end check lists it for review and never blocks on it |
+| `bar-type` | Two bars side by side on one line (such as a sidebar's tab strip and the page's top bar) share no text size. Marked `judge: true`, as `line-reach` is |
+| `heading-gap` | A section heading sits closer to the preceding block than to the content it introduces |
+| `icon-size` | An icon-only button of a size no other icon-only button has, more than a quarter larger in area than the largest size the others share. Marked `judge: true`, since a main action can be larger on purpose |
+| `straddle` | A control that the border of a neighbouring box runs through, such as a toolbar button half over the edge of the panel below it. Marked `judge: true`, since a badge may sit on a corner on purpose |
 | `uneven-gap` | Three or more same-role siblings in one row or column with unequal gaps |
 | `misaligned` | Side-by-side same-role siblings where one sits up to 8px off the top, centre, or bottom line the others share, or stacked rows (such as a navigation group) where one row's leading icon sits up to 8px off the others' |
 | `overlap`, `clipped` | Text drawn over other text, or cut off by its own box (ellipsis and line clamps are exempt) |
@@ -145,6 +151,8 @@ agent-browser eval "acstackMeasure.jiggle({allow: ['.spinner']})"
 ```
 
 Compare related pages in the same tab without reloading. `jiggle-control` catches a control or its single-line label switching sides in the same named region, even if the page replaces the control. The cross-page check also flags side changes in shared components for review. Both checks skip ambiguous matches, such as two Save buttons, and containers that changed width.
+
+For a rail that expands into a drawer, check both directions at desktop and narrow widths. Compare the toggle and icon bounds on each animation frame through settlement. The drawer edge should move smoothly while the toggle stays anchored. Inspect the open drawer for a leftover rail, empty gutter, or duplicate divider. With reduced motion enabled, check the same end states without requiring animation.
 
 `allow` lists selectors meant to move. Check normal, pending, error, and narrow layouts (`agent-browser set viewport 390 844`).
 

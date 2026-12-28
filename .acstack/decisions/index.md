@@ -23,6 +23,7 @@
 - [0023](0023-the-map-is-the-only-design-doc-source.md) – The map is the only design-doc source
 - [0024](0024-name-agents-by-delegation-purpose.md) – Name agents by why you delegate, not by persona
 - [0025](0025-retire-living-specs.md) – Retire living specs and spec sync
-- [0026](0026-durable-records-in-the-repo-live-state-global.md) – Durable records live in the repository; live state lives globally
+- [0026](0026-durable-records-in-the-repo-live-state-global.md) – Durable records live in the repository; live state lives globally (amended by 0029)
 - [0027](0027-herdr-is-the-only-orchestrator.md) – Herdr is the only orchestrator ACStack supports
-- [0028](0028-maps-chart-backwards-through-goal-nodes.md) – Maps chart backwards through goal nodes, and the frontier serves the critical path first
+- [0028](0028-maps-chart-backwards-through-goal-nodes.md) – Maps chart backwards through goal nodes, and the frontier serves the critical path first (legacy trackers)
+- [0029](0029-separate-map-records-from-ownership.md) – Separate editable map records from ownership
