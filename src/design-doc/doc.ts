@@ -752,7 +752,7 @@ export function renderDesignDocMarkdown(doc: DesignDoc, orientation: DiagramOrie
     ...linkedSections(doc, doc.flows.map(flow), [
       '## Architecture', markdownText(doc.summaries?.architecture ?? ''), `\`\`\`mermaid\n${lines.join('\n')}\n\`\`\``, ...doc.items.map(element),
     ], anchor),
-    ...(plan.length ? ['## Plan', plan.join('\n')] : []),
+    ...(plan.length ? ['## Plan', plan.map((item, index) => item.includes('\n') && index < plan.length - 1 ? `${item}\n` : item).join('\n')] : []),
     ...(doc.questions.length ? ['## Questions', ...doc.questions.map(question)] : []),
   ].filter(Boolean).join('\n\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
 }

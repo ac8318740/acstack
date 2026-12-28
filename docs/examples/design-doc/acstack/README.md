@@ -399,6 +399,7 @@ The review server checks the version Sam saw before it asks the tracker to save 
     ### Parallel work
 
     Developers can [identify the steps](#015) for the [review walkthrough](#016) while the team decides how to label blockers. The [combined check](#021) must wait for both the walkthrough and the dependency view.
+
 7. <a name="021"></a>**Check the Plan and walkthrough** (021): blocked, 1 h estimate, critical path, waits on Show the review walkthrough, Show task dependencies
 
     **Done when**
