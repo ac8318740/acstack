@@ -94,7 +94,9 @@ This section is the shared policy for anyone who implements or verifies work. It
     - A bound in a requirement is a ceiling: write the fewest tests and the least code it permits
     - A skill or guide tells you how to work, never what to build or assert
 - Follow the repository's existing test layout; with none, mirror the source tree
-- Before the first edit under configured `frontend.directory`, read the `browser-verify` skill; it owns the design and browser gates
+- Before the first edit to a user interface, read the `browser-verify` skill
+    - Its UI rules (visual hierarchy, spacing, alignment, accessibility) apply in every project, with or without `frontend` configuration; the user's explicit direction overrides them
+    - It also owns the design and browser gates for a configured `frontend.directory`
 
 ### Design for progressive understanding
 

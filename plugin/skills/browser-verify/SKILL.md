@@ -61,7 +61,9 @@ Without configuration, the rules, measure.js, and agent-browser still work by ha
 
 ## 1. Before the edit: design context and UI rules
 
-Load design context once per task, before your first edit under `frontend.directory`. When the design gate is on, follow step 0 of [`impeccable.md`](impeccable.md). Token values live in the project's design system; these rules are generic.
+Load design context once per task, before your first edit under `frontend.directory`. When the design gate is on, follow step 0 of [`impeccable.md`](impeccable.md).
+
+The rules below apply to every user interface edit, in any project, with or without configuration. The user's explicit direction overrides a rule. Token values live in the project's design system; these rules are generic.
 
 - A different font, font size, or weight needs a purpose: emphasis, de-emphasis, or hierarchy
     - Reuse the project's font family and a small type scale; equivalent text uses identical typography
@@ -72,7 +74,12 @@ Load design context once per task, before your first edit under `frontend.direct
 - Nothing jiggles: a state change (label, pending, error, hover) must not move or resize anything it does not mean to
     - Reserve space for changing labels and for scrollbars, so overflow never shifts text or rewraps lines
 - Content fills its component's width with equal horizontal padding; text wraps only after filling it, and no last line holds a single word
-- Make hierarchy and the primary action obvious without explanation
+- Rank the content of each surface you add or change before you style it, including small ones such as a tooltip, a menu, or an empty state
+    - Primary is what the reader came for, and each surface has one. Secondary supports it. Tertiary is rarely needed: hints, shortcuts, and metadata
+    - Show the rank with order, contrast, weight, size, and space. Quiet what matters less (muted color, later position, below a divider) before you make anything louder
+        - e.g., a filter's tooltip leads with what the filter shows and ends with "Right-click to show only this type" in muted text
+    - Give permanent space to what most readers need on every visit. Move the rest into a tooltip, a disclosure, or a details panel
+    - Check the result by reading only the emphasized words: they carry the message, and the primary action is obvious without explanation
 - Render dropdown menus with the shared project component and tokens, never browser-native option menus or per-screen copies
     - Keep keyboard navigation (arrows, Home/End, Enter/Space, Escape, Tab), screen-reader semantics, visible focus, dismissal, and viewport fit
 - No text overlaps other text or is clipped by its box
