@@ -577,7 +577,7 @@ export function launchChrome(bin = process.env.CHROME || 'google-chrome') {
 
 // Objective breaks first, then the new interaction and cross-page checks, then inferred style rules.
 const RANK = ['overlap', 'clipped', 'mount-error', 'jiggle-control', 'jiggle-transient', 'jiggle-above', 'jiggle-beside', 'jiggle-chrome',
-  'cross-page', 'misaligned', 'sibling-height', 'sibling-padding', 'edge', 'uneven-gap', 'z-index', 'color', 'type-size', 'type-family', 'italic',
+  'cross-page', 'misaligned', 'sibling-height', 'sibling-width', 'sibling-padding', 'edge', 'uneven-gap', 'z-index', 'color', 'type-size', 'type-family', 'italic',
   'spacing', 'contrast', 'target-size', 'type-weight', 'lone-word', 'narrow-text'];
 /** Dedupe by rule+selector+actual, collapse repeats of one rule+actual+expected, rank, cap. */
 export function rank(findings, limit = 10) {
