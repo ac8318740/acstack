@@ -27,6 +27,15 @@ case "$SCENARIO" in
   success)
     printf '{"ref":"refs/heads/main","secret":"%s"}\n' "$GH_TOKEN"
     ;;
+  lag|lag-forever)
+    if [ "$SCENARIO" = lag ] && [ "$(wc -l < "$CALLS")" -eq 3 ]; then
+      echo '{"ref":"refs/heads/main"}'
+      exit 0
+    fi
+    printf '{"message":"Required status check \\"promotion-gate\\" is expected.","errors":[],"status":"422"}\n'
+    echo 'gh: Required status check "promotion-gate" is expected. (HTTP 422)' >&2
+    exit 1
+    ;;
   rejected)
     printf '{"message":"Update is not a fast forward","errors":[{"message":"Required status check tests is expected"}],"documentation_url":"https://docs.github.com/rest/git/refs","status":"422","headers":{"Authorization":"header-secret"}}\n'
     echo 'gh: Update is not a fast forward (HTTP 422)' >&2
@@ -48,7 +57,8 @@ case "$SCENARIO" in
     ;;
 esac
 SH
-chmod +x "$WORK/bin/gh"
+printf '#!/bin/sh\n' > "$WORK/bin/sleep"
+chmod +x "$WORK/bin/gh" "$WORK/bin/sleep"
 
 export PATH="$WORK/bin:$PATH" REPO=example/repo
 export SHA=911a42c1f5dcbd0f67f2bb5ef506b3797cbe9a92 GH_TOKEN=fake-test-token
@@ -63,18 +73,22 @@ check() {
     fail=$((fail + 1))
   fi
 }
+# run_case <scenario> <exit code> <success lines> [ref updates sent, default 1]
 run_case() {
   export SCENARIO="$1"
   : > "$CALLS"
   code=0
   bash "$WORK/ff.sh" > "$WORK/output" 2>&1 || code=$?
-  check test "$(wc -l < "$CALLS")" -eq 1
+  check test "$(wc -l < "$CALLS")" -eq "${4:-1}"
   check test "$code" -eq "$2"
   check test "$(grep -c 'main is now at' "$WORK/output" || true)" -eq "$3"
   check test "$(grep -cE 'fake-test-token|header-secret|Nothing was changed' "$WORK/output" || true)" -eq 0
 }
 
 run_case success 0 1
+run_case lag 0 1 3
+run_case lag-forever 1 0 5
+check grep -q 'promotion-gate.* is expected' "$WORK/output"
 run_case rejected 1 0
 check grep -q 'Update is not a fast forward' "$WORK/output"
 check grep -q 'Required status check tests is expected' "$WORK/output"

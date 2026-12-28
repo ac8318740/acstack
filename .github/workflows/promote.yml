@@ -29,9 +29,9 @@
 # before the push and flips it to failed if the push does not land.
 #
 # THE WINDOW THAT LEAVES: between the gate opening and the ref moving, the Merge button on
-# this PR works. That is about a second, inside a run an admin triggered. Pressing it there
-# writes a merge commit to main, the fast-forward then refuses, and the push step says so.
-# Nothing is silently wrong.
+# this PR works. That is about a second, or up to about 15 when GitHub is slow to see the
+# gate, inside a run an admin triggered. Pressing it there writes a merge commit to main,
+# the fast-forward then refuses, and the push step says so. Nothing is silently wrong.
 #
 # WHY pull_request AND NOT pull_request_target: pull_request_target runs the workflow file
 # from the BASE branch, so it would do nothing until this file already exists on main. The
@@ -368,12 +368,20 @@ jobs:
         run: |
           set -euo pipefail
           gh_err="${RUNNER_TEMP:-/tmp}/promote-ref-update.err"
-          if response=$(GH_DEBUG= gh api -X PATCH \
-            "repos/${REPO}/git/refs/heads/main" \
-            -f sha="$SHA" 2>"$gh_err"); then
-            :
-          else
-            code=$?
+          # Branch protection can take a moment to see the gate opened just above. Only that
+          # refusal is retried, because it proves main did not move.
+          for attempt in 1 2 3 4 5; do
+            code=0
+            response=$(GH_DEBUG= gh api -X PATCH \
+              "repos/${REPO}/git/refs/heads/main" \
+              -f sha="$SHA" 2>"$gh_err") || code=$?
+            [ "$code" -ne 0 ] && [ "$attempt" -lt 5 ] || break
+            jq -e '.message == "Required status check \"promotion-gate\" is expected."' \
+              <<< "$response" >/dev/null 2>&1 || break
+            echo "GitHub does not see promotion-gate yet (attempt ${attempt})."
+            sleep 3
+          done
+          if [ "$code" -ne 0 ]; then
             # Omit raw headers and redact credentials from error fields.
             if [ -n "${GH_TOKEN:-}" ]; then
               response=${response//"$GH_TOKEN"/[REDACTED]}
