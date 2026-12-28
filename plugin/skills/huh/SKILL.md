@@ -1,8 +1,7 @@
 ---
 name: huh
-description: Explain the last answer from scratch when the user loses the thread.
+description: Explain an earlier answer from scratch when the user says they are lost or confused by it. Not for ordinary follow-up questions.
 argument-hint: "[the part that lost you]"
-disable-model-invocation: true
 ---
 
 ```text

@@ -126,13 +126,16 @@
     s.step ? near(v, Math.round(v / s.step) * s.step) : typeof s === 'number' ? near(v, s) : s === v);
   const showScale = (scale) => scale[0]?.step ? `a multiple of ${scale[0].step}` : `one of ${[...new Set(scale)].sort((a, b) => a - b).join(', ')}`;
 
+  const parsed = new Map(); // a page has few colours, and each parse needs a canvas
   function rgba(color) {
+    if (parsed.has(color)) return parsed.get(color);
     const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     c.clearRect(0, 0, 1, 1);
     c.fillStyle = color;
     c.fillRect(0, 0, 1, 1);
     const [r, g, b, a] = c.getImageData(0, 0, 1, 1).data;
-    return [r, g, b, a / 255];
+    parsed.set(color, [r, g, b, a / 255]);
+    return parsed.get(color);
   }
   const lum = ([r, g, b]) => {
     const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
@@ -197,6 +200,62 @@
           break;
         }
       }
+    }
+    return violations;
+  }
+
+  // Buttons near each other, whatever their parents: one height side by side, one width in a column.
+  // reported: selectors whose height the same-parent check already judged.
+  function buttonSizes(els, reported) {
+    const layer = (el) => { while (el && !['absolute', 'fixed', 'sticky'].includes(getComputedStyle(el).position)) el = el.parentElement; return el; };
+    // Only a painted box has edges to compare. Taller boxes are cards.
+    const painted = (s) => s.backgroundImage !== 'none' || rgba(s.backgroundColor)[3] > 0
+      || ['Top', 'Right', 'Bottom', 'Left'].some((e) => px(s[`border${e}Width`]) > 0 && rgba(s[`border${e}Color`])[3] > 0);
+    const buttons = els.filter((el) => el.matches('button:not([role]), [role=button], a[href]:not([role])') && el.textContent.trim())
+      .map((el) => ({ el, s: getComputedStyle(el), r: el.getBoundingClientRect() }))
+      .filter(({ s, r }) => s.display !== 'inline' && r.height <= 56 && painted(s))
+      .filter((b, _, all) => !all.some((o) => o !== b && b.el.contains(o.el))) // a clickable row around a button
+      .map((b) => ({ ...b, layer: layer(b.el) }));
+    const violations = [];
+    const add = (rule, b, ref, dim) => violations.push({ rule, selector: cssPath(b.el), actual: `${px(b.r[dim])}px`, expected: `${px(ref.r[dim])}px, as on ${cssPath(ref.el)}` });
+    const level = (a, b) => a !== b && a.layer === b.layer && a.r.top < b.r.bottom && b.r.top < a.r.bottom;
+    const beside = (a, b) => level(a, b) && Math.max(a.r.left, b.r.left) - Math.min(a.r.right, b.r.right) <= Math.max(a.r.height, b.r.height);
+    const twice = (a, b) => Math.max(a.r.width, b.r.width) > 2 * Math.min(a.r.width, b.r.width);
+    const shared = (a, b) => { let n = a.el; while (!n.contains(b.el)) n = n.parentElement; return n; };
+
+    // Heights: each run of neighbours against its most common height, the larger on a tie.
+    const listRow = (a, b) => twice(a, b) && (a.r.width > b.r.width ? a : b).el.tagName === 'A'; // a link row with an action beside it
+    const seen = new Set();
+    for (const start of buttons) {
+      if (seen.has(start)) continue;
+      const row = [start]; seen.add(start);
+      for (const a of row) for (const b of buttons) if (!seen.has(b) && beside(a, b) && !listRow(a, b)) { seen.add(b); row.push(b); }
+      if (row.some((b) => reported.has(cssPath(b.el)))) continue;
+      const count = (b) => row.filter((o) => near(o.r.height, b.r.height)).length;
+      const ref = [...row].sort((a, b) => count(b) - count(a) || b.r.height - a.r.height)[0];
+      for (const b of row) if (!near(b.r.height, ref.r.height)) add('sibling-height', b, ref, 'height');
+    }
+
+    // Widths: only buttons alone on their row. A wrapping group's last lines can hold one button each.
+    const inRow = new Set(); const wraps = new Set();
+    for (const a of buttons) for (const b of buttons) {
+      if (!level(a, b)) continue;
+      const box = shared(a, b); const s = getComputedStyle(box);
+      // At any distance, a box whose buttons are all level is one row; otherwise it holds columns.
+      if (beside(a, b) || buttons.every((o) => o === a || !box.contains(o.el) || level(a, o))) inRow.add(a);
+      if (beside(a, b) && (/flex/.test(s.display) ? s.flexWrap !== 'nowrap' : !/grid/.test(s.display))) wraps.add(box);
+    }
+    const alone = buttons.filter((b) => !inRow.has(b) && ![...wraps].some((w) =>
+      [...w.children].some((c) => c.contains(b.el) && c.textContent.trim() === b.el.textContent.trim()))); // a line of the group holds only the button
+    for (const a of alone) {
+      const gap = (b) => b.r.top - a.r.bottom;
+      const below = alone.filter((b) => b !== a && b.layer === a.layer && gap(b) >= 0 && gap(b) <= 2 * a.r.height
+        && (near(a.r.left, b.r.left) || near(a.r.right, b.r.right) || near(a.r.left + a.r.right, b.r.left + b.r.right)))
+        .sort((x, y) => gap(x) - gap(y))[0];
+      // Over twice as wide is a different kind of button, such as a full-width submit.
+      if (!below || near(a.r.width, below.r.width) || twice(a, below)) continue;
+      const [small, big] = a.r.width < below.r.width ? [a, below] : [below, a];
+      add('sibling-width', small, big, 'width');
     }
     return violations;
   }
@@ -447,6 +506,8 @@
         }
       }
     }
+
+    v.push(...buttonSizes(els, new Set(v.filter((x) => x.rule === 'sibling-height').map((x) => x.selector))));
 
     // 5. Wrapping. A lone last-line word is a copy problem. Wrapped text that stops short of a wider element
     // starting at its left edge, with nothing beside it, is held narrow by a width cap.
