@@ -1,8 +1,7 @@
 ---
 name: zoom-out
-description: Show how the pieces fit together with a Mermaid diagram and a short walkthrough.
+description: Show how the pieces of a system fit together with a Mermaid diagram and a short walkthrough. Use when the user asks for the big picture, how parts connect, or a map of an area of code. Use map for planning work.
 argument-hint: "[the area or question to map]"
-disable-model-invocation: true
 ---
 
 ```text
