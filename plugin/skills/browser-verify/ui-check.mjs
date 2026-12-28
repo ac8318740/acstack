@@ -70,6 +70,17 @@ export function sourceFindings(file, lines) {
   return out;
 }
 
+// A full HTML page that defines and uses no custom properties and loads no local stylesheet or app entry
+// (a generated report, an email) has no tokens to use.
+function withoutTokens(file) {
+  if (!file.endsWith('.html')) return false;
+  const text = readFileSync(file, 'utf8');
+  if (!/<!doctype html|<html\b/i.test(text)) return false; // a fragment is styled by the page around it
+  if (/(?:^|[\s;{"'])--[\w-]+\s*:/.test(text) || /var\(\s*--|@import\b/.test(text)) return false;
+  return ![...text.matchAll(/<(?:link|script)\b[^>]*>/gi)].some(([tag]) =>
+    /\b(?:rel=["']?stylesheet|type=["']?module)\b/i.test(tag) && /\b(?:href|src)=(?!["']?(?:https?:)?\/\/)/i.test(tag));
+}
+
 // Added lines of a file: git diff against HEAD, or the whole file when untracked.
 // @font-face lines register a font (its family name, src, style); they are not styling to check.
 export function addedLines(repo, file) {
@@ -1055,7 +1066,10 @@ export async function check(repo, { limit = 10, browser = true, files } = {}) {
   let changed = []; let src = [];
   try {
     changed = changedFiles(repo).filter((f) => !files || files.includes(f));
-    src = changed.flatMap((f) => sourceFindings(relative(repo, f), addedLines(repo, f)));
+    src = changed.flatMap((f) => {
+      const found = sourceFindings(relative(repo, f), addedLines(repo, f));
+      return found.length && withoutTokens(f) ? found.filter((x) => x.rule === 'italic') : found; // every other source rule asks for a token or scale
+    });
   } catch (e) { none.skipped.push(`source checks skipped: ${short(e.message)}`); }
   const sourceMs = ms(t);
   const b = browser && changed.some((f) => REACT.test(f))
