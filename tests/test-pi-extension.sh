@@ -78,7 +78,7 @@ if [ -z "$stray" ]; then out+=$'\nok only hooks/lib/runtime.mjs reads process.ex
 ln -s "$PKG" "$WORK/linked"
 for via in "$PKG" "$WORK/linked"; do
   how=directly; [ "$via" = "$PKG" ] || how="through a symlink"
-  if node "$via/hooks/lib/orchestrator.mjs" "$WORK/projects" "$PKG" 2>&1 | grep -q additionalContext; then
+  if node "$via/hooks/lib/orchestrator.mjs" "$WORK/projects" "$PKG" 1 2>&1 | grep -q additionalContext; then
     out+=$'\nok orchestrator hook runs when invoked '"$how"
   else
     out+=$'\nnot ok orchestrator hook runs when invoked '"$how"

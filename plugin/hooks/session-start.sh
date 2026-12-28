@@ -23,6 +23,39 @@ plugin_root="${CLAUDE_PLUGIN_ROOT:-}"
 troubleshoot="${plugin_root}/docs/troubleshooting.md"
 cli_wrapper="${plugin_root}/cli/bin/acstack.js"
 cli_dist="${plugin_root}/cli/dist/index.mjs"
+claude_md="${plugin_root}/orchestrator/AGENTS.md"
+
+# Print one part of the orchestrator policy as this hook's output.
+# Args: $1 = part number, from 1.
+inject_policy() {
+  local project_folder
+  [ -n "$plugin_root" ] || return 0
+  # Without its built output the CLI can only print a stack trace. Checked through
+  # the wrapper's real path, which is where the wrapper loads it from.
+  if [ ! -f "$(dirname "$(readlink -f "$cli_wrapper")")/../dist/index.mjs" ]; then
+    echo "acstack: CLI not built (cli/dist missing); skipping orchestrator injection" >&2
+    return 0
+  fi
+
+  # Fails outside Git or when the CLI names a fix; its message reaches the user on stderr.
+  project_folder=$("$cli_wrapper" project-data path) || return 0
+
+  if [ ! -r "$claude_md" ]; then
+    echo "acstack: could not read orchestrator/AGENTS.md (CLAUDE_PLUGIN_ROOT=${plugin_root})" >&2
+    return 0
+  fi
+
+  # SessionStart reaches the lead session, so it keeps the lead block and drops the delegated one.
+  node "${plugin_root}/hooks/lib/orchestrator.mjs" "$project_folder" "$plugin_root" "$1"
+}
+
+# hooks.json runs this script once per policy part, because Claude Code shows the
+# model only a 2 KB preview of a longer hook output. Part 1 also does the setup
+# below and reports problems, so the other parts stay quiet.
+if [ "${1:-1}" != 1 ]; then
+  inject_policy "$1" 2>/dev/null
+  exit 0
+fi
 
 # Symlink $link to point at $src. Reports linked / updated / unchanged.
 # Args: $1 = source target, $2 = link path, $3 = human label for the log message.
@@ -193,26 +226,5 @@ if [ -n "$plugin_root" ]; then
   esac
 fi
 
-# Without its built output the CLI can only print a stack trace. Checked through
-# the wrapper's real path, which is where the wrapper loads it from.
-[ -n "$plugin_root" ] || exit 0
-if [ ! -f "$(dirname "$(readlink -f "$cli_wrapper")")/../dist/index.mjs" ]; then
-  echo "acstack: CLI not built (cli/dist missing); skipping orchestrator injection" >&2
-  exit 0
-fi
-
-# Fails outside Git or when the CLI names a fix; its message reaches the user on stderr.
-if ! project_folder=$("$cli_wrapper" project-data path); then
-  exit 0
-fi
-
-claude_md="${plugin_root}/orchestrator/AGENTS.md"
-
-if [ ! -r "$claude_md" ]; then
-  echo "acstack: could not read orchestrator/AGENTS.md (CLAUDE_PLUGIN_ROOT=${plugin_root})" >&2
-  exit 0
-fi
-
-# SessionStart reaches the lead session, so it keeps the lead block and drops the delegated one.
-node "${plugin_root}/hooks/lib/orchestrator.mjs" "$project_folder" "$plugin_root"
+inject_policy 1
 exit 0

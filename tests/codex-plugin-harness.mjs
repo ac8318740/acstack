@@ -102,10 +102,12 @@ try {
   await check('only orchestrator SessionStart disables native Codex context spilling', () => {
     const commands = hooks.SessionStart.flatMap((group) => group.hooks);
     const orchestrator = commands.filter((hook) => hook.command?.includes('/hooks/session-start.sh'));
-    assert.equal(orchestrator.length, 1);
-    assert.equal(orchestrator[0].additionalContextLimit, 0,
-      'Codex must receive the full policy in initial context, without model-dependent recovery');
-    for (const hook of commands.filter((hook) => hook !== orchestrator[0])) {
+    assert.ok(orchestrator.length > 0);
+    for (const hook of orchestrator) {
+      assert.equal(hook.additionalContextLimit, 0,
+        'Codex must receive the full policy in initial context, without model-dependent recovery');
+    }
+    for (const hook of commands.filter((hook) => !orchestrator.includes(hook))) {
       assert.equal(hook.additionalContextLimit, undefined);
     }
   });

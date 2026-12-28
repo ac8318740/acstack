@@ -16,6 +16,9 @@ fs.symlinkSync(path.join(source, 'cli/bin/acstack.js'), path.join(plugin, 'cli/b
 fs.writeFileSync(path.join(plugin, 'package.json'), '{"type":"module"}');
 const extension = await import(path.join(plugin, 'pi/extension.ts'));
 const cli = path.join(source, 'cli/bin/acstack.js');
+// The hook commands that deliver the policy, as the host runs them.
+const policyHooks = JSON.parse(fs.readFileSync(path.join(plugin, 'hooks/hooks.json'), 'utf8')).hooks.SessionStart
+  .flatMap((group) => group.hooks.map((hook) => hook.command)).filter((command) => command.includes('/hooks/session-start.sh'));
 let failures = 0;
 let passes = 0;
 function check(name, cond) {
@@ -43,15 +46,20 @@ for (const host of ['shell', 'pi']) {
   });
   const ctx = { cwd: project, hasUI: true, ui: { notify: (msg) => notes.push(msg) } };
   let stderr = '';
+  let outputs = [];
   /** Start a session in `cwd`; returns the orchestrator text it injected, or ''. */
   async function start(cwd = project) {
     if (host === 'shell') {
-      const result = spawnSync('bash', [path.join(plugin, 'hooks/session-start.sh')], {
-        cwd, env: { ...process.env, CLAUDE_PLUGIN_ROOT: plugin }, encoding: 'utf8',
+      stderr = '';
+      outputs = policyHooks.map((command) => {
+        const result = spawnSync('bash', ['-c', command], {
+          cwd, env: { ...process.env, CLAUDE_PLUGIN_ROOT: plugin }, encoding: 'utf8',
+        });
+        if (result.status !== 0) throw new Error(result.stderr);
+        stderr += result.stderr;
+        return result.stdout ? JSON.parse(result.stdout).hookSpecificOutput?.additionalContext ?? '' : '';
       });
-      if (result.status !== 0) throw new Error(result.stderr);
-      stderr = result.stderr;
-      return result.stdout ? JSON.parse(result.stdout).hookSpecificOutput?.additionalContext ?? '' : '';
+      return outputs.join('');
     }
     await handlers.session_start({ reason: 'startup' }, { ...ctx, cwd });
     const event = { messageType: 'custom', systemPromptOptions: { sections: {} } };
@@ -71,6 +79,12 @@ for (const host of ['shell', 'pi']) {
 
   const injected = await start();
   if (host === 'shell') {
+    check('shell: every policy part stays under the 10,000 characters Claude Code shows the model',
+      outputs.every((output) => Buffer.byteLength(output) < 10000));
+    const { policyParts } = await import(path.join(plugin, 'hooks/lib/orchestrator.mjs'));
+    const long = Array.from({ length: 9 }, (_, i) => `## Section ${i}\n${'x'.repeat(6000)}\n`).join('');
+    check('shell: a policy too long for the hook entries still arrives whole, one part per entry',
+      policyParts(long).length === policyHooks.length && policyParts(long).join('') === long);
     const policyStart = injected.indexOf('# ACStack: adaptive implementation and verification');
     const originalPolicy = fs.readFileSync(path.join(source, 'orchestrator/AGENTS.md'), 'utf8')
       .replace(/<!-- acstack:delegated:start -->[\s\S]*?<!-- acstack:delegated:end -->\n?/g, '')
