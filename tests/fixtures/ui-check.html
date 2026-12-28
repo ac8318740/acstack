@@ -16,6 +16,9 @@
   .small { font-size: 14px; }
   .box { width: 40px; height: 40px; background: #eee; }
   .wide .box { width: 60px; }
+  .row { display: flex; align-items: center; padding: 8px 0; }
+  .stack { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+  .link-button { padding: 6px 12px; border-radius: var(--radius); background: #ddd; color: #111; text-decoration: none; }
   [hidden] { display: none; }
 </style>
 </head>
@@ -84,6 +87,75 @@
       <a class="nav-row" href="#" style="text-align: center"><span aria-hidden="true">●</span> Copy</a>
       <a class="nav-row" href="#" style="text-align: center"><span aria-hidden="true">●</span> Open</a>
     </nav>
+  </section>
+
+  <!-- One button per row, each in its own parent: right edges line up, widths follow the labels. -->
+  <section id="row-buttons">
+    <ul style="list-style: none; margin: 0; padding: 0">
+      <li class="row"><span>Summary</span><button style="margin-left: auto">Export report</button></li>
+      <li class="row"><span>Template</span><button style="margin-left: auto">Duplicate</button></li>
+    </ul>
+  </section>
+
+  <section id="stacked-buttons">
+    <div class="stack"><button>Add photo</button><a class="link-button" href="#">Add attachment</a></div>
+  </section>
+
+  <section id="button-heights">
+    <div class="bar" style="align-items: center"><button>Save</button><button class="small" style="padding: 4px 12px">Preview</button></div>
+  </section>
+
+  <section id="button-height-outlier">
+    <div class="bar" style="align-items: center"><button>Copy</button><button class="tall" style="padding: 10px 12px">Move</button><button>Sort</button></div>
+  </section>
+
+  <!-- The same-parent check judges these; the wider one must not contradict it. -->
+  <section id="button-height-same-class">
+    <div class="bar"><button>Copy</button><button style="height: 44px">Move</button></div>
+  </section>
+
+  <!-- Two inline buttons above do not hide ragged rows below. -->
+  <section id="row-buttons-below-pair">
+    <div><button>Refresh</button> <button>Share</button>
+      <div class="row"><span>Summary</span><button style="margin-left: auto">Export report</button></div>
+      <div class="row"><span>Template</span><button style="margin-left: auto">Duplicate</button></div></div>
+  </section>
+
+  <!-- Two columns side by side do not hide a ragged column. -->
+  <section id="button-columns">
+    <div style="display: flex; gap: 80px">
+      <div class="stack"><button>Add photo</button><button>Add attachment</button></div>
+      <div class="stack"><button>Same</button><button>Size</button></div>
+    </div>
+  </section>
+
+  <!-- Not violations: rows and links that hold a button. -->
+  <section id="button-heights-intended">
+    <div role="button" style="display: flex; height: 48px; background: #eee"><span>Report</span><button style="align-self: center">Open</button></div>
+    <div class="bar" style="align-items: center; margin-top: 80px"><a href="#" style="display: block; padding: 12px; width: 300px; border: 1px solid #ddd; color: #111">Report</a><button>Open</button></div>
+  </section>
+
+  <!-- Not violations: each group differs in width for a reason the reader can see. -->
+  <section id="button-widths-intended">
+    <div class="bar"><button>Cancel</button><button>Discard draft</button></div>
+    <div style="height: 80px"></div>
+    <div class="bar" style="flex-wrap: wrap; width: 200px"><button>One</button><button>Two</button><button>A longer filter</button><button>Another filter</button></div>
+    <div style="height: 80px"></div>
+    <div class="stack"><button style="background: none">Plain</button><button style="background: none">Plain and longer</button></div>
+    <div style="height: 80px"></div>
+    <div class="stack"><button>Save name</button><div style="height: 80px"></div><button>Save</button></div>
+    <div style="height: 80px"></div>
+    <div class="stack"><button style="width: 160px">Same</button><button style="width: 160px">Same width</button></div>
+    <div style="height: 80px"></div>
+    <div class="stack" style="align-items: stretch; width: 500px"><button style="align-self: flex-start">Add field</button>
+      <div class="bar" style="justify-content: space-between"><button>Cancel</button><button>Save changes</button></div>
+      <div class="bar" style="justify-content: space-between"><button>Previous</button><button>Next</button></div></div>
+    <div style="height: 80px"></div>
+    <ul style="display: flex; flex-wrap: wrap; gap: 8px; width: 200px; list-style: none; margin: 0; padding: 0">
+      <li><button>One</button></li><li><button>Two</button></li><li><button>A longer filter</button></li><li><button>Another filter</button></li></ul>
+    <div style="height: 80px"></div>
+    <div style="position: relative"><button>Page button</button><div style="position: absolute; top: 44px; left: 0"><button>Popup</button></div></div>
+    <div style="height: 80px"></div>
   </section>
 </body>
 </html>

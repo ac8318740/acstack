@@ -67,6 +67,9 @@ Load design context once per task, before your first edit under `frontend.direct
     - Reuse the project's font family and a small type scale; equivalent text uses identical typography
 - Use the spacing scale (shared tokens or repeated gaps and padding); a one-off offset usually hides a layout error
 - Give same-role siblings (bar buttons, list rows) equal padding and height
+- Give buttons beside each other one height, and buttons stacked in a column one width, even when each sits in its own row
+    - e.g., "Export report" and "Duplicate" at the right end of two card rows share a width instead of following their labels
+    - Side-by-side buttons, such as "Cancel" and "Discard draft", may differ in width
 - Align related elements to shared edges or baselines; use consistent indentation to show hierarchy
 - Center status text and controls on the same row, including inside nested action groups; a centered parent does not align its children
 - Nothing jiggles: a state change (label, pending, error, hover) must not move or resize anything it does not mean to
@@ -116,7 +119,8 @@ Loading the file defines `window.acstackMeasure` and returns a report for `<body
 |---|---|
 | `type-size`, `type-family`, `type-weight` | Text off the scale; `distinctFontSizes` lists the sizes in the region, and each needs a purpose |
 | `spacing` | Padding, vertical margin, or gap off the spacing scale |
-| `sibling-padding`, `sibling-height` | Same-role siblings with unequal padding, or unequal height within one row |
+| `sibling-padding`, `sibling-height` | Same-role siblings with unequal padding, or unequal height within one row. `sibling-height` also compares neighbouring text buttons with a visible background or border, whatever their classes or parents. A clickable row around a button, and a link over twice as wide as the button beside it, are exempt |
+| `sibling-width` | Text buttons stacked near each other, on a shared left edge, right edge, or centre line, with unequal widths, even in different parents. Buttons need a visible background or border. Rows with several buttons, wrapped groups, and widths more than double the other are exempt |
 | `edge` | Sibling left or right edges within 4px of each other but not equal |
 | `uneven-gap` | Three or more same-role siblings in one row or column with unequal gaps |
 | `misaligned` | Side-by-side same-role siblings where one sits up to 8px off the top, centre, or bottom line the others share, or stacked rows (such as a navigation group) where one row's leading icon sits up to 8px off the others' |

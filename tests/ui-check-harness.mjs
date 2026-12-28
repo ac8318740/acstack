@@ -196,7 +196,7 @@ check('sourceFindings flags a literal font-family, not a token or its definition
 
 // measure.js in headless Chrome.
 if (spawnSync(process.env.CHROME || 'google-chrome', ['--version']).status !== 0) {
-  skip += 10; console.log('  SKIP browser checks: no google-chrome (set CHROME to its path)');
+  skip += 19; console.log('  SKIP browser checks: no google-chrome (set CHROME to its path)');
 } else {
   const chrome = launchChrome();
   const tab = await chrome.tab();
@@ -217,6 +217,25 @@ if (spawnSync(process.env.CHROME || 'google-chrome', ['--version']).status !== 0
     check('centred nav rows whose labels differ in width are not misaligned', got === '', got);
     got = await rules('#grid-gap');
     check('a grid item 8px further from its row neighbour is an uneven gap', got === 'uneven-gap', got);
+    got = await rules('#row-buttons');
+    check('one button per row, right edges aligned, unequal widths', got === 'sibling-width', got);
+    got = await rules('#stacked-buttons');
+    check('a stacked button and button-like link of unequal widths', got === 'sibling-width', got);
+    got = await rules('#button-heights');
+    check('centred side-by-side buttons of unequal heights, different classes', got === 'sibling-height', got);
+    const heights = async (scope) => (await tab.evaluate(`acstackMeasure.run({scope: '${scope}'})`)).violations.filter((v) => v.rule === 'sibling-height').map((v) => v.selector);
+    got = await heights('#button-height-outlier');
+    check('one tall button in a row is the only one reported', got.length === 1 && got[0].includes('tall'), got);
+    got = await heights('#button-height-same-class');
+    check('the two height checks do not contradict each other', got.length === 1, got);
+    got = await rules('#row-buttons-below-pair');
+    check('ragged rows below a pair of inline buttons', got === 'sibling-width', got);
+    got = await rules('#button-columns');
+    check('a ragged button column beside another column', got === 'sibling-width', got);
+    got = await rules('#button-heights-intended');
+    check('a clickable row around or beside a button is not a peer button', got === '', got);
+    got = await rules('#button-widths-intended');
+    check('dialog, spread-out, wrapped, unpainted, distant, equal, and popup buttons may differ in width', got === '', got);
     const act = async (section, control) => {
       const p = await tab.evaluate(`acstackMeasure.snapshot({scope: '${section}', control: '${control}'});
         (({ left, top, width, height }) => ({ x: left + width / 2, y: top + height / 2 }))(document.querySelector('${control}').getBoundingClientRect())`);
