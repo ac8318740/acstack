@@ -1,6 +1,6 @@
 # Describe a component on the architecture diagram
 
-Give each person, system, or component one `kind: element` node. In the [small example](SKILL.md#write-a-small-design-on-the-files-tracker), `Reader` and `Catalog` are labels on the diagram. Their summaries explain what each does.
+Give each person, system, or component one `kind: element` node. In the [small example](map-config.md#write-a-small-design-on-the-files-tracker), `Reader` and `Catalog` are labels on the diagram. Their summaries explain what each does.
 
 ## Name the component and its interfaces
 

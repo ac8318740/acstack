@@ -1,6 +1,6 @@
 # Explain what happens in a workflow
 
-Start with the [book search](SKILL.md#write-a-small-design-on-the-files-tracker). Put each outcome under `design.workflows` on the root. Give it an `id`, `title`, `summary`, and `steps`. Use `example` for a concrete case, including any values that help explain the result.
+Start with the [book search](#write-a-small-design-on-the-files-tracker). Put each outcome under `design.workflows` on the root. Give it an `id`, `title`, `summary`, and `steps`. Use `example` for a concrete case, including any values that help explain the result.
 
 - Write the steps in order. Give each a stable `id` and a short action `title` that works on an arrow. Use `summary` for who does what. For a simple action, the title can stand in for the summary.
 - Use `from` and `to` for the [elements](elements.md) involved. The connection must run in that direction. A `bidirectional` connection works either way. If a connection is missing, check who acts before adding it.
@@ -189,3 +189,70 @@ flows:
 ```
 
 Legacy steps take a `title`, optional `elements`, `data`, and `detail`, and nested `steps` up to three levels deep. Their numbers follow list positions.
+
+## Write a small design on the files tracker
+
+For a new `book-search` map, save these files under `<project folder>/maps/book-search/`. In an existing map, extend its root and use free node numbers. Never overwrite existing nodes with the example.
+
+`001-search.md` gives the Overview and one workflow:
+
+```markdown
+---
+kind: destination
+label: Book search
+summary: Readers can find books by title without knowing the author.
+design:
+  workflows:
+    - id: search
+      title: Find a book
+      summary: Readers see matching titles and authors, or a message if nothing matches.
+      example: Jo searches for Dune and sees Dune by Frank Herbert.
+      steps:
+        - {id: request, title: Search by title, from: reader, to: catalog, via: lookup}
+        - id: results
+          title: Show matching books
+          from: catalog
+          to: reader
+          summary: The catalog lists matching books.
+          mechanism: It keeps books whose titles contain the search text and pairs each title with its author.
+          outcome: Jo can tell which author wrote each book.
+          exceptions: If no title matches, Jo sees a prompt to try a shorter phrase.
+---
+
+Jo can [check the author](#results) before choosing a book.
+```
+
+`002-reader.md` names the person who starts the search:
+
+```markdown
+---
+kind: element
+label: Reader
+summary: Chooses a book from the search results.
+design:
+  kind: actor
+  alias: reader
+  connections:
+    - {to: catalog, direction: one-way, label: Searches}
+---
+```
+
+`003-catalog.md` names the service that answers:
+
+```markdown
+---
+kind: element
+label: Catalog
+summary: Finds books whose titles contain the search text.
+design:
+  kind: service
+  alias: catalog
+  interfaces: [{id: lookup, name: Search by title}]
+  connections:
+    - {to: reader, direction: one-way, label: Shows results to}
+---
+```
+
+Run `~/.claude/acstack/bin/acstack design-doc book-search --check`. Expect a warning about missing work until you [plan the work](SKILL.md#plan-the-work-on-the-map).
+
+The YAML between `---` lines is frontmatter. With `design:`, the title defaults to `label`, status to `open`, and mode to `hitl` (human decision). An element without `answers` points to the sole root. Other node kinds still need normal tracker fields and a `# Title`.
