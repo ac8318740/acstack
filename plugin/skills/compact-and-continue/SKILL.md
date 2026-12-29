@@ -30,7 +30,7 @@ before anything else. A child session stops there.
 
 A child session would write the lead's quiet marker and the shared
 `<project folder>/HANDOFF.md` anchor, where the project folder is the path
-`~/.claude/acstack/bin/acstack project-data path` prints. Both belong to the lead alone.
+`~/.acstack/bin/acstack project-data path` prints. Both belong to the lead alone.
 
 ## What the anchor carries
 
@@ -38,7 +38,7 @@ Read [`../handoff/anchor.md`](../handoff/anchor.md) and follow it: reference sta
 
 ## Write the anchor
 
-Write `"$(~/.claude/acstack/bin/acstack project-data path)/HANDOFF.md"`. The frontmatter is **mandatory and machine-read**.
+Write `"$(~/.acstack/bin/acstack project-data path)/HANDOFF.md"`. The frontmatter is **mandatory and machine-read**.
 The hook ignores any file without the marker, so it never touches a user's own
 unrelated `HANDOFF.md`.
 
@@ -79,7 +79,7 @@ on a map with no resolved nodes.
 - record-context – node 14 settled a term the glossary does not hold yet
 
 ## References
-- Map state: `~/.claude/acstack/bin/acstack node walk` and `~/.claude/acstack/bin/acstack node frontier`
+- Map state: `~/.acstack/bin/acstack node walk` and `~/.acstack/bin/acstack node frontier`
 - Files in flight: `git status --short`
 ```
 

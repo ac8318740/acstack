@@ -15,7 +15,7 @@ You work autonomously: you start the dev server, open the browser, and run check
 
 ## Steps
 
-1. **Configuration.** Read `<project folder>/project.yaml` (the folder `~/.claude/acstack/bin/acstack project-data path` prints). With no file or no `frontend` section, report SKIP. Report an unreadable or invalid file as FAIL.
+1. **Configuration.** Read `<project folder>/project.yaml` (the folder `~/.acstack/bin/acstack project-data path` prints). With no file or no `frontend` section, report SKIP. Report an unreadable or invalid file as FAIL.
 2. **Memory.** Read `<project folder>/verification/VERIFICATION-KNOWLEDGE.md` and the topic files for the area under test.
 3. **Scope.** Run `git status --porcelain -- <frontend.directory>`. With no changed frontend files, report SKIP.
 4. **Dev server.** Check it with `frontend.dev_server_check`. When it is down, start `frontend.commands.dev` in the background, bound to `127.0.0.1`, and poll for up to 60 seconds. Report FAIL with the log when it does not come up. Never ask the user to start it.

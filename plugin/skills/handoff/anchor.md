@@ -12,8 +12,8 @@ should run the command.
 
 | Do not write it down        | The reader gets it from                                                            |
 | --------------------------- | ---------------------------------------------------------------------------------- |
-| Map state and reading order | `~/.claude/acstack/bin/acstack node walk --map <name>` (reading order of the map)  |
-| What can be worked next     | `~/.claude/acstack/bin/acstack node frontier --map <name>` (what is workable now)  |
+| Map state and reading order | `~/.acstack/bin/acstack node walk --map <name>` (reading order of the map)  |
+| What can be worked next     | `~/.acstack/bin/acstack node frontier --map <name>` (what is workable now)  |
 | Files in flight             | `git status --short` and `git diff`                                                |
 | Test baseline, last result  | `<project folder>/.test-baseline` and referenced check logs; reuse valid evidence under the shared policy |
 | What the code does          | the code and its tests                                                             |

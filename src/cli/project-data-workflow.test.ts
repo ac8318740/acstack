@@ -357,6 +357,20 @@ describe('explicit migration', () => {
     expect(readdirSync(f.root).sort()).toEqual(['.acstack', '.git', 'docs']);
   });
 
+  it('leaves the CLI links alone when the home directory is a Git repository', () => {
+    const f = fixture();
+    Object.assign(f.env, { HOME: f.root, USERPROFILE: f.root });
+    put(f.root, '.acstack/bin/acstack', '');
+    const folder = ok(f, ['project-data', 'path']);
+    put(f.root, '.acstack/project.yaml', 'profile: python\n');
+    ok(f, ['project-data', 'migrate']);
+    expect(readdirSync(join(f.root, '.acstack'))).toEqual(['bin']);
+    expect(readdirSync(folder).sort()).toEqual(['project.json', 'project.yaml']);
+    const after = cli(f, ['project-data', 'path']);
+    expect(after.status).toBe(0);
+    expect(after.stderr).toBe('');
+  });
+
   it('does not follow an external legacy metadata link', () => {
     const f = fixture();
     const outside = temp('acstack-outside-');

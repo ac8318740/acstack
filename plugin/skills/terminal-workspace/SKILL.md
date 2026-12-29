@@ -20,7 +20,7 @@ ACStack does not need any of this. Offer it, do not assume it. pi, the coding ag
 It is **machine-level, not per-project**: it installs binaries and writes keybindings for the user account, so it does not belong in the project folder's `project.yaml`.
 
 - **Config**: `~/.acstack/terminal-workspace.yaml`, copied from `assets/terminal-workspace/config.example.yaml`. Its comments explain every key
-- **Script**: `assets/terminal-workspace/setup.sh`, run from the plugin root. `<plugin root>` is the `ACStack plugin root` line in your instructions; outside a Git repository, use `$(dirname "$(dirname "$(dirname "$(readlink -f ~/.claude/acstack/bin/acstack)")")")`
+- **Script**: `assets/terminal-workspace/setup.sh`, run from the plugin root. `<plugin root>` is the `ACStack plugin root` line in your instructions; outside a Git repository, use `$(dirname "$(dirname "$(dirname "$(readlink -f ~/.acstack/bin/acstack)")")")`
 - **Background for the user**: [docs/terminal-workspace.md](../../../docs/terminal-workspace.md), and the keys on one page in [keys.md](../../../docs/terminal-workspace/keys.md)
 
 ## Read the file that matches the request

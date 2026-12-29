@@ -31,13 +31,13 @@ ACStack keeps meaningful tests and chooses verification effort to fit the change
 - Commits, pushes, branch deletion, opening pull requests, and history rewrites need user authorization; read-only git needs none
 - Commit through `/acstack:commit`
 - Invoke the `writing` skill before writing or editing a durable artifact: a node, ADR, glossary entry, handoff, or document
-- Call the CLI as `~/.claude/acstack/bin/acstack`, never bare `acstack`
-    - The plugin root is the `ACStack plugin root` line at the end of these instructions. Without it, derive it from that symlink, which the session hook repoints at the current versioned install: `$(dirname "$(dirname "$(dirname "$(readlink -f ~/.claude/acstack/bin/acstack)")")")`
+- Call the CLI as `~/.acstack/bin/acstack`, never bare `acstack`
+    - The plugin root is the `ACStack plugin root` line at the end of these instructions. Without it, derive it from that symlink, which the session hook repoints at the current versioned install: `$(dirname "$(dirname "$(dirname "$(readlink -f ~/.acstack/bin/acstack)")")")`
 - Skills name host capabilities in neutral words; `docs/host-tools.md` in the plugin root maps them to each host
 
 ## Project configuration
 
-- `~/.claude/acstack/bin/acstack project-data path` prints the project folder, which every worktree of a repository shares
+- `~/.acstack/bin/acstack project-data path` prints the project folder, which every worktree of a repository shares
     - These files write its parts as `<project folder>/project.yaml`, `<project folder>/maps/`, and so on
     - Storage, migration, and every key are in `docs/config-reference.md` in the plugin root
 - Architecture decisions (`.acstack/decisions/`) and the glossary (`.acstack/CONTEXT.md`) live in the repository, at the root of the current worktree
@@ -131,7 +131,7 @@ A **unit** is a table, an endpoint, a package, a directory, or a file. New behav
     - Reasons that do not count: a new feature or kind, future use, leaving existing code untouched, or a scope that owns only new files
     - The reviewer or the user accepts the reason; the author never accepts their own
 - A replacement removes what it replaces in the same effort, and code with no caller does not land
-- `~/.claude/acstack/bin/acstack shape` counts the units a change adds and removes, with each directory's total before and after
+- `~/.acstack/bin/acstack shape` counts the units a change adds and removes, with each directory's total before and after
     - `acstack shape check` fails while an added gated unit has no recorded ruling; a hook runs it before `git commit`
     - `orchestrator/shape-units.yaml` in the plugin root defines the units; a project adds rows in `<project folder>/shape-units.yaml`
 - Review question: which existing unit could hold this, and what stops it?

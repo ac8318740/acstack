@@ -39,7 +39,7 @@ Add three options at the end of the list, whatever the check reported:
   lists every key, its values and its default. Then write the key:
 
   ```bash
-  ~/.claude/acstack/bin/acstack config set workflow.maps.persist true
+  ~/.acstack/bin/acstack config set workflow.maps.persist true
   ```
 
   Do not restate the reference here.

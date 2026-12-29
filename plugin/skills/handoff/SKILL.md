@@ -21,7 +21,7 @@ until that agent accepts it. To continue in this session after compaction, use
 ## 1. Check that you may hand off
 
 - Run the lead check in [`lead-check.md`](lead-check.md) before anything else. A child session stops there
-- If the user did not ask for this handoff, run `~/.claude/acstack/bin/acstack config get workflow.handoff.self_invoke`
+- If the user did not ask for this handoff, run `~/.acstack/bin/acstack config get workflow.handoff.self_invoke`
     - `false`: stop, say why a handoff looks warranted, and ask permission
     - Unset or `true`: proceed
 
@@ -49,7 +49,7 @@ redaction.
 - Make this its first line, with `<handoff-file>` replaced by its own absolute path:
 
 ```text
-Acknowledge before any other tool call. Run ~/.claude/acstack/bin/acstack handoff ack accept --file <handoff-file> "<one-line reason>", or ack decline --file <handoff-file> "<one-line reason>". The command writes <handoff-file>.ack, which the sender watches.
+Acknowledge before any other tool call. Run ~/.acstack/bin/acstack handoff ack accept --file <handoff-file> "<one-line reason>", or ack decline --file <handoff-file> "<one-line reason>". The command writes <handoff-file>.ack, which the sender watches.
 ```
 
 That line never goes into `<project folder>/HANDOFF.md`, the
@@ -91,7 +91,7 @@ replace `<handoff-file>`, and escape its inner double quotes inside a shell
 string. Keep it on one line, because `herdr agent start` rejects newlines and
 tabs.
 
-> Before any other tool call, acknowledge this handoff by running ~/.claude/acstack/bin/acstack handoff ack accept --file <handoff-file> "<one-line reason>", or ack decline --file <handoff-file> "<one-line reason>". You may read <handoff-file> first to judge whether the work suits you, and nothing else until the command has run – the sender watches for the file it writes and cannot report this work as yours until it exists. Then continue that work.
+> Before any other tool call, acknowledge this handoff by running ~/.acstack/bin/acstack handoff ack accept --file <handoff-file> "<one-line reason>", or ack decline --file <handoff-file> "<one-line reason>". You may read <handoff-file> first to judge whether the work suits you, and nothing else until the command has run – the sender watches for the file it writes and cannot report this work as yours until it exists. Then continue that work.
 
 ## 5. Watch for the acknowledgement
 

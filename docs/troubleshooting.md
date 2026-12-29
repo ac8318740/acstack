@@ -12,7 +12,7 @@
 
 ```mermaid
 flowchart LR
-    H["SessionStart hook<br/>(hooks/hooks.json)"] --> A["Agent path<br/>(~/.claude/acstack/bin/acstack)"]
+    H["SessionStart hook<br/>(hooks/hooks.json)"] --> A["Agent path<br/>(~/.acstack/bin/acstack)"]
     H --> U["Human path<br/>(~/.local/bin/acstack)"]
     A --> C["The bundled CLI<br/>(cli/dist/index.mjs in the plugin cache)"]
     U --> C
@@ -21,7 +21,7 @@ flowchart LR
 
 Each symptom below maps to one broken link:
 
-- Agent path: [Agents report no such file](#agents-report-claudeacstackbinacstack-no-such-file-or-directory) and [Stale symlink](#stale-symlink-pointing-at-an-old-version)
+- Agent path: [Agents report no such file](#agents-report-acstackbinacstack-no-such-file-or-directory) and [Stale symlink](#stale-symlink-pointing-at-an-old-version)
 - Human path: [`acstack: command not found`](#acstack-command-not-found-human-typed-it-at-a-terminal)
 - The bundled CLI: [`ERR_MODULE_NOT_FOUND`](#error-err_module_not_found-cannot-find-module-clidistindexmjs)
 - SessionStart hook: [The SessionStart hook did not run](#the-sessionstart-hook-did-not-run)
@@ -31,27 +31,30 @@ Where the plugin lives, and what points at it:
 
 - The plugin lives at `${CLAUDE_PLUGIN_ROOT}` once the user installs it via the marketplace
 - On most installs that resolves to `~/.claude/plugins/cache/ac-agentic-coding/acstack/<version>/`
-- `~/.claude/acstack/bin/acstack` is the **agent-facing** invariant path
+- `~/.acstack/bin/acstack` is the **agent-facing** invariant path
     - Every skill and agent in this plugin invokes the CLI through this exact path
     - It does not depend on the user's `PATH`
+- `~/.claude/acstack/bin/acstack` is the agent-facing path from ACStack 0.82.0 and earlier
+    - SessionStart keeps it linked so open sessions and user scripts that call it still work
 - `~/.local/bin/acstack` is the **human convenience** symlink
     - It is useful only when `~/.local/bin` is on `PATH`
     - No plugin functionality rests on it
 - SessionStart refreshes the agent link and any human link it manages
+    - Claude Code, Codex, and pi share these links, and the newest installed version wins
 - The hook leaves an existing `acstack` on `PATH` alone when it is not the hook's own symlink, and says where that one came from
     - Two managers pointing one command name at different copies would race on `PATH` order, so the hook stays out of it
     - Agents keep working: they always call the absolute path
 - Fix the agent-facing path first
     - Nothing in the plugin works without it
 
-## Agents report `~/.claude/acstack/bin/acstack: No such file or directory`
+## Agents report `~/.acstack/bin/acstack: No such file or directory`
 
-**Symptom**: a skill or agent fails because it cannot find the CLI at `~/.claude/acstack/bin/acstack`.
+**Symptom**: a skill or agent fails because it cannot find the CLI at `~/.acstack/bin/acstack`.
 
 **Diagnose**:
 
 ```bash
-ls -l ~/.claude/acstack/bin/acstack 2>&1
+ls -l ~/.acstack/bin/acstack 2>&1
 ls -d ~/.claude/plugins/cache/ac-agentic-coding/acstack/*/ 2>&1
 ```
 
@@ -64,8 +67,8 @@ ls -d ~/.claude/plugins/cache/ac-agentic-coding/acstack/*/ 2>&1
     - Create it by hand if that does not work:
         ```bash
         ACSTACK_VERSION=$(ls ~/.claude/plugins/cache/ac-agentic-coding/acstack/ | sort -V | tail -1)
-        mkdir -p ~/.claude/acstack/bin
-        ln -sfn ~/.claude/plugins/cache/ac-agentic-coding/acstack/$ACSTACK_VERSION/cli/bin/acstack.js ~/.claude/acstack/bin/acstack
+        mkdir -p ~/.acstack/bin
+        ln -sfn ~/.claude/plugins/cache/ac-agentic-coding/acstack/$ACSTACK_VERSION/cli/bin/acstack.js ~/.acstack/bin/acstack
         ```
 
 - **Plugin cache missing entirely**: the second `ls` returned nothing
@@ -76,7 +79,7 @@ ls -d ~/.claude/plugins/cache/ac-agentic-coding/acstack/*/ 2>&1
 
 **Symptom**: the user runs `acstack --help` at the terminal and the shell reports `command not found`, while agents continue to work.
 
-This is a **human-ergonomics issue, not a plugin issue.** Agents use `~/.claude/acstack/bin/acstack` directly. This does not affect them. Fix it only if the user types `acstack` at terminals.
+This is a **human-ergonomics issue, not a plugin issue.** Agents use `~/.acstack/bin/acstack` directly. This does not affect them. Fix it only if the user types `acstack` at terminals.
 
 **Diagnose**:
 
@@ -129,16 +132,19 @@ ls ~/.claude/plugins/cache/ac-agentic-coding/acstack/$ACSTACK_VERSION/cli/dist/i
 
 ## Stale symlink, pointing at an old version
 
-**Symptom**: `~/.claude/acstack/bin/acstack --version` prints an older number than expected, or commands behave like an older release.
+**Symptom**: `~/.acstack/bin/acstack --version` prints an older number than expected, or commands behave like an older release.
 
 **Diagnose**:
 
 ```bash
-readlink ~/.claude/acstack/bin/acstack
+readlink ~/.acstack/bin/acstack
 ls ~/.claude/plugins/cache/ac-agentic-coding/acstack/
 ```
 
-**Cause**: an older session set the symlink target. The plugin cache now holds a newer version. The SessionStart hook has not relinked it yet.
+**Cause**: one of these:
+
+- An older session set the symlink target. The plugin cache now holds a newer version. The SessionStart hook has not relinked it yet.
+- A script or session still calls the old path, `~/.claude/acstack/bin/acstack`, and another host (Claude Code, Codex, or pi) has ACStack 0.82.0 or earlier. Those versions take over the old link at every session start, even from a newer install. Call `~/.acstack/bin/acstack`, and update ACStack in that host.
 
 **Fix**:
 
@@ -147,12 +153,13 @@ ls ~/.claude/plugins/cache/ac-agentic-coding/acstack/
 - Or relink by hand:
     ```bash
     NEW=$(ls ~/.claude/plugins/cache/ac-agentic-coding/acstack/ | sort -V | tail -1)
-    ln -sfn ~/.claude/plugins/cache/ac-agentic-coding/acstack/$NEW/cli/bin/acstack.js ~/.claude/acstack/bin/acstack
+    ln -sfn ~/.claude/plugins/cache/ac-agentic-coding/acstack/$NEW/cli/bin/acstack.js ~/.acstack/bin/acstack
     ```
+- To go back to an older version on purpose, delete the link and start a new session. A session never replaces a link to a newer install that still works.
 
 ## The SessionStart hook did not run
 
-**Symptom**: no `acstack:` lines appear in Claude Code's startup logs. `~/.claude/acstack/bin/acstack` is missing.
+**Symptom**: no `acstack:` lines appear in Claude Code's startup logs. `~/.acstack/bin/acstack` is missing.
 
 **Diagnose**:
 
@@ -166,7 +173,7 @@ cat ~/.claude/plugins/cache/ac-agentic-coding/acstack/*/hooks/hooks.json
 
 - Confirm the user has enabled the plugin, with `/plugin list`
 - Check that the user has not disabled hooks in `~/.claude/settings.json`, meaning no `"hooks": false` and no per-event suppression
-- Install the symlinks by hand as a fallback, using the commands under [Agents report no such file](#agents-report-claudeacstackbinacstack-no-such-file-or-directory) and [Stale symlink](#stale-symlink-pointing-at-an-old-version)
+- Install the symlinks by hand as a fallback, using the commands under [Agents report no such file](#agents-report-acstackbinacstack-no-such-file-or-directory) and [Stale symlink](#stale-symlink-pointing-at-an-old-version)
 
 ## `python3 not found` warning at session start
 

@@ -28,7 +28,7 @@ Without configuration, work directly on the request without tracker writes.
 If the request names a map, establish its storage prerequisite first rather
 than silently ignoring it.
 
-**Record maps**: Use `~/.claude/acstack/bin/acstack maps <name>` for ready work and `--input -` for JSON operations. Use the current revision, a fresh request ID, and the same holder for each checked write. Retry a lost response with the identical request. Never fall back to another tracker on a storage error.
+**Record maps**: Use `~/.acstack/bin/acstack maps <name>` for ready work and `--input -` for JSON operations. Use the current revision, a fresh request ID, and the same holder for each checked write. Retry a lost response with the identical request. Never fall back to another tracker on a storage error.
 
 1. Read the brief, inspect the repository, and check shared rules. Use `compare` to show both assumptions. Ask whether to `link` active maps before coordinating. Resolve technical differences within scope. Bring conflicting intent to the user. Only affected work waits.
 2. `take` one ready task. Work solo or use AC Teams when available for independent scopes. The lead chooses a stable team holder and passes the map, task ID, holder, and generation to workers. Workers never claim or submit separately. Keep worker progress on the team board.
@@ -46,7 +46,7 @@ release, and resolution. Pipe the full issue list into `node frontier --stdin --
 Query the whole frontier (open, unblocked nodes at any depth):
 
 ```bash
-~/.claude/acstack/bin/acstack node frontier --map <name> --json
+~/.acstack/bin/acstack node frontier --map <name> --json
 ```
 
 Check fog and claims separately, even when the frontier is empty. On files,
@@ -78,7 +78,7 @@ it or start fresh.
 With a map, orient once per session before claiming:
 
 ```bash
-~/.claude/acstack/bin/acstack node walk --map <name>
+~/.acstack/bin/acstack node walk --map <name>
 ```
 
 On GitHub, pipe the full issue list into `node walk --stdin`.
@@ -96,7 +96,7 @@ touching code.
 Claim each `afk` node as you start it:
 
 ```bash
-~/.claude/acstack/bin/acstack node update <id> --map <name> --status claimed
+~/.acstack/bin/acstack node update <id> --map <name> --status claimed
 ```
 
 Nodes describe behaviour, not paths. **Resolve paths at claim time**.
@@ -136,7 +136,7 @@ pass.
 When required verification passes, resolve the node in one call:
 
 ```bash
-~/.claude/acstack/bin/acstack node update <id> --map <name> --status resolved \
+~/.acstack/bin/acstack node update <id> --map <name> --status resolved \
   --append-body "## Answer
 
 <what was built, which files, what the tests pin down>"

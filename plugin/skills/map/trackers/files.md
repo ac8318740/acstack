@@ -4,13 +4,13 @@ The legacy files backend works offline without authentication. One
 markdown file per node under `<project folder>/maps/<name>/`, managed by the ACStack
 CLI. Preserve original nodes and review history when closing or upgrading.
 
-The project folder is the path `~/.claude/acstack/bin/acstack project-data path`
+The project folder is the path `~/.acstack/bin/acstack project-data path`
 prints. It sits outside the repository, and every worktree shares it, so
 parallel agents see each other's claims. Only record maps support a designated repository checkout. Never use legacy node commands on a record map.
 
-CLI path: `~/.claude/acstack/bin/acstack`
+CLI path: `~/.acstack/bin/acstack`
 
-To enumerate a project's maps: `ls "$(~/.claude/acstack/bin/acstack project-data path)/maps/"`.
+To enumerate a project's maps: `ls "$(~/.acstack/bin/acstack project-data path)/maps/"`.
 
 ## The four operations
 

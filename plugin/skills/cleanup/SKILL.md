@@ -23,7 +23,7 @@ $ARGUMENTS
 ## Step 1: Measure the directory
 
 ```bash
-~/.claude/acstack/bin/acstack shape totals <directory> --units
+~/.acstack/bin/acstack shape totals <directory> --units
 ```
 
 - With no directory named, run it at the repository root without `--units`, show the table, and ask which directory to clean up. `.` names the working directory
@@ -79,12 +79,12 @@ The approved target is the destination.
 - A unit the approved target adds has the user's ruling. Record it when the commit gate asks:
 
 ```bash
-~/.claude/acstack/bin/acstack shape accept "<unit>" --by user --reason "<the reason in the approved target>"
+~/.acstack/bin/acstack shape accept "<unit>" --by user --reason "<the reason in the approved target>"
 ```
 
 ## Step 5: Report the count
 
-Run the Step 1 command again, and `~/.claude/acstack/bin/acstack shape --base <base branch>` for the units the branch added and removed.
+Run the Step 1 command again, and `~/.acstack/bin/acstack shape --base <base branch>` for the units the branch added and removed.
 
 Report:
 

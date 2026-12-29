@@ -10,7 +10,7 @@ leaves behind. Apply both; they share a trigger and nothing else.
 
 ## Where the records live
 
-Check `~/.claude/acstack/bin/acstack project-data location decisions` and repeat for `glossary`. Use designated paths throughout this skill. Stop on location errors. For existing projects with no designation, preserve the current worktree paths below. Both records are optional:
+Check `~/.acstack/bin/acstack project-data location decisions` and repeat for `glossary`. Use designated paths throughout this skill. Stop on location errors. For existing projects with no designation, preserve the current worktree paths below. Both records are optional:
 
 - ADRs: `<repo root>/.acstack/decisions/`
 - Glossary: `<repo root>/.acstack/CONTEXT.md`
@@ -60,7 +60,7 @@ an obvious choice buries the ones that matter.
 # One invariant path for the command line tool
 
 Every skill calls the command line tool for ACStack as
-`~/.claude/acstack/bin/acstack`. The SessionStart hook repoints that symlink
+`~/.acstack/bin/acstack`. The SessionStart hook repoints that symlink
 at the copy inside the current plugin cache. A version bump moves the target.
 No skill file changes.
 

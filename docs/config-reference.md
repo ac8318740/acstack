@@ -3,7 +3,7 @@
 *Every key in `project.yaml`, the values it takes, its default, and what changes when you change it.*
 
 Optional `<project folder>/project.yaml` holds saved ACStack project settings.
-The project folder is the repository's ACStack data folder, the path `~/.claude/acstack/bin/acstack project-data path` prints ([Where project data lives](#where-project-data-lives)).
+The project folder is the repository's ACStack data folder, the path `~/.acstack/bin/acstack project-data path` prints ([Where project data lives](#where-project-data-lives)).
 
 ACStack works without this file. Without it, agents use repository instructions, manifests, existing tests, and CI to discover commands and directories. They do not invent commands or create configuration automatically. Run `/acstack:setup` when you want saved settings or storage-backed features such as maps.
 
@@ -59,14 +59,14 @@ flowchart TD
 - The repository records resolve from the current worktree (`git rev-parse --show-toplevel`), so an agent edits them on its own branch and they merge through a pull request like code
     - Each is optional and is on only when it exists there
     - ACStack writes no `.gitignore` rules for them; the developer commits them
-- `~/.claude/acstack/bin/acstack project-data path` prints the project folder's absolute path, even before the folder exists
+- `~/.acstack/bin/acstack project-data path` prints the project folder's absolute path, even before the folder exists
     - It exits non-zero outside a Git repository
     - It exits non-zero with a repair message for invalid data, or for legacy data when no project folder exists yet
     - Legacy data beside an existing project folder only warns; the project folder wins
     - Orphan warnings do not block a valid current repository or adopt the orphan's settings
     - The session-start hook states the same path in the agent's context
 - This document writes a part inside the project folder as `<project folder>/project.yaml`, `<project folder>/maps/`, and so on
-- `/acstack:setup` creates the folder with `mkdir -p "$(~/.claude/acstack/bin/acstack project-data path)"`
+- `/acstack:setup` creates the folder with `mkdir -p "$(~/.acstack/bin/acstack project-data path)"`
 - No configuration key controls where project data lives
 - `<key>` is the main checkout's folder name, a hyphen, and a short hash of the repository's shared Git folder, for example `shop-3f9a2c`
     - Every worktree reports the same shared Git folder, so every worktree finds the same entry
@@ -94,7 +94,7 @@ Every part keeps its name inside its home.
 | Continuation anchor | `<project folder>/HANDOFF.md` |
 | Agent handoffs | `<project folder>/handoffs/` |
 
-- Installed tools under `~/.claude/acstack/bin/` and host-owned `.claude/` settings keep their existing locations
+- Host-owned `.claude/` settings keep their existing locations
 - Helper programs and user code under `frontend.helpers_dir` stay where they are
     - Verification metadata always uses `<project folder>/verification/VERIFICATION-KNOWLEDGE.md`
 
@@ -104,6 +104,7 @@ Every part keeps its name inside its home.
 
 | File | Path |
 | --- | --- |
+| Links to the installed CLI and helpers | `~/.acstack/bin/`, which `ACSTACK_HOME` does not move |
 | Global config (`host.*` keys and personal preferences) | `~/.acstack/config.json` |
 | Opener token | `~/.acstack/opener.token` |
 | Terminal-workspace files | `~/.acstack/terminal-workspace.yaml` and its siblings |
@@ -149,7 +150,7 @@ Migrate each machine and each repository explicitly.
 1. Update installed ACStack tools before moving any data
 2. Stop old agent sessions and review servers; old CLI versions and hooks cannot read the new layout
 3. Back up the legacy locations
-4. From any worktree of each repository, run `~/.claude/acstack/bin/acstack project-data migrate`
+4. From any worktree of each repository, run `~/.acstack/bin/acstack project-data migrate`
 5. Review the result, commit the pending deletions and `.gitignore` change, then restart agents and review servers with the updated tools
 
 What migration does:

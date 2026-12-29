@@ -58,7 +58,7 @@ Run the detection script that ships beside this file:
 bash "<plugin root>/skills/host/detect-host.sh"
 ```
 
-`<plugin root>` is the `ACStack plugin root` line in your instructions; outside a Git repository, where that line is absent, use `$(dirname "$(dirname "$(dirname "$(readlink -f ~/.claude/acstack/bin/acstack)")")")`.
+`<plugin root>` is the `ACStack plugin root` line in your instructions; outside a Git repository, where that line is absent, use `$(dirname "$(dirname "$(dirname "$(readlink -f ~/.acstack/bin/acstack)")")")`.
 
 If the CLI symlink is missing, the SessionStart hook did not run. Tell the user to
 restart their agent session. If a restart does not fix it, point them at
@@ -75,7 +75,7 @@ question in Steps 2 and 3.
 Then read what this machine already declares:
 
 ```bash
-~/.claude/acstack/bin/acstack config get host
+~/.acstack/bin/acstack config get host
 ```
 
 Exit code 0 prints the declared axes. Exit code 2 means this machine declares
@@ -157,12 +157,12 @@ that axis.
 One `config set` call per answered axis:
 
 ```bash
-~/.claude/acstack/bin/acstack config set host.orchestrators.herdr <true|false>
-~/.claude/acstack/bin/acstack config set host.browser.remote <true|false>
-~/.claude/acstack/bin/acstack config set host.browser.headless <true|false>
-~/.claude/acstack/bin/acstack config set host.browser.local <true|false>
-~/.claude/acstack/bin/acstack config set host.preview.tailscale_serve <true|false>
-~/.claude/acstack/bin/acstack config set host.element_picker <stagewise|none>
+~/.acstack/bin/acstack config set host.orchestrators.herdr <true|false>
+~/.acstack/bin/acstack config set host.browser.remote <true|false>
+~/.acstack/bin/acstack config set host.browser.headless <true|false>
+~/.acstack/bin/acstack config set host.browser.local <true|false>
+~/.acstack/bin/acstack config set host.preview.tailscale_serve <true|false>
+~/.acstack/bin/acstack config set host.element_picker <stagewise|none>
 ```
 
 The rules for this step:
@@ -204,7 +204,7 @@ worktrees under `.claude/worktrees` in the repository.
 After writing every answer and running every follow-up, get the `Config:` path:
 
 ```bash
-~/.claude/acstack/bin/acstack config path
+~/.acstack/bin/acstack config path
 ```
 
 Use the printed path. `ACSTACK_HOME` can move the file from its default location, `~/.acstack/config.json`.
@@ -223,7 +223,7 @@ Config:        [the path `acstack config path` printed]
 Not automated yet: [what still has to be done by hand – logging in to Tailscale,
 connecting the Playwriter bridge – or "nothing".]
 
-Next: [run /acstack:setup in a project, or `~/.claude/acstack/bin/acstack config
+Next: [run /acstack:setup in a project, or `~/.acstack/bin/acstack config
 check` to health-check what was just declared against this machine and against
 the project in the current directory.]
 ```

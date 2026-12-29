@@ -95,7 +95,8 @@ function customEvent() {
 }
 
 const wrapper = path.join(root, 'cli', 'bin', 'acstack.js');
-const agentLink = path.join(home, '.claude', 'acstack', 'bin', 'acstack');
+const agentLink = path.join(home, '.acstack', 'bin', 'acstack');
+const oldAgentLink = path.join(home, '.claude', 'acstack', 'bin', 'acstack');
 const humanLink = path.join(home, '.local', 'bin', 'acstack');
 
 // --- package manifest: question blocking without workspace setup -------------
@@ -206,6 +207,7 @@ const humanLink = path.join(home, '.local', 'bin', 'acstack');
   check('startup leaves the repository untouched',
     fs.readdirSync(ctx.cwd).sort().join() === '.git' && !ctx.notes.some(n => n.level === 'error'));
   check('creates the agent CLI symlink', fs.readlinkSync(agentLink) === wrapper);
+  check('keeps the old agent CLI path linked', fs.readlinkSync(oldAgentLink) === wrapper);
   check('creates the human CLI symlink', fs.readlinkSync(humanLink) === wrapper);
 
   fs.rmSync(agentLink);
@@ -213,6 +215,27 @@ const humanLink = path.join(home, '.local', 'bin', 'acstack');
   await fire(reg, 'session_start', { reason: 'startup' }, ctx);
   check('retargets a stale symlink', fs.readlinkSync(agentLink) === wrapper);
   check('retargets a stale symlink without a notification', !ctx.notes.some((n) => n.msg.includes('updated agent CLI')));
+
+  // Another host's install, sharing the link.
+  const linkInstall = (version) => {
+    const other = path.join(work, `install-${version}`);
+    for (const [file, text] of [['cli/bin/acstack.js', ''], ['cli/dist/index.mjs', ''], ['.claude-plugin/plugin.json', JSON.stringify({ version })]]) {
+      fs.mkdirSync(path.dirname(path.join(other, file)), { recursive: true });
+      fs.writeFileSync(path.join(other, file), text);
+    }
+    fs.rmSync(agentLink);
+    fs.symlinkSync(path.join(other, 'cli/bin/acstack.js'), agentLink);
+    return fs.readlinkSync(agentLink);
+  };
+  linkInstall('0.9.0');
+  await fire(reg, 'session_start', { reason: 'startup' }, ctx);
+  check('takes the link back from an older install', fs.readlinkSync(agentLink) === wrapper);
+  const newer = linkInstall('999.0.0');
+  await fire(reg, 'session_start', { reason: 'startup' }, ctx);
+  check('keeps a link to a newer install', fs.readlinkSync(agentLink) === newer);
+  fs.rmSync(path.join(work, 'install-999.0.0/cli/dist/index.mjs'));
+  await fire(reg, 'session_start', { reason: 'startup' }, ctx);
+  check('replaces a link to a newer install that is broken', fs.readlinkSync(agentLink) === wrapper);
 
   fs.rmSync(humanLink);
   fs.writeFileSync(humanLink, '#!/bin/sh\n');

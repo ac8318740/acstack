@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { ACSTACK_DIR, LEGACY_ACSTACK_DIR, PROJECT_FILE, DOMAIN_MAP_FILE, MAPS_DIR, SPECS_DIR, CHANGES_DIR, ARCHIVE_DIR, DECISION_LOGS_DIR, PROJECTS_DIR, PROJECT_JSON_FILE, DECISIONS_DIR } from './constants.js';
 
@@ -102,11 +103,13 @@ function mainCheckout(commonDir: string, from: string): { main: string; bare: bo
   return { main: realpathSync.native(checkoutRoot(from) ?? from), bare: false };
 }
 
-/** The parts of a checkout's `.acstack/` that belong in the project folder: everything except the repository records. */
+/** The parts of a checkout's `.acstack/` that belong in the project folder: everything except the repository records and, in a home directory kept in Git, the machine-wide CLI links. */
 export function legacyParts(root: string): string[] {
   const dir = join(root, ACSTACK_DIR);
   if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return [];
-  return readdirSync(dir).filter(name => !REPO_RECORDS.includes(name));
+  const names = readdirSync(dir).filter(name => !REPO_RECORDS.includes(name));
+  if (!names.includes('bin') || !existsSync(homedir()) || realpathSync(root) !== realpathSync(homedir())) return names;
+  return names.filter(name => name !== 'bin');
 }
 
 /** A sibling entry for the same folder name whose recorded repository no longer exists. */
@@ -186,7 +189,7 @@ export function legacyRoots(location: ProjectLocation, from: string = process.cw
  * root, because the files looked for here ship with the plugin. That resolves
  * for the installed package (manifest at its root) and a checkout (manifest
  * under plugin/), because Node resolves the
- * ~/.claude/acstack/bin/acstack symlink before setting import.meta.dirname.
+ * ~/.acstack/bin/acstack symlink before setting import.meta.dirname.
  */
 export function findPluginRoot(startDir: string = import.meta.dirname): string | null {
   const fromEnv = process.env.CLAUDE_PLUGIN_ROOT;
