@@ -16,7 +16,7 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 ## Start or continue a record map
 
-Use record maps for new work. Read `docs/workflows.md` for request examples. Confirm project setup before saving. Check `~/.claude/acstack/bin/acstack project-data location maps` and look for `<name>/records/`. Use `~/.claude/acstack/bin/acstack maps <name>` to check readiness and closure. Never treat an unreadable map as absent. Ask when several efforts fit.
+Use record maps for new work. Read `docs/workflows.md` for request examples. Confirm project setup before saving. Check `~/.acstack/bin/acstack project-data location maps` and look for `<name>/records/`. Use `~/.acstack/bin/acstack maps <name>` to check readiness and closure. Never treat an unreadable map as absent. Ask when several efforts fit.
 
 1. State the objective and its check. Use `--input -` for a checked `create` or `edit`. Give each record a permanent ID and a clear title. Add `outcome` records only for independently verifiable results. Keep `task` checks observable. Use `start` when work cannot begin and `finish` when only completion must wait.
 2. Use `question` with `affects` for decisions, `investigation` for research, and `responsibility` for who should answer. Ask only for user decisions. Record governing `rules` where they apply. Confirm overlapping scope before comparing other maps.
@@ -34,7 +34,7 @@ Two backends ship in this skill's directory: `trackers/github.md` for repos
 with GitHub auth, and `trackers/files.md` as the fallback.
 
 ACStack keeps project data in the project folder, the path
-`~/.claude/acstack/bin/acstack project-data path` prints. If `project.yaml` is
+`~/.acstack/bin/acstack project-data path` prints. If `project.yaml` is
 absent, chart in conversation without tracker writes. Before persisting a map,
 ask the user to establish its project settings through `/acstack:setup`;
 do not create configuration implicitly. Invalid configuration or resolution
@@ -46,7 +46,7 @@ its operations. If the key is absent, confirm where the existing nodes live befo
 ## Which mode
 
 One command runs two modes, and what already exists picks between them. When
-a tracker is configured, check it for existing maps – `ls "$(~/.claude/acstack/bin/acstack project-data path)/maps/"` on the files
+a tracker is configured, check it for existing maps – `ls "$(~/.acstack/bin/acstack project-data path)/maps/"` on the files
 backend, `gh label list --search "map:" --json name` on GitHub.
 
 If `$ARGUMENTS` names a map, or exactly one exists, work its frontier – the
@@ -96,8 +96,8 @@ Before deciding whether the map must persist, apply the design review gate:
 
 - Invoke `/acstack:design-doc` for shared behavior, component boundaries, or data-flow decisions, in conversation-only work as well as persisted maps. Skip it when those decisions are absent, including pure copyediting
 - Its elements are `element` nodes on the same map as the questions and work; follow `/acstack:design-doc` to write them and the questions that target them
-- Run `~/.claude/acstack/bin/acstack design-doc <map>` for live review and reconcile saved comments through `design-review reconcile`
-- Stop for approval only under When to stop for the user in `orchestrator/AGENTS.md`: the plan decides something the user has not, or changes a contract or module boundary. When you stop, require `approval.valid: true` from `~/.claude/acstack/bin/acstack design-review status <map>` before implementation. Regenerating presentation alone preserves approval
+- Run `~/.acstack/bin/acstack design-doc <map>` for live review and reconcile saved comments through `design-review reconcile`
+- Stop for approval only under When to stop for the user in `orchestrator/AGENTS.md`: the plan decides something the user has not, or changes a contract or module boundary. When you stop, require `approval.valid: true` from `~/.acstack/bin/acstack design-review status <map>` before implementation. Regenerating presentation alone preserves approval
 - Use `node walk` and `node frontier` for planning views, not architecture generation
 - Fog that surfaces during implementation: return design-changing fog to `/acstack:map`, keep other fog with its reopening trigger, and revise the element nodes. Stop for approval again only when the revision meets When to stop for the user
 

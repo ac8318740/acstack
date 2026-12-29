@@ -24,7 +24,7 @@ $ARGUMENTS
 ```bash
 git diff HEAD
 git status --short
-~/.claude/acstack/bin/acstack shape
+~/.acstack/bin/acstack shape
 ```
 
 Include untracked files the change adds. Gather the requirements: the user's request, the map node or task acceptance criteria, and any brief you worked from.
@@ -58,7 +58,7 @@ You know what the user asked; the reviewer does not. For each finding:
 A REJECT ruling on an added gated unit is not yours to decline. Move the behavior into the unit the reviewer named, or ask the user. Record each unit the reviewer or the user accepted, with the reason they gave:
 
 ```bash
-~/.claude/acstack/bin/acstack shape accept "<unit>" --by reviewer --reason "<their reason>"
+~/.acstack/bin/acstack shape accept "<unit>" --by reviewer --reason "<their reason>"
 ```
 
 For a user ruling, replace `--by reviewer` with `--by user`.

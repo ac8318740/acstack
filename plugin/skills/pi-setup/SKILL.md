@@ -18,7 +18,7 @@ pi is a coding agent in the terminal. This skill installs it, installs ACStack i
 It is **machine-level**: it writes into pi's own config under `~/.pi/agent`.
 
 - **Config**: `~/.acstack/pi-setup.yaml`, copied from `assets/pi-setup/config.example.yaml`. Its comments explain every key
-- **Script**: `assets/pi-setup/setup.sh`, run from the plugin root. `<plugin root>` is the `ACStack plugin root` line in your instructions; outside a Git repository, use `$(dirname "$(dirname "$(dirname "$(readlink -f ~/.claude/acstack/bin/acstack)")")")`
+- **Script**: `assets/pi-setup/setup.sh`, run from the plugin root. `<plugin root>` is the `ACStack plugin root` line in your instructions; outside a Git repository, use `$(dirname "$(dirname "$(dirname "$(readlink -f ~/.acstack/bin/acstack)")")")`
 - **Background for the user**: [docs/pi-setup.md](../../../docs/pi-setup.md)
 
 ## Set it up

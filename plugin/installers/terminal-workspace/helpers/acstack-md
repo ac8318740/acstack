@@ -278,7 +278,7 @@ case "$(command -v acstack-open >/dev/null 2>&1 && acstack-open --why 2>/dev/nul
       echo "acstack-md: no opener token at $OPENER_TOKEN." >&2
       echo "  run register-tasks.ps1 on the laptop to install one." >&2
       [ -e "$HOME/.config/acstack/opener.token" ] \
-        && echo "  or move the old one: ~/.claude/acstack/bin/acstack project-data migrate" >&2
+        && echo "  or move the old one: ~/.acstack/bin/acstack project-data migrate" >&2
       exit 1
     fi
     hex() { od -An -v -tx1 | tr -d ' \n'; }

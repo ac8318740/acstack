@@ -35,7 +35,7 @@ Always fetch first, then branch off the remote ref.
 
 ### Which orchestrator hosts this session
 
-A worktree orchestrator is the tool that owns worktrees and the panes working in them – herdr or nothing at all. Which one is in play is not something to guess at from environment variables. A sibling script works it out. `<plugin root>` is the `ACStack plugin root` line in your instructions; outside a Git repository, where that line is absent, use `$(dirname "$(dirname "$(dirname "$(readlink -f ~/.claude/acstack/bin/acstack)")")")`.
+A worktree orchestrator is the tool that owns worktrees and the panes working in them – herdr or nothing at all. Which one is in play is not something to guess at from environment variables. A sibling script works it out. `<plugin root>` is the `ACStack plugin root` line in your instructions; outside a Git repository, where that line is absent, use `$(dirname "$(dirname "$(dirname "$(readlink -f ~/.acstack/bin/acstack)")")")`.
 
 ```bash
 "<plugin root>/skills/new-worktree/detect-orchestrator.sh"

@@ -33,13 +33,13 @@ check() { if eval "$2"; then ok "$1"; else no "$1"; fi; }
 
 # --- helpers ------------------------------------------------------------
 
-# Write a fake ACStack CLI at $1/.claude/acstack/bin/acstack that answers
+# Write a fake ACStack CLI at $1/.acstack/bin/acstack that answers
 # EVERY invocation the same way: printing $2 (verbatim, plus a trailing
 # newline) and exiting with code $3 (default 0). For the cases where the tool
 # itself is the subject, so what it was asked does not matter.
 mk_cli() {
   local home_dir="$1" output="$2" code="${3:-0}"
-  local bin_dir="$home_dir/.claude/acstack/bin"
+  local bin_dir="$home_dir/.acstack/bin"
   mkdir -p "$bin_dir"
   printf '%s' "$output" > "$bin_dir/.output"
   printf '%s' "$code" > "$bin_dir/.exitcode"
@@ -59,7 +59,7 @@ CLIEOF
 # key reads as a tool failure rather than silently passing these cases.
 mk_cli_axes() {
   local home_dir="$1"
-  local bin_dir="$home_dir/.claude/acstack/bin"
+  local bin_dir="$home_dir/.acstack/bin"
   mkdir -p "$bin_dir"
   printf '%s' "$2" > "$bin_dir/.herdr.output"
   printf '%s' "$3" > "$bin_dir/.herdr.exitcode"
@@ -189,7 +189,7 @@ check "warning mentions restarting Claude Code" 'printf "%s" "$WARN8" | grep -qi
 echo "Case 9: CLI exists but is not executable (R2)"
 H9="$(new_home)"
 mk_cli_declared "$H9" true
-chmod -x "$H9/.claude/acstack/bin/acstack"
+chmod -x "$H9/.acstack/bin/acstack"
 OUT="$(run_case "$H9" '')"
 check "declared_herdr=unset"                  '[ "$(get_val "$OUT" declared_herdr)" = "unset" ]'
 WARN9="$(get_val "$OUT" warning)"
@@ -344,7 +344,7 @@ check "warning is non-empty"                   '[ -n "$(get_val "$OUT" warning)"
 # =========================================================================
 echo "Case 31: a directory sits at the CLI path -> warning names the fix (restart) (R9)"
 H31="$(new_home)"
-mkdir -p "$H31/.claude/acstack/bin/acstack"
+mkdir -p "$H31/.acstack/bin/acstack"
 OUT="$(run_case "$H31" '')"
 CODE=$?
 check "exit code is 0"                         '[ "$CODE" -eq 0 ]'

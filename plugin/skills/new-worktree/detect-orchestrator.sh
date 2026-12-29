@@ -32,7 +32,7 @@ warn_herdr=""
 # The invariant absolute path the SessionStart hook maintains. Invoked by full
 # path on purpose: PATH is not reliable inside a fresh agent subshell.
 # Defaulted because set -u would abort on a stripped HOME, printing nothing.
-cli="${HOME:-}/.claude/acstack/bin/acstack"
+cli="${HOME:-}/.acstack/bin/acstack"
 
 # Ask the CLI for one orchestrator key. Sets axis_value (true, false or unset)
 # and axis_warning (empty when there was nothing wrong). $1 is the config key,

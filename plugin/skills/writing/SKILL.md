@@ -37,7 +37,7 @@ Read the file even when your host does not inject it; a reference alone does not
 - Check that terms, identifiers, and links match the source being described
 - Read `vocabulary.md` for common simpler alternatives and punctuation conventions
     - Treat word suggestions in context; a technical term or quotation can need the original wording
-- Run `~/.claude/acstack/bin/acstack lint-prose <paths>` when available
+- Run `~/.acstack/bin/acstack lint-prose <paths>` when available
     - The command warns and never blocks
     - Its sentence, paragraph, passive-voice, and vocabulary checks identify wording to review
     - Review each warning; preserve wording when changing it would lose meaning or accuracy

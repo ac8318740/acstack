@@ -41,7 +41,7 @@ Use `/acstack:map` when decisions or dependencies need tracking. Add `/acstack:d
 A record map lets several sessions work independently without duplicating assignments. One objective and checked tasks are enough. Add a design only when it helps someone decide. For example, a team wants a stopped transfer to resume without losing or duplicating rows. One agent saves progress, another implements resume, and a third can prepare a comparison before resume works.
 
 ```sh
-~/.claude/acstack/bin/acstack maps transfer --input - <<'JSON'
+~/.acstack/bin/acstack maps transfer --input - <<'JSON'
 {"actor":"lead","requestId":"initial","expected":"new","action":{"op":"create","items":[
   {"kind":"outcome","objective":true,"id":"O","title":"Resume without duplicates"},
   {"kind":"task","id":"A","title":"Save progress","check":"Restart and read the last saved row"},
@@ -49,7 +49,7 @@ A record map lets several sessions work independently without duplicating assign
   {"kind":"task","id":"C","title":"Compare rows","finish":["B"],"check":"Compare with an uninterrupted transfer"}
 ]}}
 JSON
-~/.claude/acstack/bin/acstack maps transfer
+~/.acstack/bin/acstack maps transfer
 ```
 
 The second command returns ready tasks and the current map revision. Pass JSON to `maps transfer --input -` for other requests. Reads take just an operation, such as `{"op":"brief","id":"C"}`. Use `read` for one record, `status` for the objective, `ready` with an optional area ID to narrow the list, and `check` for what a design still lacks before approval.

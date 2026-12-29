@@ -253,6 +253,6 @@ design:
 ---
 ```
 
-Run `~/.claude/acstack/bin/acstack design-doc book-search --check`. Expect a warning about missing work until you [plan the work](SKILL.md#plan-the-work-on-the-map).
+Run `~/.acstack/bin/acstack design-doc book-search --check`. Expect a warning about missing work until you [plan the work](SKILL.md#plan-the-work-on-the-map).
 
 The YAML between `---` lines is frontmatter. With `design:`, the title defaults to `label`, status to `open`, and mode to `hitl` (human decision). An element without `answers` points to the sole root. Other node kinds still need normal tracker fields and a `# Title`.

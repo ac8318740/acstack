@@ -12,7 +12,7 @@ Claude Code transcript to tell an agent that is working from one that is silent.
 Run it in the background:
 
 ```bash
-~/.claude/acstack/bin/acstack handoff watch --file <handoff-file> \
+~/.acstack/bin/acstack handoff watch --file <handoff-file> \
   --session-id <id> --cwd <dir> --turns <n> <--fresh or --token <token>>
 ```
 
@@ -41,7 +41,7 @@ The watcher cannot read another agent's transcript, such as pi's. Only the
 `.ack` file counts, so tell the watcher when the round began:
 
 ```bash
-~/.claude/acstack/bin/acstack handoff watch --file <handoff-file> \
+~/.acstack/bin/acstack handoff watch --file <handoff-file> \
   --session-id <id> --cwd <dir> --fresh --ack-after <launched> --timeout 300000
 ```
 

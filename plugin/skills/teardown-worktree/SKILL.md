@@ -13,9 +13,9 @@ Remove finished worktrees and their merged branches. `acstack teardown` does the
 Run the narrowest plan that answers the request. It removes nothing:
 
 ```bash
-~/.claude/acstack/bin/acstack teardown plan            # the worktree this session is in
-~/.claude/acstack/bin/acstack teardown plan <name>...  # named worktrees, by folder, branch, or path
-~/.claude/acstack/bin/acstack teardown plan --all      # every worktree, plus merged branches without one
+~/.acstack/bin/acstack teardown plan            # the worktree this session is in
+~/.acstack/bin/acstack teardown plan <name>...  # named worktrees, by folder, branch, or path
+~/.acstack/bin/acstack teardown plan --all      # every worktree, plus merged branches without one
 ```
 
 Use `--all` only when the user asks to sweep or clean up the repo, or when they ask for stale branches or build output. A plan covers one repository. Submodules have their own worktrees, so offer a separate run for those.
@@ -44,7 +44,7 @@ Also pass on any line about this session or background processes it started. The
 Run the command the plan printed, reduced to what the user approved:
 
 ```bash
-~/.claude/acstack/bin/acstack teardown apply <item>@<token>... [--lose <path>]... [--clean <path>]...
+~/.acstack/bin/acstack teardown apply <item>@<token>... [--lose <path>]... [--clean <path>]...
 ```
 
 Pass `--lose` only for paths the user approved by name. Every check runs again first. An item that changed since the plan stays, and the others still go. For a changed item, plan it again and show the user what changed.

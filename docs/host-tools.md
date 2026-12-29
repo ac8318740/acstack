@@ -8,7 +8,7 @@ If the Codex home exists, startup refreshes ACStack's generated roles in `$CODEX
 
 ## pi sessions
 
-- The extension links the CLI at `~/.claude/acstack/bin/acstack`. It lists skills in the system prompt so the agent can choose one by task. ACStack registers its own commands to avoid collisions with other packages' `/skill:<name>` commands.
+- The extension links the CLI at `~/.acstack/bin/acstack`. It lists skills in the system prompt so the agent can choose one by task. ACStack registers its own commands to avoid collisions with other packages' `/skill:<name>` commands.
 - `@tintinweb/pi-subagents` and `pi-subagents` find agents through `pi.subagents` in `package.json` and use the subagent package's default model. With `ac-teams`, include the role in the brief.
 - ACStack warns at startup if none of `team_agent`, `Agent`, or `subagent` is available. For `pi-subagents`, set `"toolActivation": "eager"` in `~/.pi/agent/extensions/subagent/config.json` and restart pi.
 - With `@juicesharp/rpiv-ask-user-question` and Herdr's pi integration installed, Herdr shows a blocked session while pi waits for your answer.
@@ -44,4 +44,4 @@ Skills name each capability once, in host-neutral words. Use the matching tool o
     - When you tell the user to run a skill, write the form their host takes
 - **Project instructions**: `CLAUDE.md` on Claude Code, `AGENTS.md` on Codex, either on pi
     - Read whichever the project has wherever a skill says to check the project's instructions
-- **The ACStack CLI**: always call it by its absolute path, `~/.claude/acstack/bin/acstack <subcommand>`; `docs/troubleshooting.md` in the plugin root explains the link and repairs a missing one
+- **The ACStack CLI**: always call it by its absolute path, `~/.acstack/bin/acstack <subcommand>`; `docs/troubleshooting.md` in the plugin root explains the link and repairs a missing one

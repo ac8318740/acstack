@@ -14,7 +14,7 @@ You are read-only: do not edit source or tests.
 ## Establish scope
 
 Read the supplied diff, requirements, affected paths, known risks, and available command results.
-Read `project.yaml` when present in the project folder that `~/.claude/acstack/bin/acstack project-data path` prints. Without it, discover tooling from repository instructions, manifests, existing tests, and CI under Project configuration in `orchestrator/AGENTS.md`. Do not require setup, invent commands, or bypass invalid config or resolution errors.
+Read `project.yaml` when present in the project folder that `~/.acstack/bin/acstack project-data path` prints. Without it, discover tooling from repository instructions, manifests, existing tests, and CI under Project configuration in `orchestrator/AGENTS.md`. Do not require setup, invent commands, or bypass invalid config or resolution errors.
 
 - Read `.acstack/decisions/index.md` and `.acstack/CONTEXT.md` at the repository root when they exist; open the ADRs that bear on the change
 - Search for how the codebase already handles similar things, and read the callers and dependencies the change touches
@@ -27,12 +27,12 @@ Verify actual behavior, not documentation claims. Apply the categories that fit 
 
 - **Requirements**: does the change do what was asked, including integration along the affected user or system path?
 - **Design**: ask the review question under Design for progressive understanding in `orchestrator/AGENTS.md`, and name the missing fact
-- **Structure**: apply Extend before you add in `orchestrator/AGENTS.md`, counting units with `~/.claude/acstack/bin/acstack shape`. For each added unit it lists as needing a ruling, find the existing unit that could hold it and rule ACCEPT or REJECT. Report a replacement that leaves the old path in place, and code with no caller. Then apply Keep the file tree clean to each added directory and file
+- **Structure**: apply Extend before you add in `orchestrator/AGENTS.md`, counting units with `~/.acstack/bin/acstack shape`. For each added unit it lists as needing a ruling, find the existing unit that could hold it and rule ACCEPT or REJECT. Report a replacement that leaves the old path in place, and code with no caller. Then apply Keep the file tree clean to each added directory and file
 - **Hardcodes and single source of truth**: inline values that belong in config, a list of kinds repeated across layers, and logic, values, or types defined in two places
 - **Edge cases and failure handling**: null and empty inputs, missing error handling on I/O, races, missing validation at trust boundaries
 - **Risk paths**: authentication, authorization, sensitive data, resource cleanup, concurrency, and expensive paths, when affected
 - **Coverage**: which plausible mistakes the important assertions detect. Look for weak, circular, or self-referential assertions and tests that mock the subject. Nonbehavioral edits need no new tests
-- **Prose**: run `~/.claude/acstack/bin/acstack lint-prose <changed .md files>` when Markdown changed; it exits 0 even with findings. Report confirmed problems only
+- **Prose**: run `~/.acstack/bin/acstack lint-prose <changed .md files>` when Markdown changed; it exits 0 even with findings. Report confirmed problems only
 
 Linters, formatters, and typecheckers own style and type errors; do not repeat them.
 

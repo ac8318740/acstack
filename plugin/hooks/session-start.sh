@@ -1,20 +1,24 @@
 #!/usr/bin/env bash
 # ACStack SessionStart hook.
 #
-# Two symlinks get refreshed on every session start:
+# Three symlinks get refreshed on every session start:
 #
-#   1. ~/.claude/acstack/bin/acstack – the **agent-facing** invariant path. Every
+#   1. ~/.acstack/bin/acstack – the **agent-facing** invariant path. Every
 #      skill and agent in this plugin invokes the CLI through this exact path.
 #      It is referenced by absolute path (no PATH, no env-var propagation, no
 #      shell-rc setup), and the hook re-resolves it to the current plugin cache
-#      version on every session start. Survives version bumps; survives stale
+#      version on every session start, unless another host (pi, Codex) already
+#      linked a newer one. Survives version bumps; survives stale
 #      caches; survives subshell PATH inheritance issues.
 #
 #   2. ~/.local/bin/acstack – the **human convenience** symlink. Lets users type
 #      `acstack` at a terminal if ~/.local/bin is on PATH. Not load-bearing for
 #      agents – if it breaks, nothing in the plugin breaks.
 #
-# Both symlinks point at ${CLAUDE_PLUGIN_ROOT}/cli/bin/acstack.js, which is a
+#   3. ~/.claude/acstack/bin/acstack – the agent-facing path in 0.82.0 and earlier,
+#      kept for open sessions and user scripts that still call it.
+#
+# All of them point at ${CLAUDE_PLUGIN_ROOT}/cli/bin/acstack.js, which is a
 # tiny node wrapper that loads ../dist/index.mjs.
 
 set -u
@@ -57,7 +61,8 @@ if [ "${1:-1}" != 1 ]; then
   exit 0
 fi
 
-# Symlink $link to point at $src. Reports linked / updated / unchanged.
+# Symlink $link to point at $src, unless it already reaches a newer install.
+# Reports linked / updated / kept; silent when unchanged.
 # Args: $1 = source target, $2 = link path, $3 = human label for the log message.
 # Echoes a one-line status to stderr when a change happens or a warning fires.
 link_cli() {
@@ -78,7 +83,9 @@ link_cli() {
     local current
     current=$(readlink "$link")
     if [ "$current" != "$src" ]; then
-      if ln -sfn "$src" "$link" 2>/dev/null; then
+      if node "${plugin_root}/hooks/lib/cli-link.mjs" "$link" "$src" 2>/dev/null; then
+        echo "acstack: kept ${label} at ${link} -> ${current} (newer than this install)" >&2
+      elif ln -sfn "$src" "$link" 2>/dev/null; then
         echo "acstack: updated ${label} at ${link} -> ${src}" >&2
       else
         echo "acstack: failed to update stale symlink at ${link} (was: ${current}) – see ${troubleshoot} (section: stale symlink)." >&2
@@ -95,7 +102,8 @@ if [ -n "$plugin_root" ] && [ -f "$cli_wrapper" ]; then
     echo "acstack: this should not happen for a published version – see ${troubleshoot} (section: ERR_MODULE_NOT_FOUND)." >&2
   else
     # Agent-facing invariant path. Skills/agents invoke this directly.
-    link_cli "$cli_wrapper" "${HOME}/.claude/acstack/bin/acstack" "agent CLI"
+    link_cli "$cli_wrapper" "${HOME}/.acstack/bin/acstack" "agent CLI"
+    link_cli "$cli_wrapper" "${HOME}/.claude/acstack/bin/acstack" "old agent CLI path"
 
     # Human-convenience path. Only useful when ~/.local/bin is on PATH.
     #
@@ -113,7 +121,7 @@ if [ -n "$plugin_root" ] && [ -f "$cli_wrapper" ]; then
     if [ -n "$on_path" ] && [ "$on_path" != "$human_link" ] &&
        [ "$(readlink -f "$on_path" 2>/dev/null)" != "$(readlink -f "$human_link" 2>/dev/null)" ]; then
       echo "acstack: \`acstack\` on PATH comes from ${on_path} – leaving it alone." >&2
-      echo "acstack: agents and skills are unaffected – they use ~/.claude/acstack/bin/acstack directly." >&2
+      echo "acstack: agents and skills are unaffected – they use ~/.acstack/bin/acstack directly." >&2
     else
       link_cli "$cli_wrapper" "$human_link" "human CLI"
     fi
@@ -124,7 +132,7 @@ if [ -n "$plugin_root" ] && [ -f "$cli_wrapper" ]; then
         *)
           # The human symlink exists but PATH won't pick it up. This only affects
           # humans typing `acstack` at a terminal – agents are unaffected because
-          # they use the absolute ~/.claude/acstack/bin/acstack path.
+          # they use the absolute ~/.acstack/bin/acstack path.
           rc_hint="~/.profile"
           case "${SHELL:-}" in
             */zsh) rc_hint="~/.zshrc" ;;
@@ -133,7 +141,7 @@ if [ -n "$plugin_root" ] && [ -f "$cli_wrapper" ]; then
           esac
           echo "acstack: ~/.local/bin is not on PATH – typed \`acstack\` won't work. Add this to ${rc_hint} and restart the shell:" >&2
           echo "  export PATH=\"\$HOME/.local/bin:\$PATH\"" >&2
-          echo "acstack: agents and skills are unaffected – they use ~/.claude/acstack/bin/acstack directly. See ${troubleshoot} for details." >&2
+          echo "acstack: agents and skills are unaffected – they use ~/.acstack/bin/acstack directly. See ${troubleshoot} for details." >&2
           ;;
       esac
     fi
@@ -218,9 +226,10 @@ if [ -n "$plugin_root" ]; then
       # cache copy keeps it current with no copy and no restart - mirrors the
       # agent-facing CLI symlink. Skips silently if the helper is not shipped.
       vmfp_src="${plugin_root}/assets/playwriter-bridge/vm-free-port.sh"
-      vmfp_link="${HOME}/.claude/acstack/bin/vm-free-port.sh"
+      vmfp_link="${HOME}/.acstack/bin/vm-free-port.sh"
       if [ -f "$vmfp_src" ]; then
         link_cli "$vmfp_src" "$vmfp_link" "vm-free-port.sh"
+        link_cli "$vmfp_src" "${HOME}/.claude/acstack/bin/vm-free-port.sh" "old vm-free-port.sh path"
       fi
       ;;
   esac

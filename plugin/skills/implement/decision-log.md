@@ -20,12 +20,12 @@ gets no row.
 
 The log is one file per map, in the project folder:
 `<project folder>/decision-logs/<name>.tsv`. The project folder is the path
-`~/.claude/acstack/bin/acstack project-data path` prints. Every worktree of the
+`~/.acstack/bin/acstack project-data path` prints. Every worktree of the
 repository shares it, so a log survives when its worktree is removed and
 `archive` can still read it. The `<name>` is the map name you pass to `--map`.
 
 ```bash
-log="$(~/.claude/acstack/bin/acstack project-data path)/decision-logs/<name>.tsv"
+log="$(~/.acstack/bin/acstack project-data path)/decision-logs/<name>.tsv"
 ```
 
 - If `project-data path` fails because legacy project records exist, stop and pass its message on

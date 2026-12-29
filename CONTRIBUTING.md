@@ -158,7 +158,7 @@ Keep pi copies outside `plugin/agents/` so Claude Code does not load duplicates.
 - `pi-subagents` finds them through `pi.subagents.agents` in the package manifest. The generator omits `model` and `color`, leaving model selection to the user's subagent package.
 - `plugin/pi/extension.ts` provides hooks, lists skills in the system prompt, and registers `/acstack:<name>` and `/acstack <name>`. Registering pi skills in the manifest too would add duplicate `/skill:<name>` commands.
 - `SKILLS` in the generator lists the skills each agent needs. `pi-subagents` resolves `skillPath` relative to the agent file without adding skills to the parent.
-- Foreground subagents do not load the parent's extensions. Generated definitions list pi's built-in file and shell tools and use `bash` to call `~/.claude/acstack/bin/acstack`.
+- Foreground subagents do not load the parent's extensions. Generated definitions list pi's built-in file and shell tools and use `bash` to call `~/.acstack/bin/acstack`.
 
 ## Releasing
 
@@ -194,4 +194,4 @@ Use the fewest clear words that preserve all necessary information.
 - `plugin/output-styles/ac-writing-style.md` owns the shared standard. Keep the block markers intact. Startup hooks and the agent generator read that block independently of project activation.
 - `plugin/hooks/communication-standard.mjs` provides the selected-style reminder on user turns. `plugin/pi/extension.ts` handles pi's parent-session style controls.
 - Read `plugin/skills/writing/SKILL.md` and its examples before editing durable prose. `plugin/skills/visual-docs/SKILL.md` covers document structure and diagrams.
-- Run `~/.claude/acstack/bin/acstack lint-prose <paths>` before opening a pull request. Review warnings in context. They do not block the change.
+- Run `~/.acstack/bin/acstack lint-prose <paths>` before opening a pull request. Review warnings in context. They do not block the change.

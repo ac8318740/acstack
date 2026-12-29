@@ -50,7 +50,7 @@ Keep it to what only a person looking at the page can confirm, three or four ite
 
 ## Project configuration
 
-The project folder is the path `~/.claude/acstack/bin/acstack project-data path` prints. `<project folder>/project.yaml` may set:
+The project folder is the path `~/.acstack/bin/acstack project-data path` prints. `<project folder>/project.yaml` may set:
 
 - `frontend.directory` (default `frontend/`), `frontend.dev_server_url`, `frontend.dev_server_check`, and `frontend.commands.dev|build|lint|test`
 - `workflow.frontend_verification: true`, which makes the `frontend-verifier` agent run on final frontend code in full mode
@@ -208,7 +208,7 @@ Use headless Chrome through agent-browser by default (install with `npm install 
 
 Use the user's real Chrome only for checks headless cannot do: a real profile or single sign-on, platform fonts or scrollbars, Windows rendering, or a GPU. Then:
 
-1. Run `~/.claude/acstack/bin/acstack config browser-mode --json`. It answers from the project's `frontend.browser.mode` and the host's declared modes, and prints `{mode, preferred, reason, fallback}`
+1. Run `~/.acstack/bin/acstack config browser-mode --json`. It answers from the project's `frontend.browser.mode` and the host's declared modes, and prints `{mode, preferred, reason, fallback}`
     - Exit 1 prints one message on stderr naming the fix (`/acstack:setup` or `/acstack:host`). Report it verbatim
     - When `mode` is not `remote`, the real-Chrome check cannot run here; use the fallbacks below
 2. When `mode` is `remote`, pass `--config "<project folder>/agent-browser.json"` to each agent-browser command (an `export AGENT_BROWSER_CONFIG` lasts only for the shell call it runs in). Check the bridge once first: `curl -sf --max-time 3 http://127.0.0.1:<cdp_port>/json/version` (port `19988` by default)
