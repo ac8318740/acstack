@@ -192,7 +192,7 @@ checks impeccable adds to ACStack's pipeline. One command answers whether it is
 on.
 
 ```bash
-~/.claude/acstack/bin/acstack design-gate
+~/.acstack/bin/acstack design-gate
 ```
 
 It prints `on` and exits 0, or prints `off: <reason>` and exits 1. On `off`,

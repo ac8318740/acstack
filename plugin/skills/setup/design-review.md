@@ -18,7 +18,7 @@ means no frontend. Go to Step 14.
 Read what this project already decided:
 
 ```bash
-~/.claude/acstack/bin/acstack config get workflow.design_review
+~/.acstack/bin/acstack config get workflow.design_review
 ```
 
 On exit 0 the user has already answered, either way. Say nothing and go to
@@ -34,7 +34,7 @@ record an answer. Restart your agent session to relink the CLI, then run
 /acstack:setup again.
 ```
 
-The SessionStart hook repoints `~/.claude/acstack/bin/acstack` at every start,
+The SessionStart hook repoints `~/.acstack/bin/acstack` at every start,
 so a restart is the whole fix.
 
 On exit 2 nobody has answered yet. Ask once:
@@ -53,7 +53,7 @@ On exit 2 nobody has answered yet. Ask once:
 Write the answer, whichever way it went:
 
 ```bash
-~/.claude/acstack/bin/acstack config set workflow.design_review true   # or false
+~/.acstack/bin/acstack config set workflow.design_review true   # or false
 ```
 
 Write it before doing anything else. The answer is the user's, and two plugins

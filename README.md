@@ -129,7 +129,7 @@ A **design doc** is an optional browser view of that same map. Use `/acstack:des
 To check both configurations, run this command in your repository:
 
 ```sh
-~/.claude/acstack/bin/acstack config check
+~/.acstack/bin/acstack config check
 ```
 
 ## Documentation

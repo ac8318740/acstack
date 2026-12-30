@@ -47,6 +47,8 @@ import { decide, envSaysNotMain, readGuardSettings } from "../hooks/lib/read-gua
 // @ts-ignore -- plain ESM shared with the Claude Code and Codex hooks, no type declarations
 import { communicationBlock } from "../hooks/lib/communication-standard.mjs";
 // @ts-ignore -- plain ESM shared with hooks/session-start.sh, no type declarations
+import { compareInstalls } from "../hooks/lib/cli-link.mjs";
+// @ts-ignore -- plain ESM shared with hooks/session-start.sh, no type declarations
 import { orchestratorContext } from "../hooks/lib/orchestrator.mjs";
 // @ts-ignore -- plain ESM that is also the Claude Code and Codex hook, no type declarations
 import { contextNudge, handoffConfig, keyPart, ladderStep, pressureStateDir } from "../hooks/context-pressure.mjs";
@@ -178,7 +180,7 @@ function report(ctx: ExtensionContext, message: string, level: "info" | "warning
 /**
  * Point `link` at `src`, with the non-clobber rules of link_cli in
  * hooks/session-start.sh: create when absent, retarget a stale symlink, and
- * never touch a real file.
+ * never touch a real file or a link to a newer install.
  */
 function linkCli(ctx: ExtensionContext, src: string, link: string, label: string): void {
 	let current: string | undefined;
@@ -207,7 +209,7 @@ function linkCli(ctx: ExtensionContext, src: string, link: string, label: string
 		return;
 	}
 
-	if (current === src) return;
+	if (current === src || compareInstalls(link, src) > 0) return;
 	try {
 		const tmp = `${link}.acstack-${process.pid}`;
 		fs.symlinkSync(src, tmp);
@@ -243,13 +245,11 @@ function realpathOrSelf(file: string): string {
 }
 
 /**
- * The same two symlinks hooks/session-start.sh refreshes.
+ * The same symlinks hooks/session-start.sh refreshes.
  *
- * Every skill and agent calls the CLI as ~/.claude/acstack/bin/acstack, so the
- * agent path keeps its Claude-flavoured location on pi too. With both Claude
- * Code and pi installed, each one points the symlink at its own copy on every
- * session start, so it flips between the two caches. Both copies are a
- * released CLI, so either target works.
+ * Every skill and agent calls the CLI as ~/.acstack/bin/acstack. Every installed
+ * host shares that link, and the newest version wins. The ~/.claude/acstack/bin
+ * links keep open sessions and user scripts from 0.82.0 and earlier working.
  */
 function linkClis(ctx: ExtensionContext): void {
 	const wrapper = path.join(packageRoot, "cli", "bin", "acstack.js");
@@ -261,7 +261,10 @@ function linkClis(ctx: ExtensionContext): void {
 	}
 
 	const home = os.homedir();
-	linkCli(ctx, wrapper, path.join(home, ".claude", "acstack", "bin", "acstack"), "agent CLI");
+	const agentBin = path.join(home, ".acstack", "bin");
+	const oldAgentBin = path.join(home, ".claude", "acstack", "bin");
+	linkCli(ctx, wrapper, path.join(agentBin, "acstack"), "agent CLI");
+	linkCli(ctx, wrapper, path.join(oldAgentBin, "acstack"), "old agent CLI path");
 
 	// Defer to an acstack on PATH that someone else installed. The agent path
 	// above is absolute, so it is never affected.
@@ -276,7 +279,8 @@ function linkClis(ctx: ExtensionContext): void {
 	if (process.platform === "linux" || process.platform === "darwin") {
 		const vmFreePort = path.join(packageRoot, "assets", "playwriter-bridge", "vm-free-port.sh");
 		if (fs.existsSync(vmFreePort)) {
-			linkCli(ctx, vmFreePort, path.join(home, ".claude", "acstack", "bin", "vm-free-port.sh"), "vm-free-port.sh");
+			linkCli(ctx, vmFreePort, path.join(agentBin, "vm-free-port.sh"), "vm-free-port.sh");
+			linkCli(ctx, vmFreePort, path.join(oldAgentBin, "vm-free-port.sh"), "old vm-free-port.sh path");
 		}
 	}
 }

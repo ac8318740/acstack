@@ -110,7 +110,7 @@ So read it as a floor, not as the whole answer:
 
     Add a "Decide later" option, and state the consequence plainly. The three
     `host.browser.*` axes stay unset. The health check
-    `~/.claude/acstack/bin/acstack config check` then fails the first time
+    `~/.acstack/bin/acstack config check` then fails the first time
     anyone runs it in a project that has a frontend.
 
 ## Step 3: The optional axes

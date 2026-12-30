@@ -15,7 +15,7 @@ ACStack needs none of it, so this step offers and never assumes.
 Read what this machine already decided:
 
 ```bash
-~/.claude/acstack/bin/acstack config get host.terminal_workspace
+~/.acstack/bin/acstack config get host.terminal_workspace
 ```
 
 On exit 0 the user has already answered. Read which way it went:
@@ -28,7 +28,7 @@ SETUP="<plugin root>/assets/terminal-workspace/setup.sh"
 bash "$SETUP" outdated
 ```
 
-`<plugin root>` is the `ACStack plugin root` line in your instructions; outside a Git repository, where that line is absent, use `$(dirname "$(dirname "$(dirname "$(readlink -f ~/.claude/acstack/bin/acstack)")")")`.
+`<plugin root>` is the `ACStack plugin root` line in your instructions; outside a Git repository, where that line is absent, use `$(dirname "$(dirname "$(dirname "$(readlink -f ~/.acstack/bin/acstack)")")")`.
 
 If the file is not there, say nothing and go to Step 13.
 
@@ -104,7 +104,7 @@ record an answer. Restart your agent session to relink the CLI, then run
 /acstack:setup again.
 ```
 
-The SessionStart hook repoints `~/.claude/acstack/bin/acstack` at every start,
+The SessionStart hook repoints `~/.acstack/bin/acstack` at every start,
 so a restart is the whole fix. This only happens when a plugin update lands
 mid-session.
 
@@ -124,7 +124,7 @@ On exit 2 nobody has answered yet. Ask once:
 Write the answer, whichever way it went:
 
 ```bash
-~/.claude/acstack/bin/acstack config set host.terminal_workspace true   # or false
+~/.acstack/bin/acstack config set host.terminal_workspace true   # or false
 ```
 
 Write it before doing anything else. The answer is the user's, and an installer

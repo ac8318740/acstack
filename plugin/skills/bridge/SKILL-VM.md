@@ -50,11 +50,11 @@ npm install -g agent-browser
 { "cdp": "19988" }
 ```
 
-The project folder is the path `~/.claude/acstack/bin/acstack project-data path` prints from the repository.
+The project folder is the path `~/.acstack/bin/acstack project-data path` prints from the repository.
 Pass the config to each browser command:
 
 ```bash
-agent-browser --config "$(~/.claude/acstack/bin/acstack project-data path)/agent-browser.json" open https://example.com
+agent-browser --config "$(~/.acstack/bin/acstack project-data path)/agent-browser.json" open https://example.com
 ```
 
 Never export `AGENT_BROWSER_CONFIG` or `AGENT_BROWSER_CDP` in a shell profile; a global export sends headless runs to the bridge too.
@@ -141,7 +141,7 @@ The ACStack SessionStart hook links the helper to an invariant path on
 each Claude Code launch:
 
 ```
-~/.claude/acstack/bin/vm-free-port.sh -> <plugin cache>/assets/playwriter-bridge/vm-free-port.sh
+~/.acstack/bin/vm-free-port.sh -> <plugin cache>/assets/playwriter-bridge/vm-free-port.sh
 ```
 
 Invoke it by that path. The symlink always points at the current plugin
@@ -209,7 +209,7 @@ Either colour gives you the same instruction below.
 Run:
 
 ```bash
-bash ~/.claude/acstack/bin/vm-free-port.sh
+bash ~/.acstack/bin/vm-free-port.sh
 ```
 
 The script walks the situation and either clears the socket or refuses

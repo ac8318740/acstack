@@ -33,8 +33,8 @@ Write the answer as `remote`, `headless` or `local`. Write the port beside it:
 `19988` for `remote`, and `9555` for the other two.
 
 ```bash
-~/.claude/acstack/bin/acstack config set frontend.browser.mode remote
-~/.claude/acstack/bin/acstack config set frontend.browser.cdp_port 19988
+~/.acstack/bin/acstack config set frontend.browser.mode remote
+~/.acstack/bin/acstack config set frontend.browser.cdp_port 19988
 ```
 
 Then write `<project folder>/agent-browser.json` with the same port, the way Step 9c in `row-fixes.md` does.

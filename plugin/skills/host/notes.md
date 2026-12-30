@@ -17,10 +17,10 @@ project's config file.
 The answers therefore go to the global config of the ACStack command-line
 interface. That is a JSON file at `~/.acstack/config.json`, or under
 `$ACSTACK_HOME` when you set that environment variable. Run
-`~/.claude/acstack/bin/acstack config path` to print the real location.
+`~/.acstack/bin/acstack config path` to print the real location.
 
 They do not go in the project's `project.yaml`, which sits in the project
-folder that `~/.claude/acstack/bin/acstack project-data path` prints.
+folder that `~/.acstack/bin/acstack project-data path` prints.
 
 Project concerns stay in `project.yaml`. In particular
 `frontend.browser.mode` stays there as the *project's preference*, while
@@ -41,7 +41,7 @@ different questions, and they live in different files.
 - **Recovering from version skew.** Do not re-ask – the answer is not the
     problem, and re-asking a boolean axis only loops. Tell the user to restart
     their agent session, so the SessionStart hook re-points
-    `~/.claude/acstack/bin/acstack` at the current cache.
+    `~/.acstack/bin/acstack` at the current cache.
 
     Skip the axis and carry on. Do not report it to the user as their mistake.
 
@@ -63,7 +63,7 @@ machine can do. `frontend.browser.mode` in `<project folder>/project.yaml` says 
 project would like.
 
 Today the only thing that compares the two is the ACStack command-line
-interface's own health check, `~/.claude/acstack/bin/acstack config check`.
+interface's own health check, `~/.acstack/bin/acstack config check`.
 
 It passes when the host declares the project's preferred mode available. It
 passes with a note when the host does not. The note names the first mode the
@@ -73,6 +73,6 @@ stand in.
 It fails when the host declares none of the three. That is a report about the
 setup, not a choice made on the verifier's behalf.
 
-`~/.claude/acstack/bin/acstack config browser-mode` resolves the project's
+`~/.acstack/bin/acstack config browser-mode` resolves the project's
 preference against the host in the same order. `browser-verify` and the frontend
 verifier call it.

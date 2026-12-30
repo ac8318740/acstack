@@ -8,7 +8,7 @@ operation. First the root:
 
 ```bash
 # files backend – github.md has the equivalent
-~/.claude/acstack/bin/acstack node create --map <name> --title "<destination>" \
+~/.acstack/bin/acstack node create --map <name> --title "<destination>" \
   --kind destination --label "<at most four words>" --summary "<one sentence>" \
   --body "<the destination, as settled>"
 ```
@@ -35,7 +35,7 @@ operation. First the root:
   signal:
 
     ```bash
-    ~/.claude/acstack/bin/acstack node create --map <name> --kind goal \
+    ~/.acstack/bin/acstack node create --map <name> --kind goal \
       --answers <parent goal or root id> --title "<the outcome>" \
       --label "<at most four words>" --summary "<one sentence>" \
       --body "Hypothesis: <why this makes the parent true>

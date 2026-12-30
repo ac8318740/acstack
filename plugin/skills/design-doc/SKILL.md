@@ -17,7 +17,7 @@ For a new design, find the map and start with the [three-file example](map-confi
 
 ## Write and review a record map
 
-For new maps and maps with a `records/` directory, use `~/.claude/acstack/bin/acstack maps <name> --input -` and the requests in `docs/workflows.md`. Skip only the tracker, YAML, and command instructions in the legacy sections below. Their content rules still apply: the first two paragraphs of [Write the Overview](#write-the-overview), the handoff questions in [Link pages and find gaps](#link-pages-and-find-gaps), and the [Required writing checks](#required-writing-checks).
+For new maps and maps with a `records/` directory, use `~/.acstack/bin/acstack maps <name> --input -` and the requests in `docs/workflows.md`. Skip only the tracker, YAML, and command instructions in the legacy sections below. Their content rules still apply: the first two paragraphs of [Write the Overview](#write-the-overview), the handoff questions in [Link pages and find gaps](#link-pages-and-find-gaps), and the [Required writing checks](#required-writing-checks).
 
 Write `design` records, one `view` per page. Omit a page the change does not affect. Use one example on every page.
 
@@ -97,14 +97,14 @@ Run these commands in the target checkout. If Git cannot find the repository, ch
 
 ```sh
 git rev-parse --show-toplevel
-~/.claude/acstack/bin/acstack project-data path
+~/.acstack/bin/acstack project-data path
 ```
 
 Read `project.yaml` in the printed folder. All worktrees share it. Stop on resolution or configuration errors.
 
 - If the file is absent, draft in conversation and ask for `/acstack:setup` before saving. `config set` needs an existing `project.yaml`.
 - If `workflow.maps.tracker` is unset, follow [map](../map/SKILL.md) to confirm the tracker first. Legacy issue reviews are read-only by default. Only after explicit permission for the repository and map, set `GH_REPO=owner/repo` and `ACSTACK_ALLOW_ISSUE_WRITES=owner/repo:map` for the authorized process.
-- **files**: List `<project folder>/maps/`. Inspect the map with `~/.claude/acstack/bin/acstack node walk --map <name> --full`. Follow the [files tracker](../map/trackers/files.md). Keep maps outside Git.
+- **files**: List `<project folder>/maps/`. Inspect the map with `~/.acstack/bin/acstack node walk --map <name> --full`. Follow the [files tracker](../map/trackers/files.md). Keep maps outside Git.
 - **github**: Check `gh` authentication and run `gh label list --search "map:" --json name`. Follow the [GitHub tracker](../map/trackers/github.md) and use [collapsed blocks](map-config.md#github-and-existing-maps) in issue bodies. Never substitute a local copy.
 
 Use the named map or the only map. Ask if several fit. If none exists, use `/acstack:map` to agree on a new one. The CLI uses `node` commands for map operations.
@@ -150,7 +150,7 @@ Older maps without section blocks still show `kind: goal` nodes. The first expli
 
 Create one open `kind: element` node per component. Use its diagram name as `label`, its responsibility as `summary`, and its Markdown body for detail. Follow [elements.md](elements.md) for roles, aliases, connections, interfaces, and tables. Read [mocks.md](mocks.md) for interfaces the design builds or retains.
 
-An approved (locked) element is a requirement. **Never approve an element on your own.** Report changes first. Only on explicit user instruction, run `~/.claude/acstack/bin/acstack design-review approve-element <map> <id>`. For each mock with several variants, pass `--variant <mock path>=<variant id>` with the user's choice. Tweaks take their defaults.
+An approved (locked) element is a requirement. **Never approve an element on your own.** Report changes first. Only on explicit user instruction, run `~/.acstack/bin/acstack design-review approve-element <map> <id>`. For each mock with several variants, pass `--variant <mock path>=<variant id>` with the user's choice. Tweaks take their defaults.
 
 Editing an approved element's configuration, title, name, summary, or detail invalidates its approval until the user re-approves it. The tracker node stays resolved. Decorative icons and generated diagrams do not affect approval.
 
@@ -172,7 +172,7 @@ Always show the full path from the target Git root to every `structure` entry, i
 ## Plan the work on the map
 
 ```sh
-~/.claude/acstack/bin/acstack node create --map book-search --kind work \
+~/.acstack/bin/acstack node create --map book-search --kind work \
   --title 'Check search results' --label 'Check search results' --mode afk \
   --answers 003 --summary 'Check that Jo can find Dune by title.'
 ```
@@ -223,15 +223,15 @@ Run the writing skill's prose lint where available. Review warnings in context. 
 ## Check, then review in the browser
 
 ```sh
-~/.claude/acstack/bin/acstack design-doc <map> --check
-~/.claude/acstack/bin/acstack design-doc <map> --markdown /tmp/design-review.md
+~/.acstack/bin/acstack design-doc <map> --check
+~/.acstack/bin/acstack design-doc <map> --markdown /tmp/design-review.md
 ```
 
 - `--check` only validates. Fix errors at the source and rerun before review. Check the named step's direction and `via` against endpoint interfaces. Unapproved stores and external systems need a `location`. Unapproved interfaces the design builds need mocks for `web`, `mobile`, `desktop`, and `cli` channels.
 - Review warnings for missing outcomes, repeated text, unexplained terms, unreferenced components, incomplete mocks, or missing work. Never invent behavior to silence a warning.
 - The second command writes a Markdown copy and starts live review. Use a new path to protect existing files. Keep the server running. Use `--port <port>` or `--orientation left-to-right` to change the port or default top-to-bottom layout.
 - Open the printed localhost URL. On separate devices, run the printed SSH forwarding command on the browser's device first.
-- Local edits rebuild the page. Invalid edits leave the last good version visible. For GitHub, run `~/.claude/acstack/bin/acstack design-review refresh <map>` after each `gh` write and to pick up others' changes.
+- Local edits rebuild the page. Invalid edits leave the last good version visible. For GitHub, run `~/.acstack/bin/acstack design-review refresh <map>` after each `gh` write and to pick up others' changes.
 
 ## Review the design and saved feedback
 
@@ -244,11 +244,11 @@ Run the writing skill's prose lint where available. Review warnings in context. 
 
 ## Reconcile feedback and approve
 
-Run `~/.claude/acstack/bin/acstack design-review status <map>` for open questions, blockers, warnings, and `pendingFeedback`. Handle every entry, including earlier versions.
+Run `~/.acstack/bin/acstack design-review status <map>` for open questions, blockers, warnings, and `pendingFeedback`. Handle every entry, including earlier versions.
 
-1. Read its `reviewPath`. Run `~/.claude/acstack/bin/acstack design-review status <map> --review-file <reviewPath>` for the current revision values.
+1. Read its `reviewPath`. Run `~/.acstack/bin/acstack design-review status <map> --review-file <reviewPath>` for the current revision values.
 2. Write JSON with `sourceRevision`, `reviewRevision`, `commentsDigest`, `mapInputsDigest`, and `decisions`. Each decision needs `comments`, `outcome`, and a nonempty `rationale`. Cover each zero-based comment index exactly once. Use `applied`, `retained`, or `needs-human`.
-3. Run `~/.claude/acstack/bin/acstack design-review reconcile <map> --review-file <reviewPath> --input <json-file>` per file. Recheck status. Finish `missing` or `stale` records. Ask the user about each `needs-human` choice. Require `pendingFeedback: []` before requesting approval. Element approvals do not settle comments.
+3. Run `~/.acstack/bin/acstack design-review reconcile <map> --review-file <reviewPath> --input <json-file>` per file. Recheck status. Finish `missing` or `stale` records. Ask the user about each `needs-human` choice. Require `pendingFeedback: []` before requesting approval. Element approvals do not settle comments.
 
 Unresolved questions and decisions targeting sections or elements block approval, including research and fog. Settle actionable research and record findings in the elements before resolving it. Never close a node just to clear a gate. Report missing evidence or decisions and label blocked reviews as drafts. Open work shows progress and never blocks approval.
 

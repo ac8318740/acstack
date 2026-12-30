@@ -17,7 +17,7 @@ nodes, meaning the ones a human must answer rather than an agent.
 
 On the files backend:
 
-`~/.claude/acstack/bin/acstack node frontier --map <name> --mode hitl`
+`~/.acstack/bin/acstack node frontier --map <name> --mode hitl`
 
 The map skill's `trackers/` docs declare other backends. Same structure
 either way – the only difference is whether the frontier outlives the
@@ -74,7 +74,7 @@ session.
 
 ## Presentation
 
-`~/.claude/acstack/bin/acstack config get workflow.grilling.questions` picks the mode.
+`~/.acstack/bin/acstack config get workflow.grilling.questions` picks the mode.
 
 | Value            | Behaviour                                                                            |
 | ---------------- | ------------------------------------------------------------------------------------ |

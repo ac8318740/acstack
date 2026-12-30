@@ -30,7 +30,7 @@ GitHub remote.
 Create every label at materialisation, in one pass:
 
 ```bash
-kinds=$(~/.claude/acstack/bin/acstack node kinds) &&
+kinds=$(~/.acstack/bin/acstack node kinds) &&
 for l in "map:<name>" fog claimed afk pinned root-node \
          $(echo "$kinds" | sed 's/^/kind:/'); do
   gh label create "$l" 2>/dev/null || true
@@ -111,7 +111,7 @@ the dependencies API nor a GraphQL parent query.
 
 **update**
 
-After any write while a design doc review is open, run `~/.claude/acstack/bin/acstack design-review refresh <map>` so the open page rebuilds. The server never polls GitHub.
+After any write while a design doc review is open, run `~/.acstack/bin/acstack design-review refresh <map>` so the open page rebuilds. The server never polls GitHub.
 
 - Fields: `gh issue edit <n> --add-label / --remove-label / --title / --body`
 - Claim: `gh issue edit <n> --add-label claimed`. Release removes it.
@@ -173,9 +173,9 @@ The CLI runs all three queries from one `list` pipe:
 ```bash
 issues=$(gh issue list --label "map:<name>" --state all --limit 500 \
   --json number,title,body,state,stateReason,labels,url)
-echo "$issues" | ~/.claude/acstack/bin/acstack node frontier --stdin [--mode hitl|afk] [--json]
-echo "$issues" | ~/.claude/acstack/bin/acstack node critical-path --stdin [--json]
-echo "$issues" | ~/.claude/acstack/bin/acstack node walk --stdin [--full] [--json] [--visuals]
+echo "$issues" | ~/.acstack/bin/acstack node frontier --stdin [--mode hitl|afk] [--json]
+echo "$issues" | ~/.acstack/bin/acstack node critical-path --stdin [--json]
+echo "$issues" | ~/.acstack/bin/acstack node walk --stdin [--full] [--json] [--visuals]
 ```
 
 `--map` refuses on this backend. The map is not on disk, so a `--map` read

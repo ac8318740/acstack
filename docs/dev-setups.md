@@ -52,7 +52,7 @@ Where the file lives, and how the CLI reads a value:
 
 - The global config is a JSON file at `~/.acstack/config.json`
     - It moves to `$ACSTACK_HOME/config.json` when you set that variable
-    - Run `~/.claude/acstack/bin/acstack config path` for the real location
+    - Run `~/.acstack/bin/acstack config path` for the real location
 - `acstack config show` prints every axis with the project's settings
 - The CLI matches an enum value case-sensitively
     - `stagewise` works, and `Stagewise` does not
@@ -98,7 +98,7 @@ How the two sides meet:
 - The first mode the host does declare stands in, when the host does not declare that mode
 - The order is remote, headless, local
 - Setting `frontend.browser.fallback` to `none` refuses any stand-in and fails instead
-- `~/.claude/acstack/bin/acstack config browser-mode` applies those rules and prints the answer with its reason
+- `~/.acstack/bin/acstack config browser-mode` applies those rules and prints the answer with its reason
 - The frontend verifier runs that command instead of choosing for itself
 
 ## Describe this machine once
@@ -109,7 +109,7 @@ How the two sides meet:
     - Detection never decides a required axis. It only pre-fills the recommended answer
 2. On Linux, approve or skip the herdr install the skill offers. It plans first and waits for approval
     - `install-herdr-block.sh --plan` lists the steps, and `--apply` writes the block into `~/.config/herdr/config.toml`. The block names the directory herdr creates worktrees under
-3. Run `~/.claude/acstack/bin/acstack config check`. It prints seven numbered checks
+3. Run `~/.acstack/bin/acstack config check`. It prints seven numbered checks
     - It exits 2 on an unset required axis, 1 on any other failure, and 0 when everything passes
 
 This skill asks six of the seven axes. `/acstack:setup` asks the seventh, at

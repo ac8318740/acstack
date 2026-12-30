@@ -65,7 +65,7 @@ user did not select.
 - **Frontend** – show the proposed frontend settings and ask what to adjust.
 - **Grilling** – ask `tool`, the host's question tool, against `inline` prose.
   Recommend `tool`. It writes the personal preference to the user-level config with
-  `~/.claude/acstack/bin/acstack config set workflow.grilling.questions <value>`.
+  `~/.acstack/bin/acstack config set workflow.grilling.questions <value>`.
 - **Python venv** – ask the activation command. Ask it only for a Python profile.
 
 Do not offer or generate the deprecated TDD booleans or the retired
@@ -82,7 +82,7 @@ paths reach Step 10 through the health check.
 1. Create the project folder:
 
     ```bash
-    mkdir -p "$(~/.claude/acstack/bin/acstack project-data path)"
+    mkdir -p "$(~/.acstack/bin/acstack project-data path)"
     ```
 
 2. Write `<project folder>/project.yaml` from the profile and the answers.

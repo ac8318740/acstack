@@ -127,7 +127,24 @@ try {
     }
     assert.ok(context.some((text) => text.includes('## Implementation discipline')));
     assert.ok(context.some((text) => text.includes('Use the fewest clear words')));
+    assert.equal(readlinkSync(path.join(home, '.acstack/bin/acstack')), path.join(plugin, 'cli/bin/acstack.js'));
     assert.equal(readlinkSync(path.join(home, '.claude/acstack/bin/acstack')), path.join(plugin, 'cli/bin/acstack.js'));
+    // Hosts share the link, so the newest install keeps it.
+    const link = path.join(home, '.acstack/bin/acstack');
+    for (const [version, wins] of [['0.9.0', false], ['999.0.0', true]]) {
+      const other = path.join(home, `install-${version}`);
+      for (const [file, text] of [['cli/bin/acstack.js', ''], ['cli/dist/index.mjs', ''], ['.claude-plugin/plugin.json', JSON.stringify({ version })]]) {
+        mkdirSync(path.dirname(path.join(other, file)), { recursive: true });
+        writeFileSync(path.join(other, file), text);
+      }
+      rmSync(link);
+      symlinkSync(path.join(other, 'cli/bin/acstack.js'), link);
+      run('bash', [path.join(plugin, 'hooks/session-start.sh')], { env: hookEnv });
+      assert.equal(readlinkSync(link), path.join(wins ? other : plugin, 'cli/bin/acstack.js'));
+    }
+    rmSync(path.join(home, 'install-999.0.0/cli/dist/index.mjs'));
+    run('bash', [path.join(plugin, 'hooks/session-start.sh')], { env: hookEnv });
+    assert.equal(readlinkSync(link), path.join(plugin, 'cli/bin/acstack.js'), 'a broken newer install loses the link');
     assert.equal(readFileSync(userAgent, 'utf8'), custom);
     for (const file of readdirSync(path.join(plugin, 'agents/codex'))) {
       if (!file.endsWith('.toml') || file === 'reviewer.toml') continue;

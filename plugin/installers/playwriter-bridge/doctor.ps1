@@ -287,7 +287,7 @@ if ($stuckHosts.Count -eq 0 -and $authHosts.Count -eq 0 -and $hostKeyHosts.Count
         # human has to act. Reporting both the same way either cries wolf or
         # buries the marker.
         $who = ($retryHosts | ForEach-Object { $_.Label }) -join ', '
-        $free = ($retryHosts | ForEach-Object { "bash ~/.claude/acstack/bin/vm-free-port.sh --port $($_.Port)" } |
+        $free = ($retryHosts | ForEach-Object { "bash ~/.acstack/bin/vm-free-port.sh --port $($_.Port)" } |
             Select-Object -Unique) -join ' ; '
         # The window trails five minutes, so the row can still be amber after the
         # tunnel has quietly rebound. Say that the clearer is safe anyway: it
@@ -328,7 +328,7 @@ will bind on its own once the port is free. Marker contents:
 $tail
 
 Run on ${hn}:
-  bash ~/.claude/acstack/bin/vm-free-port.sh --port $hp
+  bash ~/.acstack/bin/vm-free-port.sh --port $hp
 
 Expected result:
   ss -lnt 'sport = :$hp' is empty, or vm-free-port.sh refuses and tells

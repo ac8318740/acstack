@@ -66,7 +66,7 @@ The second mixes a blocker, an action, and history.
 ## Keep the overview connected to the detail
 
 - Write: The SessionStart hook creates the CLI symlink
-    - `hooks/session-start.sh` links the bundled CLI to `~/.claude/acstack/bin/acstack`
+    - `hooks/session-start.sh` links the bundled CLI to `~/.acstack/bin/acstack`
 - Avoid: The startup mechanism prepares the launcher
     - `hooks/session-start.sh` creates a symlink
 

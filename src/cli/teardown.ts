@@ -94,7 +94,7 @@ function plan(names: string[], { all = false, elsewhere }: { all?: boolean; else
   section('The system hides where these work, so they keep every checkout:', unplaced.map(u => `  ${u.label}: if the user confirms it works elsewhere, plan again with --elsewhere ${u.id}`));
 
   const confirmed = elsewhere.map(id => `--elsewhere ${quote(id)}`);
-  const command = (specs: string[], flags: string[] = []) => `  ~/.claude/acstack/bin/acstack teardown apply ${[...specs.map(quote), ...flags, ...confirmed].join(' ')}`;
+  const command = (specs: string[], flags: string[] = []) => `  ~/.acstack/bin/acstack teardown apply ${[...specs.map(quote), ...flags, ...confirmed].join(' ')}`;
   const spec = (c: Checkout) => `${c.worktree.path}@${c.token}`;
   const refs = (prefix: string, some: typeof branches) => some.map(b => `${prefix}${b.branch}@${b.tip.slice(0, 12)}`);
   const safe = [...ready.map(spec), ...refs(HERE, branches)];

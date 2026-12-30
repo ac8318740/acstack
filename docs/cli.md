@@ -7,7 +7,7 @@ and host integrations. Claude Code and Codex install that package through the
 `ac-agentic-coding` marketplace; pi uses `pi install npm:acstack`.
 You need no separate CLI installation or runtime build.
 
-After session startup, run `~/.claude/acstack/bin/acstack --help` to use the bundled CLI. The examples below use `acstack` for short.
+After session startup, run `~/.acstack/bin/acstack --help` to use the bundled CLI. The examples below use `acstack` for short.
 
 Startup leaves another `acstack` on `PATH` alone. Otherwise it links `~/.local/bin/acstack`, which only works by name if `~/.local/bin` is on `PATH`.
 

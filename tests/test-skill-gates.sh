@@ -423,9 +423,9 @@ check "implementation queries the whole frontier" '[[ $frontier == *" node front
 
 # Run the example against a stub: a pipe between the two roles splits the command.
 accept=$(bash_blocks "$ROOT/skills/pre-commit-review/SKILL.md" | grep ' shape accept ')
-mkdir -p "$WORK/.claude/acstack/bin"
-printf '%s\n' '#!/bin/bash' 'printf "%s;" "$@"' > "$WORK/.claude/acstack/bin/acstack"
-chmod +x "$WORK/.claude/acstack/bin/acstack"
+mkdir -p "$WORK/.acstack/bin"
+printf '%s\n' '#!/bin/bash' 'printf "%s;" "$@"' > "$WORK/.acstack/bin/acstack"
+chmod +x "$WORK/.acstack/bin/acstack"
 for role in reviewer user; do
   OUT=$(HOME="$WORK" bash -c "${accept/--by reviewer/--by $role}")
   check "one complete ruling by $role" '[[ $OUT == "shape;accept;<unit>;--by;$role;--reason;<their reason>;" ]]'

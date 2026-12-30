@@ -18,7 +18,7 @@ Archive verifies tested behavior and durable decisions before preserving the map
 
 ## Record maps
 
-Use `~/.claude/acstack/bin/acstack maps <name> --input -` with the requests in `docs/workflows.md`. Skip all legacy disposal steps for record maps.
+Use `~/.acstack/bin/acstack maps <name> --input -` with the requests in `docs/workflows.md`. Skip all legacy disposal steps for record maps.
 
 1. Check scope against the repository. Resolve outstanding claims and feedback. Verify tasks and use `prove` for each outcome, children first, against the final revision. Reuse a check only where it proves the stated behavior.
 2. Verify that the lasting tests, decisions, and guidance exist in the repository. Name them in `artifacts`. Report remaining limits and unpublished work.
@@ -29,10 +29,10 @@ Use `~/.claude/acstack/bin/acstack maps <name> --input -` with the requests in `
 ## Step 1: Locate the map
 
 ACStack keeps project data in the project folder, the path
-`~/.claude/acstack/bin/acstack project-data path` prints.
+`~/.acstack/bin/acstack project-data path` prints.
 
 If `$ARGUMENTS` names a map, use it. Otherwise list maps on the configured
-tracker (`workflow.maps.tracker`): `ls "$(~/.claude/acstack/bin/acstack project-data path)/maps/"` on the files backend,
+tracker (`workflow.maps.tracker`): `ls "$(~/.acstack/bin/acstack project-data path)/maps/"` on the files backend,
 `gh label list --search "map:" --json name` on GitHub.
 
 If exactly one, use it. If several, ask. If `$ARGUMENTS` names a legacy
@@ -44,9 +44,9 @@ A map counts as cleared when nothing remains to work – no open nodes, no
 fog, no claims. Check all three on the files backend:
 
 ```bash
-~/.claude/acstack/bin/acstack node list --map <name> --status open --json
-~/.claude/acstack/bin/acstack node list --map <name> --status fog --json
-~/.claude/acstack/bin/acstack node list --map <name> --status claimed --json
+~/.acstack/bin/acstack node list --map <name> --status open --json
+~/.acstack/bin/acstack node list --map <name> --status fog --json
+~/.acstack/bin/acstack node list --map <name> --status claimed --json
 ```
 
 On GitHub, compose the same checks per `trackers/github.md` in the map skill.
@@ -78,7 +78,7 @@ in `orchestrator/AGENTS.md`), or that has a `<project folder>/design-reviews/<ma
 folder, run:
 
 ```bash
-~/.claude/acstack/bin/acstack design-review status <map>
+~/.acstack/bin/acstack design-review status <map>
 ```
 
 - Require `approval.valid: true` for the current exact revision tuple when the design needed approval
@@ -127,7 +127,7 @@ still needs work. Step 2 proved nothing does. Resolve the root now.
 
 ```bash
 # files backend
-~/.claude/acstack/bin/acstack node update <root id> --map <name> --status resolved
+~/.acstack/bin/acstack node update <root id> --map <name> --status resolved
 
 # github backend
 gh issue close <root issue number> --reason completed

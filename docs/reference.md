@@ -89,7 +89,7 @@ Legacy maps keep their original tracker until you explicitly import a copy:
 
 ### Where the CLI is installed
 
-The SessionStart hook (or the pi extension) links the CLI at `~/.claude/acstack/bin/acstack` for skills and agents.
+The SessionStart hook (or the pi extension) links the CLI at `~/.acstack/bin/acstack` for skills and agents.
 
 Unless another `acstack` owns the command on `PATH`, it also links `~/.local/bin/acstack`. Add `~/.local/bin` to `PATH` to use that link by name. [troubleshooting.md](troubleshooting.md) explains both links and how to repair them.
 

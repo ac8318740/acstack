@@ -19,7 +19,7 @@ Scope argument: "all" commits everything (staged + unstaged + untracked), or des
 3. Run `git log --oneline -5` to see recent commit style
 4. Determine scope from `$ARGUMENTS`
 5. If the change is nontrivial and has not been reviewed since its last edit, run `/acstack:pre-commit-review` first (Review before commit in `orchestrator/AGENTS.md`)
-6. Run `~/.claude/acstack/bin/acstack shape check`. Exit 1 means the change adds a gated unit (table, endpoint, package, top-level directory, or leftover copy) with no ruling: run `/acstack:pre-commit-review` and stop if a unit stays rejected. A hook blocks `git commit` on the same check
+6. Run `~/.acstack/bin/acstack shape check`. Exit 1 means the change adds a gated unit (table, endpoint, package, top-level directory, or leftover copy) with no ruling: run `/acstack:pre-commit-review` and stop if a unit stays rejected. A hook blocks `git commit` on the same check
 
 ## Step 2: Plan Commits
 
@@ -47,7 +47,7 @@ For each planned commit:
 
 `DESIGN.md` at the repo root records the project's design tokens, and the `/impeccable document` slash command writes it from the code. A **token source** is a file that defines those tokens. Skip this step when any check below fails.
 
-1. `~/.claude/acstack/bin/acstack design-gate` exits 0 (it prints `on`; a non-zero exit prints `off: <reason>`)
+1. `~/.acstack/bin/acstack design-gate` exits 0 (it prints `on`; a non-zero exit prints `off: <reason>`)
 2. `DESIGN.md` exists at the repo root; never create it here, because the open-designer plugin writes it
 3. The diff being committed holds a token source, meaning one of these, matching what `impeccable document` scans:
     - a CSS file whose diff adds or changes a line holding `--color-`, `--font-`, `--spacing-`, `--radius-`, `--shadow-`, `--ease-` or `--duration-`
@@ -63,7 +63,7 @@ Then run `/impeccable document`. It finds `DESIGN.md` and asks whether to refres
 1. Stage files according to scope
 2. Do NOT stage sensitive files (.env, credentials, secrets)
 3. Run `git diff --cached --name-only -- '*.md'` to list the staged Markdown files
-4. Run `~/.claude/acstack/bin/acstack lint-prose <files>` on that list
+4. Run `~/.acstack/bin/acstack lint-prose <files>` on that list
 5. Show the lint output to the user
 6. Create the commit with the drafted message and no `Co-Authored-By` trailer
 7. Use HEREDOC format for commit message
