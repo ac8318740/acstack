@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { code, codeTree, Details, flows, only, overview, type Page } from '../map-design.js';
+import { code, codeTree, Details, flows, mocks, only, overview, type Page } from '../map-design.js';
 
 const part = (id: string, extra = {}) => ({ id, kind: 'design', view: 'architecture', title: id, ...extra });
 const step = (id: string, from: string, to: string, after?: string[]) => ({ id, kind: 'design', view: 'step', home: 'F', title: id, from, to, after });
@@ -25,6 +25,25 @@ it('orders steps by what they follow and draws each arrow from sender to receive
   expect(reply).toContain('colSpan="2" data-to="start"');
   expect(alone).toMatch(/Alone<\/a>.*<td><\/td><td><\/td><td><\/td>$/);
 });
+it('links a step to a sandboxed offline preview and back', () => {
+  const screen = { id: 'M', kind: 'design', view: 'mock', title: 'Resume screen' };
+  const data = { ...page, preview: '<button>Resume</button>', selected: { record: screen }, figure: [
+    ...page.figure.map(row => row.record.id === 'Ask' ? { record: { ...row.record, references: ['M'] } } : row), { record: screen },
+  ] } as unknown as Page;
+  expect(renderToStaticMarkup(<flows.Figure page={data} select={() => {}} />)).toContain('href="#item/M">Try UI: Resume screen');
+  const html = renderToStaticMarkup(<mocks.Figure page={data} selected="M" select={() => {}} />);
+  expect(html).toContain('sandbox="allow-scripts"');
+  expect(html).toContain('default-src &#x27;none&#x27;');
+  expect(html).toContain('&lt;button&gt;Resume');
+  expect(html).toContain('Related design');
+  expect(html).toContain('href="#item/Ask">Ask');
+  expect(html).not.toContain('Back to');
+  const shared = { ...data, figure: data.figure.map(row => row.record.id === 'F' ? { ...row, record: { ...row.record, references: ['M'] } } : row) };
+  const flow = renderToStaticMarkup(<flows.Figure page={shared} select={() => {}} />);
+  expect(flow.match(/Try UI: Resume screen/g)).toHaveLength(1);
+  expect(flow.split('</figcaption>')[0]).toContain('Try UI: Resume screen');
+});
+
 it('draws files as a directory tree and lists what uses the selected file', () => {
   expect(rows(draw(code.Figure)).map(row => row.replace(/<[^>]+>/g, ' ').replace(/ +/g, ' ').trim())).toEqual(
     ['shop/ 2 files', 'a.ts', 'b.ts Added', 'warehouse/ 1 file', 'c.ts']);
@@ -38,11 +57,11 @@ it('draws files as a directory tree and lists what uses the selected file', () =
   expect(tree.folders[1].folders[1].about?.id).toBe('src/maps/');
   expect(renderToStaticMarkup(<Details page={page} selected="A" Facts={code.Facts!} />)).toContain('Used by</h3><ul><li><a href="#item/B">b</a><small>Calls it</small>');
 });
-it('lists only changed components and open decisions on the overview', () => {
+it('lists changed components without duplicating the header decisions on the overview', () => {
   const html = draw(overview.Figure);
   expect(rows(html)).toHaveLength(1);
   expect(html).toContain('<td data-label="Today">Restarts</td><td data-label="Proposed">Continues</td>');
-  expect(html).toContain('<a href="#item/Q">Pause or retry?</a>');
+  expect(html).not.toContain('Pause or retry?');
 });
 it('shows one side of a change: before hides what is added and uses today\'s wording, after hides what is removed', () => {
   const sides = { ...page, figure: [part('Kept', { change: 'changed', before: 'Restarts', summary: 'Continues' }), part('New', { change: 'added' }), part('Old', { change: 'removed' })]

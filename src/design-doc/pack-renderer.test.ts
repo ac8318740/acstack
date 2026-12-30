@@ -91,6 +91,11 @@ async function renderSamplePack(): Promise<string> {
 }
 
 describe('alignment pack renderer', () => {
+  it('prevents map preview frames from navigating to external pages', async () => {
+    const { renderAlignmentPackHtml } = await import('./pack-renderer.js');
+    const html = renderAlignmentPackHtml({ workspace: 'maps', source: { map: { id: 'demo' } } });
+    expect(html.split('</head>')[0]).toContain(`<meta http-equiv="Content-Security-Policy" content="frame-src 'none'">`);
+  });
   it('renders a standalone local HTML artifact with embedded pack JSON and no remote scripts styles or assets', async () => {
     const html = await renderSamplePack();
 

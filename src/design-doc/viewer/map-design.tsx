@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ChevronRight, Maximize2, MessageSquarePlus, Minimize2 } from 'lucide-react';
+import { ChevronRight, Maximize2, MessageSquarePlus, Minimize2, RotateCcw } from 'lucide-react';
 import type { workspace } from '../../cli/maps.js';
 import { SidebarMarkdown } from './sidebar-markdown.js';
 
@@ -10,7 +10,7 @@ import { SidebarMarkdown } from './sidebar-markdown.js';
 export type Page = ReturnType<typeof workspace> & { before?: boolean };
 export type Design = Page['figure'][number]['record'];
 /** Selects a record: its page stays on screen and the drawer opens on `panel` (details unless stated). */
-export type Select = (id: string, panel?: 'details' | 'comments') => void;
+export type Select = (id: string, panel?: 'details' | 'comments' | 'approval') => void;
 /**
  * One Design page. The workspace draws the title, `lead`, and `Figure` on the page, and `Facts` in the drawer once a record is selected.
  * A page without `Facts` already says everything in its figure, so the drawer offers only the review.
@@ -58,12 +58,12 @@ export function CommentButton({ label, onClick }: { label: string; onClick: () =
 }
 /**
  * A figure with its controls in the top right corner: a comment button when `comment` is given, and an expand button.
- * Expanded, the figure fills the page area between the drawers until the reader collapses it or presses Escape.
+ * Expand within the browser tab, preserving the live diagram or mock.
  */
-export function Frame({ className, label, comment, children }: {
-  className: string; label: string; comment?: () => void;
+export function Frame({ className, label, comment, reset, children }: {
+  className: string; label: string; comment?: () => void; reset?: () => void;
   /** A function receives whether the figure fills the page. */
-  children: ReactNode | ((full: boolean) => ReactNode);
+  children: ReactNode | ((full: boolean, exit: () => void) => ReactNode);
 }) {
   const [full, setFull] = useState(false);
   const figure = useRef<HTMLElement>(null);
@@ -76,13 +76,15 @@ export function Frame({ className, label, comment, children }: {
     return () => removeEventListener('keydown', close);
   }, [full]);
   const action = `${full ? 'Collapse' : 'Expand'} ${label}`;
-  return <figure ref={figure} className={`designFigure ${className}`} data-full={full || undefined}>
+  return <figure ref={figure} className={`designFigure ${className}`} data-full={full || undefined}
+    onClickCapture={e => { if (full && (e.target as Element).closest('a, .comment')) setFull(false); }}>
     <div className="corner">
+      {reset && <button className="annotate" type="button" title="Reset preview" aria-label="Reset preview" onClick={reset}><RotateCcw size={16} aria-hidden="true" /></button>}
       {comment && <CommentButton label={label} onClick={comment} />}
       <button type="button" className="annotate" aria-label={action} title={action} aria-expanded={full} onClick={() => setFull(!full)}>
         {full ? <Minimize2 size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />}</button>
     </div>
-    {typeof children === 'function' ? children(full) : children}
+    {typeof children === 'function' ? children(full, () => setFull(false)) : children}
   </figure>;
 }
 /** Label and value rows; a row without a value is left out. */
@@ -106,7 +108,7 @@ export function Refs({ title, page, links = [] }: { title: string; page: Page; l
     <li key={index}>{l.before && <span>{l.before} </span>}<Ref page={page} id={l.id} />{l.after && <small>{l.after}</small>}</li>)}</ul></> : null;
 }
 
-const kinds = { overview: 'section', flow: 'flow', step: 'step', architecture: 'component', code: 'file' };
+const kinds = { overview: 'section', flow: 'flow', step: 'step', mock: 'UI mock', architecture: 'component', code: 'file' };
 /** Everything recorded about the selected record: what all records share, then its page's `Facts`. Nothing when `selected` is not a design record. */
 export function Details({ page, selected, Facts, Title = 'h2', fullHref }: { page: Page; selected?: string; Facts: NonNullable<DesignPage['Facts']>; /** `h1` when the details are the page itself. */ Title?: 'h1' | 'h2';
   /** Where the record has the whole page; the top line then ends in a link to it. */ fullHref?: string }) {
@@ -120,12 +122,41 @@ export function Details({ page, selected, Facts, Title = 'h2', fullHref }: { pag
     {r.summary && <p>{r.summary}</p>}
     <Prose>{r.body}</Prose>
     {r.before && <><h3>Today</h3><p>{r.before}</p></>}
+    <MockLinks page={page} record={r} />
     <Facts page={page} record={r} />
     {shown.gaps.length > 0 && <><h3>Missing before approval</h3><ul>{shown.gaps.map(gap => <li key={gap}>{gap.slice(gap.indexOf(': ') + 2)}</li>)}</ul></>}
   </section>;
 }
 
-/** Overview page: why, in prose, then every part that changes with today beside proposed, then the open decisions. */
+function MockLinks({ page, record }: { page: Page; record: Design }) {
+  if (page.before || !record.references) return null;
+  const flow = record.view === 'step' && page.figure.find(f => f.record.id === record.home)?.record;
+  return every(page, 'mock').filter(m => record.references!.includes(m.id) && !(flow && flow.references?.includes(m.id))).map(m =>
+    <a className="tryMock" key={m.id} href={`#item/${m.id}`}>Try UI: {m.title}</a>);
+}
+
+export const mocks: DesignPage = {
+  title: 'UI mocks', question: 'What will people see and do?',
+  lead: () => 'Try the proposed screens with sample data. Changes inside a preview are temporary.',
+  Figure({ page, selected, select }) {
+    const [reset, restart] = useState(0);
+    const screens = every(page, 'mock');
+    const current = screens.find(m => m.id === selected);
+    if (!current) return <div className="rows">{screens.map(m => <a key={m.id} href={`#item/${m.id}`}><div><b>{m.title}</b>{m.summary && <p>{m.summary}</p>}</div><small>Open preview</small></a>)}</div>;
+    const source = page.selected.record.id === current.id && page.preview;
+    const related = page.figure.flatMap(({ record }) => record.references?.includes(current.id) ? [{ id: record.id, before: `${words(kinds[record.view])}:` }] : []);
+    return <>
+      <Frame className="mockPreview" label={current.title} comment={() => select(current.id, 'comments')} reset={source ? () => restart(n => n + 1) : undefined}>
+        <figcaption><h2>{current.title}</h2>{current.summary && <p>{current.summary}</p>}<Prose>{current.body}</Prose></figcaption>
+        {source ? <iframe key={`${current.id}:${reset}`} title={current.title} sandbox="allow-scripts" referrerPolicy="no-referrer"
+          srcDoc={`<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'">${source}`} />
+          : <p role="status">{source === false ? 'Loading preview...' : 'Preview unavailable. Ask your agent to attach a self-contained HTML file.'}</p>}
+      </Frame>
+      {related.length > 0 && <section className="records"><Refs title="Related design" page={page} links={related} /></section>}
+    </>;
+  },
+};
+
 export const overview: DesignPage = {
   title: 'Overview',
   question: 'Why change it, and what changes?',
@@ -141,12 +172,11 @@ export const overview: DesignPage = {
         <h2>{r.title}</h2>
         {r.summary && <p>{r.summary}</p>}
         <Prose>{r.body}</Prose>
+        <MockLinks page={page} record={r} />
       </section>)}
       {changes.length > 0 && <section className="records"><h2>What changes</h2><p>{words(tally)}.</p>
         <Table columns={['Part', 'Change', 'Today', 'Proposed']} rows={changes.map(r =>
           [<Ref page={page} id={r.id} />, <Change value={r.change} />, r.before, r.change !== 'removed' && r.summary])} /></section>}
-      {page.decisions.length > 0 && <section><h2>Decisions needed</h2>
-        <ul>{page.decisions.map(d => <li key={d.id}><a href={`#item/${d.id}`}>{d.title}</a></li>)}</ul></section>}
     </>;
   },
 };
@@ -178,7 +208,7 @@ export const flows: DesignPage = {
       return <Frame className="flow" key={flow.id} label={flow.title} comment={() => select(flow.id, 'comments')}>
         <figcaption><h2>{flow.title} <Change value={flow.change} /></h2>
           {flow.summary && <p>{flow.summary}</p>}
-          {flow.example && <p>Example: {flow.example}</p>}</figcaption>
+          {flow.example && <p>Example: {flow.example}</p>}<MockLinks page={page} record={flow} /></figcaption>
         {/* Past six components the columns are too narrow to read, so each step names its two components in words. */}
         <table className="designTable" data-lanes={lanes.length > 6 ? 'many' : undefined}>
           <thead><tr><th scope="col">Step</th>{lanes.map(id => <th key={id} scope="col"><Ref page={page} id={id} /></th>)}</tr></thead>
@@ -187,7 +217,7 @@ export const flows: DesignPage = {
             const [first, last] = from < 0 || to < 0 ? [-1, -1] : [Math.min(from, to), Math.max(from, to)];
             return <tr key={s.id}>
               <th scope="row"><div><span>{index + 1}</span><div><Pick id={s.id} selected={selected} select={select}>{s.title}</Pick> <Change value={s.change} />
-                {s.from && s.to && <small>{title(page, s.from)} → {title(page, s.to)}</small>}</div></div></th>
+                {s.from && s.to && <small>{title(page, s.from)} → {title(page, s.to)}</small>}<MockLinks page={page} record={s} /></div></div></th>
               {lanes.map((id, at) => at < first || at > last ? <td key={id} /> : at > first ? null :
                 <td key={id} colSpan={last - first + 1} data-to={to > from ? 'end' : to < from ? 'start' : 'self'}
                   style={{ '--n': last - first + 1 } as CSSProperties}><i aria-hidden="true" /></td>)}

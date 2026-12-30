@@ -18,14 +18,23 @@ const render = (view: typeof PlanDocument, id: string) => renderToStaticMarkup(c
 
 it('groups tasks by section without losing element work or counting decisions as completed work', () => {
   const html = render(PlanDocument, 'plan');
-  expect(html.match(/href="#web"/g)).toHaveLength(1);
-  expect(html).toContain('Depends on: Build client, Choose region, Server, absent');
+  expect(html).toContain('<th scope="col">State</th>');
+  expect(html).toContain('data-label="Estimate">3 h');
+  expect(html).toMatch(/data-label="Dependencies"><ul>.*href="#web">Build client.*Choose region.*Server.*absent/);
   expect(html).toContain('1 of 3 tasks done');
   expect(html).toContain('5 h left, 1 item not estimated');
   expect(html).toMatch(/href="#launch".*0 of 2 tasks done.*Build client.*Deploy.*href="#server">Server.*Build API.*Choose region/);
   expect(html.match(/Ready to start/g)).toHaveLength(1);
   expect(html).toMatch(/Build client.*Ready to start.*Critical path/);
   expect(html).toContain('Still to decide');
+});
+
+it('shows ownership, linked finish constraints and no empty estimate column', () => {
+  const items = [{ ...plan[0], owner: 'You', estimate: undefined, finishAfter: ['server'] }];
+  const html = renderToStaticMarkup(createElement(PlanDocument, { pack: { graph: pack.graph, designDocument: { plan: items } }, active: { id: 'plan' } }));
+  expect(html).toContain('data-label="Owner">You');
+  expect(html).toContain('Finish after: <a href="#server">Server</a>');
+  expect(html).not.toContain('>Estimate</th>');
 });
 
 it('keeps the task summary annotatable and links to its section, dependencies, and dependents', () => {

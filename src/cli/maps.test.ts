@@ -27,6 +27,25 @@ it('does not let file edits change responsibility or inherit scope', () => {
   expect(run({ op: 'read', id: 'A' })).toMatchObject({ approved: false, covered: false });
   expect(() => run({ actor: 'lead', requestId: 'outside', expected: read().revision, action: 'accept-edits' })).toThrow(/protected/);
 });
+it('links each approval blocker once by title, including nested and out-of-scope decisions', () => {
+  const { p, apply } = fixture([
+    { kind: 'design', view: 'overview', id: 'D', title: 'Proposal' },
+    { kind: 'design', view: 'overview', id: 'E', title: 'Exceptions', home: 'D' },
+    { kind: 'question', id: 'Q', title: 'Retry?', affects: ['E'] },
+    { kind: 'question', id: 'R', title: 'Ship?' },
+  ]);
+  const page = () => workspace(p, 'demo', new URLSearchParams('tab=item&id=D'));
+  expect(page().issues).toEqual([{ id: 'Q', op: 'answer', title: 'Retry?', local: true }, { id: 'R', op: 'answer', title: 'Ship?', local: false }]);
+  const drawer = () => workspace(p, 'demo', new URLSearchParams('tab=item&id=E')).questions;
+  expect(drawer()).toMatchObject([{ record: { title: 'Retry?' }, verified: false }]);
+  apply({ op: 'answer', id: 'Q', answer: 'Once' });
+  expect(drawer()).toMatchObject([{ verified: true, review: { answers: ['Once'] } }]);
+  expect(page().issues).toHaveLength(1);
+  expect(page().approvedScope).toBe(false);
+  apply({ op: 'approve', selection: ['D'], explicit: true });
+  expect(page()).toMatchObject({ approvedScope: true, approvedAll: false });
+});
+
 it('keeps history but requires a new answer after rewriting a question', () => {
   const q = { kind: 'question', id: 'Q', title: 'Option?', affects: ['A'] };
   const { apply, run } = fixture([q, { ...save, start: ['Q'] }]);
@@ -166,6 +185,7 @@ it('lists every record for the Map and marks the links that place a record below
   const { p } = fixture([{ ...save, start: ['Q'] }, { id: 'Q', kind: 'question', title: 'Resume?', affects: ['W'] }, { id: 'R', kind: 'question', title: 'Retry?' },
     { ...part, id: 'W', connections: [{ to: 'N', label: 'Reads' }] }, { ...part, id: 'N', home: 'W' }]);
   const page = workspace(p, 'demo', new URLSearchParams('tab=map&id=Q'));
+  expect(page.questions.map(q => q.record.id)).toEqual(['Q']);
   expect(page.atlas!.nodes.map(n => [n.id, n.type])).toEqual([['O', 'outcome'], ['A', 'task'], ['Q', 'question'], ['R', 'question'], ['W', 'architecture'], ['N', 'architecture']]);
   // The task waits for an open question, and nothing is approved yet.
   expect(page.atlas!.nodes.map(n => `${n.status} ${n.state}`)).toEqual(['todo To do', 'blocked Waiting', 'blocked Open', 'blocked Open', 'todo Awaiting review', 'todo Awaiting review']);
@@ -183,7 +203,10 @@ it('filters Needs you before paging', () => {
   const ids = (query: string) => workspace(p, 'demo', new URLSearchParams(query)).items.map(row => row.record.id);
   expect(ids('tab=needs&view=decisions')).toEqual(['Q']);
   expect(ids('tab=needs&view=checks')).toEqual(['A']);
-  expect(ids('tab=needs&view=approvals')).toEqual(['O', 'D']);
+  expect(ids('tab=needs')).toEqual(['A']);
+  const approval = workspace(p, 'demo', new URLSearchParams('tab=needs&view=approvals'));
+  expect(approval.issues).toEqual([{ id: 'Q', op: 'answer', title: 'Resume?', local: false }]);
+  expect(ids('tab=needs&view=records')).toContain('D');
 });
 it('shares consent with the browser without exposing work actions', async () => {
   const { p, read, run } = fixture([save]);

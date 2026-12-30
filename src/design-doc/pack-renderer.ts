@@ -25,7 +25,8 @@ export function renderAlignmentPackHtml(pack: AlignmentPack | { workspace: 'maps
   return `<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
+  <meta charset="utf-8">${'workspace' in pack && pack.workspace === 'maps' ? `
+  <meta http-equiv="Content-Security-Policy" content="frame-src 'none'">` : ''}
   <link rel="icon" href="data:,">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(pack.source.map.id)} · Design document</title>

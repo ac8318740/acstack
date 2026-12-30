@@ -32,7 +32,7 @@
   .mapDrawer [inert] { transition: opacity 80ms ease-in, visibility 0s 80ms; }
 }
 .mapWorkspace .rows [data-approved=true] { background: var(--tint); }
-.mapWorkspace .rows [data-approved] small { min-width: 5rem; text-align: right; }
+.mapWorkspace .rows [data-approved=true] small { color: var(--ok); }
 .mapWorkspace aside { left: auto; right: 0; padding-top: 0; }
 .mapWorkspace aside > h2 { position: sticky; top: 0; background: var(--wash); padding: var(--m) var(--edge-width) var(--m) 0; line-height: 24px; }
 .mapWorkspace :is(aside button, main > article > .heading a) { display: block; padding: var(--s); }
@@ -57,11 +57,20 @@
 .mapWorkspace aside .mapTabs button[aria-pressed=true] { border-color: currentColor; }
 .mapWorkspace aside > .mapTabs + h2 { position: static; }
 .mapWorkspace pre { white-space: pre-wrap; }
-.mapWorkspace .rows small { margin-left: auto; }
-.mapWorkspace .rows h2 { margin: var(--l) 0 0; }
-.mapWorkspace .rows h2 + a { padding-top: var(--s); }
+.mapWorkspace .rows:not(:empty) { margin-top: var(--m); border-top: var(--line); }
+.mapWorkspace .rows a { align-items: baseline; flex-wrap: wrap; gap: var(--space-4) var(--m); padding-block: var(--m); }
 .mapWorkspace .rows a > span { min-width: 2ch; }
-.mapWorkspace .rows a { align-items: baseline; }
+.mapWorkspace .rows a::before { inset-inline: 0; }
+.mapWorkspace .rows b { text-wrap: balance; }
+.mapWorkspace .rows small { color: var(--focus); font-weight: 600; }
+.mapWorkspace .rows a:not([data-approved=true]) small::after { content: ' →'; }
+.mapWorkspace .rows a:is(:hover, :focus-visible) small { text-decoration: underline; text-underline-offset: 3px; }
+.mapWorkspace .rows p, .mapWorkspace .paper .actionGroup p { color: var(--secondary); font-size: var(--size-md); margin: 0; }
+.mapWorkspace .paper .actionGroup h2 { margin: 0 0 var(--space-4); }
+.mapWorkspace .mapContext { display: block; margin-bottom: var(--space-4); }
+.mapWorkspace .paper > h1:has(+ p) { margin-bottom: var(--s); }
+.mapWorkspace .paper > h1 + p { margin-top: 0; }
+.mapWorkspace .paper > h1 + .actionGroup { margin-top: var(--l); }
 @media (max-width: 849px) {
   .shell.mapWorkspace { grid-template-columns: var(--edge-width) minmax(0, 1fr) var(--edge-width); }
   .mapDrawer { z-index: var(--layer-header); }
@@ -552,26 +561,32 @@
 .flow :is(td, thead th + th) { display: none; }
 @container (min-width: 620px) {
   .flow table:not([data-lanes]) { table-layout: fixed; }
-  .flow table:not([data-lanes]) th:first-child { width: 40%; }
+  .flow table:not([data-lanes]) :is(th, td) { border: 0; vertical-align: middle; }
+  .flow table:not([data-lanes]) th:first-child { width: 40%; padding-block: var(--l); }
+  .flow table:not([data-lanes]) thead th + th { padding-block: 0; vertical-align: bottom; }
+  .flow thead th + th a { display: inline-block; padding: var(--s) var(--m); border: 1px solid var(--box-border); border-radius: var(--radius); background: var(--wash); font-size: var(--size-md); }
+  .flow tbody tr:is(:hover, :focus-within) { background: var(--wash); }
+  .flow tbody tr:is(:hover, :focus-within, :has([aria-current])) td { color: var(--focus); }
   .flow table:not([data-lanes]) :is(td, thead th + th) { display: table-cell; text-align: center; }
   .flow table:not([data-lanes]) small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
-/* One vertical rule under each component, repeated across a cell that spans several. */
-.flow td { position: relative; padding: 0; background: linear-gradient(90deg, transparent calc(50% - 1px), var(--rule) 0 calc(50% + 1px), transparent 0) 0 0 / calc(100% / var(--n, 1)) 100%; }
-/* The arrow runs between the centres of the first and last column it spans: a dot at the sender, a head at the receiver. */
-.flow td i { position: absolute; top: 50%; inset-inline: calc(50% / var(--n)); border-top: 2px solid var(--body); }
-.flow td i::before, .flow td i::after { content: ''; position: absolute; top: -5px; }
-.flow td i::before { left: -4px; width: 8px; height: 8px; border-radius: 50%; background: var(--body); }
-.flow td i::after { right: 0; border: 4px solid transparent; border-right: 0; border-left: 8px solid var(--body); }
+/* Repeat a dashed lifeline for every participant, including those a message crosses. */
+.flow td { position: relative; padding: 0; color: var(--body); }
+.flow td::before { content: ''; position: absolute; inset: 0; opacity: .55;
+  background: linear-gradient(90deg, transparent calc(50% - 1px), var(--secondary) 0 calc(50% + 1px), transparent 0) 0 0 / calc(100% / var(--n, 1)) 100%;
+  mask-image: repeating-linear-gradient(black 0 5px, transparent 5px 10px); }
+.flow td i { position: absolute; top: calc(50% - 1px); inset-inline: calc(50% / var(--n)); border-top: 2px solid; }
+.flow td i::after { content: ''; position: absolute; right: 0; top: -7px; border: 6px solid transparent; border-right: 0; border-left: 11px solid currentColor; }
 .flow td[data-to=start] i { transform: scaleX(-1); }
-.flow td[data-to=self] i::after { display: none; }
+.flow td[data-to=self] i { top: calc(50% - 10px); width: min(30%, 36px); height: 20px; border: 2px solid; border-left: 0; }
+.flow td[data-to=self] i::after { inset: auto auto -7px 0; transform: scaleX(-1); }
 .designDetails ul { padding-left: var(--l); }
 .designDetails code { overflow-wrap: anywhere; }
 /* The diagram fills the column's width and takes the height that needs, so the page scrolls and the text stays readable. */
 .architecture .systemCanvas:not(.measuring) { border: var(--line); min-height: 320px;
   height: min(calc(100cqw * var(--h, 3) / var(--w, 4) + 170px), calc(var(--h, 300) * 1.25px + 170px)); }
 .roleKey dt { white-space: nowrap; }
-/* Design pages: the side of the change on screen, figure controls, and the way on to the other pages. */
+/* Design pages: the side of the change on screen, and figure controls. */
 .mapWorkspace > main:has(> .pageBar) { grid-template-rows: auto minmax(0, 1fr); }
 .mapWorkspace > main { overflow: hidden; }
 .pageBar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-4) var(--m); min-height: var(--xl); padding: var(--space-4) var(--pad); border-bottom: var(--line); background: var(--bg); color: var(--secondary); font-size: var(--size-sm); }
@@ -602,18 +617,14 @@
 @media (prefers-reduced-motion: no-preference) { .comment { transition: opacity 120ms ease-out; } }
 .designFigure > figcaption:first-of-type, .designFigure > figcaption:first-of-type h2, .commentable h2 { padding-right: var(--xl); }
 .codeTree { padding-top: var(--xl); }
-.paper:has(> .designFigure[data-full]) { display: grid; max-width: none; height: 100%; padding: 0; }
-.paper:has(> .designFigure[data-full]) > :not([data-full]) { display: none; }
-.mapWorkspace .designFigure[data-full] { margin: 0; min-height: 0; overflow: auto; padding: var(--pad); }
+.mapWorkspace:has(.designFigure[data-full]) > :is(.workspaceHeader, .mapDrawer),
+.mapWorkspace main:has(.designFigure[data-full]) > .pageBar,
+.mapWorkspace .paper:has(> .designFigure[data-full]) > :not([data-full]) { display: none; }
+.mapWorkspace main > article:has(.designFigure[data-full]) { container-type: normal; }
+.mapWorkspace .designFigure[data-full] { position: fixed; inset: 0; z-index: var(--layer-menu); width: 100%; height: 100dvh; max-width: none; margin: 0; min-height: 0; overflow: auto; padding: var(--pad); background: var(--bg); }
 .mapWorkspace .architecture[data-full] { display: grid; grid-template-rows: minmax(0, 1fr) auto; padding: 0; }
-.architecture[data-full] .systemCanvas { height: 100%; border: 0; }
+.architecture[data-full] .systemCanvas:not(.measuring) { height: 100%; min-height: 0; border: 0; }
 .architecture[data-full] figcaption { padding: 0 var(--pad) var(--m); }
-.mapWorkspace .guide { overflow: visible; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--m); margin-top: var(--xl); padding: var(--xl) 0 0; border-top: var(--line); }
-.guide h2 { grid-column: 1 / -1; margin: 0; font-size: var(--size-sm); color: var(--secondary); letter-spacing: 0; }
-.mapWorkspace .guide a { display: block; padding: var(--m); border: var(--line); color: var(--body); font-size: var(--size-sm); line-height: 1.5; }
-.guide a b { display: block; color: var(--ink); font-size: var(--size-lg); }
-.guide a:hover { border-color: var(--focus); color: var(--body); }
-.guide a:hover b { color: var(--focus); }
 /* Review drawer: one note, the actions that use it beside it, and approval set apart below. */
 .mapWorkspace aside .btn { display: inline-flex; width: auto; margin: 0; padding: var(--space-6) var(--m); border: 1px solid var(--border); }
 .mapWorkspace aside .btn:hover:not(:disabled) { border-color: var(--focus); }
@@ -630,6 +641,39 @@
 .reviewState b { margin-right: var(--s); color: var(--ink); }
 .reviewState[data-approved] b { color: var(--ok); }
 .reviewBlocker { padding: var(--s) var(--m); background: var(--tint); font-size: var(--size-sm); }
+.mapWorkspace :is(.decisionActions, .reviewBlocker) a, .mapWorkspace .tryMock { color: var(--focus); text-decoration: underline; text-underline-offset: 3px; }
+.mapWorkspace .tryMock { display: block; margin-top: var(--s); }
+.decisionActions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s) var(--m); }
+.mapWorkspace .decisionActions a { display: inline-flex; align-items: center; min-height: 32px; }
+.mapWorkspace .decisionActions .btn { font-weight: 600; margin: 0; padding: var(--space-6) var(--m); border: var(--line); }
+.mapWorkspace .decisionActions .primary { background: var(--focus); color: var(--bg); }
+.mapWorkspace .decisionCard { margin-block: var(--l); }
+.mapWorkspace .decisionCard:has(> h1) { margin-top: 0; }
+.mapWorkspace .decisionCard + .decisionCard { border-top: var(--line); padding-top: var(--l); }
+.mapWorkspace .decisionCard > :is(h1, h2) { margin: var(--space-4) 0 var(--s); }
+.mapWorkspace .decisionCard > p { margin-top: 0; }
+.decisionCard > details { margin-top: var(--s); }
+.decisionCard > details > summary { cursor: pointer; color: var(--focus); }
+.decisionLinks { margin: var(--pad) 0 0; font-size: var(--size-md); }
+.decisionLinks div { display: grid; grid-template-columns: 5rem minmax(0, 1fr); align-items: baseline; }
+.decisionLinks dt { color: var(--secondary); }
+.decisionLinks dd { margin: 0; }
+.decisionLinks a { display: inline-block; min-height: var(--l); color: var(--focus); text-decoration: underline; text-underline-offset: 3px; }
+.mapWorkspace .decisionCard label { display: block; font-weight: 600; margin-top: var(--l); }
+.mapWorkspace .decisionCard textarea { margin-block: var(--s); resize: vertical; font-weight: 400; background: var(--bg); color: inherit; }
+.mapWorkspace aside .decisionCard { margin: var(--pad) 0; padding-bottom: var(--pad); border-bottom: var(--line); }
+.mapWorkspace aside .decisionCard + .decisionCard { padding-top: 0; border-top: 0; }
+.mapWorkspace aside .decisionCard h2 { font-size: var(--size-lg); }
+.mapWorkspace aside .decisionCard .decisionActions .btn { margin: 0; }
+.approvalFooter { display: grid; gap: var(--s); margin-top: var(--l); }
+.decisionCard .answerText { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mockPreview { margin-inline: 0; }
+.mockPreview iframe { display: block; margin-top: var(--m); width: 100%; height: 65vh; border: var(--line); background: white; }
+.mapWorkspace .mockPreview > figcaption:first-of-type { padding-right: calc(3 * var(--xl)); }
+.mapWorkspace .mockPreview[data-full] { padding: 0; }
+.mockPreview[data-full] figcaption { display: none; }
+.mockPreview[data-full] iframe { margin: 0; height: 100%; border: 0; }
+.mockPreview[data-full] .corner { background: var(--bg); }
 .reviewBlocker ul { margin: var(--space-4) 0 0; padding-left: var(--l); }
 .mapWorkspace aside .reviewBlocker .btn { gap: var(--space-6); margin-top: var(--s); background: var(--bg); }
 .reviewBlocker + .reviewBlocker { margin-top: var(--s); }
@@ -685,6 +729,7 @@
 /* The link to every record sits at the foot of the drawer, below the pages of the open tab. */
 .mapWorkspace .mapLeft nav { display: flex; flex-direction: column; }
 .mapWorkspace .mapLeft nav > * { flex: none; }
+.mapLeft nav summary { cursor: pointer; padding: var(--s); font-size: var(--size-xs); color: var(--secondary); }
 /* A spacer takes the free height and keeps a gap when the drawer is short. */
 .mapWorkspace .mapLeft nav::after { content: ''; flex: 1 0 var(--l); order: 1; }
 .mapWorkspace nav .mapAll { order: 2; color: var(--secondary); font-size: var(--size-xs); }

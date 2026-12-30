@@ -69,7 +69,7 @@ export const PlanItemSchema = z.object({
   answers: z.string().min(1).optional(), blockedBy: z.array(z.string().min(1)).max(200),
   estimate: z.number().positive().optional(), critical: z.boolean(), detail: z.string().optional(), doneWhen: z.string().optional(),
 }).strict();
-export type PlanItem = z.infer<typeof PlanItemSchema> & { finishAfter?: string[]; progressNote?: string };
+export type PlanItem = z.infer<typeof PlanItemSchema> & { finishAfter?: string[]; progressNote?: string; owner?: string };
 
 const SourceReferenceSchema = z
   .object({
