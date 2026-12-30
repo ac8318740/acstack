@@ -1,0 +1,101 @@
+<!doctype html>
+<!-- Fixture for tests/ui-check-harness.mjs: pointer-dragged lists whose rows settle after a drop, and a
+     region with nothing to drag. Rows carry data-id and a grab cursor, like a sortable list or calendar. -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; font: 14px/20px sans-serif; color: #111; background: #fff; }
+  section { position: relative; width: 300px; height: 160px; margin: 0 0 24px 24px; }
+  .row { position: absolute; left: 0; width: 280px; height: 32px; padding-left: 8px; line-height: 32px; list-style: none; background: #eee; cursor: grab; transition: top 120ms linear; }
+  .row.dragging { transition: none; }
+  .row.fixed { cursor: default; }
+  ul { margin: 0; padding: 0; }
+  .rule { position: absolute; left: 0; display: flex; gap: 8px; align-items: center; width: 280px; height: 32px; transition: top 120ms linear; }
+  .rule.dragging { transition: none; }
+  .grip { width: 24px; height: 24px; }
+  .canvas { width: 300px; height: 80px; background: #ddd; cursor: grab; }
+</style>
+</head>
+<body>
+<!-- Good: the dropped row stays where it was released, or slides once to its slot. -->
+<section><ul id="good"></ul></section>
+<!-- Bad: the drop first redraws the old order, then the new one, with new nodes each time. -->
+<section><ul id="bad"></ul></section>
+<!-- Good: a calendar-like track where only the first block moves; the others stay fixed. -->
+<section><ul id="one"></ul></section>
+<!-- Good: sort rules dragged by a grip inside each row; two rules are identical, so only the node tells them apart. -->
+<section><div id="handles"></div></section>
+<!-- Good: a react-beautiful-dnd-style list, the marker on each row and a separate grip that starts the drag. -->
+<section><div id="rfd"></div></section>
+<!-- A grab cursor that starts nothing: the press misses the drag, so the check says so instead of passing. -->
+<section><ul id="dead"><li class="row" data-id="One" style="top:0">One</li><li class="row" data-id="Two" style="top:40px">Two</li></ul></section>
+<!-- Nothing to drag: a plain list, links, and one pannable canvas. -->
+<section id="static">
+  <ul><li>One</li><li>Two</li><li><a href="#three">Three</a></li></ul>
+  <div class="canvas"></div>
+</section>
+<script>
+  const NAMES = ['Alpha', 'Beta', 'Gamma', 'Delta'];
+  const STEP = 40;
+  for (const list of document.querySelectorAll('#good, #bad, #one')) {
+    let order = NAMES.slice();
+    const draw = (o) => { list.innerHTML = o.map((n, i) => `<li class="row${list.id === 'one' && n !== 'Alpha' ? ' fixed' : ''}" data-id="${n}" style="top:${i * STEP}px">${n}</li>`).join(''); };
+    const place = (o) => o.forEach((n, i) => { list.querySelector(`[data-id="${n}"]`).style.top = `${i * STEP}px`; });
+    draw(order);
+    let drag = null;
+    list.addEventListener('pointerdown', (e) => {
+      const row = e.target.closest('.row');
+      if (!row || row.classList.contains('fixed')) return;
+      row.setPointerCapture(e.pointerId);
+      row.classList.add('dragging');
+      drag = { row, id: row.dataset.id, y: e.clientY, from: order.indexOf(row.dataset.id) * STEP };
+    });
+    const slotOf = (top) => Math.max(0, Math.min(NAMES.length - 1, Math.round(top / STEP)));
+    const without = () => order.filter((n) => n !== drag.id);
+    list.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const top = drag.from + e.clientY - drag.y;
+      drag.row.style.top = `${top}px`;
+      const next = without(); next.splice(slotOf(top), 0, drag.id);
+      next.forEach((n, i) => { if (n !== drag.id) list.querySelector(`[data-id="${n}"]`).style.top = `${i * STEP}px`; });
+    });
+    list.addEventListener('pointerup', (e) => {
+      if (!drag) return;
+      const top = drag.from + e.clientY - drag.y;
+      const next = without(); next.splice(slotOf(top), 0, drag.id);
+      fetch('/save', { method: 'POST', body: next.join() }).catch(() => {});
+      drag.row.classList.remove('dragging');
+      if (list.id !== 'bad') { order = next; place(order); }
+      else { draw(order); order = next; requestAnimationFrame(() => requestAnimationFrame(() => draw(order))); }
+      drag = null;
+    });
+  }
+  // Rows keep their nodes: only their order and tops change, as a keyed list renders them. Only the grip starts a drag.
+  const gripped = (list, html) => {
+    list.innerHTML = html;
+    let rows = [...list.children]; let held = null;
+    const lay = () => rows.forEach((r, i) => { r.style.top = `${i * STEP}px`; });
+    lay();
+    list.addEventListener('pointerdown', (e) => {
+      const grip = e.target.closest('.grip');
+      if (!grip) return;
+      grip.setPointerCapture(e.pointerId);
+      held = { row: grip.parentElement, y: e.clientY, from: rows.indexOf(grip.parentElement) * STEP };
+      held.row.classList.add('dragging');
+    });
+    list.addEventListener('pointermove', (e) => { if (held) held.row.style.top = `${held.from + e.clientY - held.y}px`; });
+    list.addEventListener('pointerup', (e) => {
+      if (!held) return;
+      const slot = Math.max(0, Math.min(rows.length - 1, Math.round((held.from + e.clientY - held.y) / STEP)));
+      rows = rows.filter((r) => r !== held.row); rows.splice(slot, 0, held.row);
+      held.row.classList.remove('dragging'); held = null; lay();
+    });
+  };
+  const rules = document.querySelector('#handles');
+  gripped(rules, ['due', 'due', 'title'].map(() => `<div class="rule"><button class="grip" aria-roledescription="sortable" aria-label="Reorder">::</button><select><option value="due">Due</option><option value="title">Title</option></select></div>`).join(''));
+  [...rules.children].forEach((r, i) => { r.querySelector('select').value = ['due', 'due', 'title'][i]; });
+  gripped(document.querySelector('#rfd'), NAMES.map((n) => `<div class="rule" data-rfd-draggable-id="${n}"><span class="grip" data-rfd-drag-handle-draggable-id="${n}" style="cursor:grab">::</span>${n}</div>`).join(''));
+</script>
+</body>
+</html>

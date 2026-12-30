@@ -1,0 +1,62 @@
+<!doctype html>
+<!-- Fixture for tests/ui-check-harness.mjs: a compact host app and two drafts added to it.
+     #draft repeats a rejected review: tall rows, mixed section heights, a native search field
+     with a doubled focus ring, raw selects, and a partial row. #match follows the host. -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --radius: 4px; --row: 32px; }
+  body { margin: 0; font: 14px/20px sans-serif; color: #111; background: #fff; }
+  .app, .panel { width: 600px; padding: 8px; }
+  .toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .trigger { height: 32px; padding: 0 12px; border: 1px solid #999; border-radius: var(--radius); background: #fff; font: inherit; }
+  .search { display: flex; align-items: center; height: 32px; padding: 0 8px; border: 1px solid #999; border-radius: var(--radius); }
+  .search:focus-within { box-shadow: 0 0 0 2px #36c; }
+  .search input { border: 0; outline: none; font: inherit; padding: 0; width: 160px; background: none; }
+  .section-head { display: flex; align-items: center; padding: 2px 8px; font-weight: 600; }
+  .list { margin: 0; padding: 0; list-style: none; }
+  .row { display: flex; align-items: center; height: var(--row); padding: 0 8px; border-bottom: 1px solid #ddd; box-sizing: border-box; }
+  .row-tall { display: flex; align-items: center; height: 56px; padding: 0 16px; border-bottom: 1px solid #ddd; box-sizing: border-box; }
+  .head-action { height: 36px; font: inherit; }
+  .search .raw-search { outline: revert; border: 1px solid #999; }
+</style>
+</head>
+<body>
+  <div class="app" id="host">
+    <div class="toolbar">
+      <div class="search"><input type="search" aria-label="Search items" placeholder="Search"></div>
+      <button class="trigger" aria-haspopup="listbox">Status</button>
+      <button class="trigger" aria-haspopup="listbox">Date</button>
+    </div>
+    <div class="section-head">Open</div>
+    <ul class="list">
+      <li class="row">Alpha</li><li class="row">Bravo</li><li class="row">Charlie</li><li class="row">Delta</li><li class="row">Echo</li>
+    </ul>
+    <div class="section-head">Closed</div>
+    <ul class="list"><li class="row">Foxtrot</li><li class="row">Golf</li></ul>
+  </div>
+
+  <div class="panel" id="draft">
+    <div class="toolbar">
+      <div class="search"><input class="raw-search" type="search" aria-label="Search drafts" placeholder="Search"></div>
+      <select aria-label="Status"><option>Any status</option></select>
+      <select aria-label="Date"><option>Any date</option></select>
+    </div>
+    <div class="section-head">Drafts</div>
+    <div class="section-head">Shared <button class="head-action">Add</button></div>
+    <ul class="list" id="draft-rows">
+      <li class="row-tall">Hotel</li><li class="row-tall">India</li><li class="row-tall" style="width: 300px">Juliett</li>
+    </ul>
+  </div>
+
+  <div class="panel" id="match">
+    <div class="toolbar">
+      <div class="search"><input type="search" aria-label="Search notes" placeholder="Search"></div>
+      <button class="trigger" aria-haspopup="listbox">Owner</button>
+    </div>
+    <div class="section-head">Notes</div>
+    <ul class="list"><li class="row">Kilo</li><li class="row">Lima</li><li class="row">Mike</li></ul>
+  </div>
+</body>
+</html>
