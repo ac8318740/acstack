@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { check as uiCheck, rank, importedNames, compareInstances, sourceFindings, addedLines, linkedCss, launchChrome, serve, newFindings } from '../plugin/skills/browser-verify/ui-check.mjs';
+import { check as uiCheck, rank, importedNames, compareInstances, sourceFindings, addedLines, linkedCss, launchChrome, serve, newFindings, drags } from '../plugin/skills/browser-verify/ui-check.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 let pass = 0; let fail = 0; let skip = 0;
@@ -91,6 +91,21 @@ check('sourceFindings flags a literal font-family, not a token or its definition
   const run = (findings, review = []) => ({ findings, review, skipped: [], stats: { timings: { browser: 1 } } });
   const r = newFindings(run([f('spacing', 'a', '6px'), f('overlap', 'b')], [f('layout-change', 'c')]), run([f('spacing', 'a', '7px')], [f('layout-change', 'c')]));
   check('newFindings keeps only findings the base did not have', r.findings.length === 1 && r.findings[0].rule === 'overlap' && !r.review.length && r.stats.preexisting === 2, r);
+}
+
+// raw-control: a raw select or text input in added markup, only where the repo already wraps one.
+{
+  const repo = mkdtempSync(join(tmpdir(), 'ui-check-house-'));
+  const git = (...a) => spawnSync('git', a, { cwd: repo });
+  mkdirSync(join(repo, 'ui'));
+  writeFileSync(join(repo, 'package.json'), '{}');
+  writeFileSync(join(repo, 'ui/Select.tsx'), 'export function Select(p) { return <select {...p} />; }\n');
+  writeFileSync(join(repo, 'ui/Check.tsx'), 'export const Check = () => <input type="checkbox" />;\n');
+  git('init', '-q'); git('add', '.'); git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init');
+  writeFileSync(join(repo, 'Toolbar.tsx'), 'export const Toolbar = () => <div>\n<select aria-label="Status" />\n<input aria-label="Search" />\n<input type="checkbox" />\n</div>;\n');
+  const raw = (await uiCheck(repo, { browser: false })).findings.filter((x) => x.rule === 'raw-control');
+  check('a raw select is flagged when the repo has a shared one', raw.length === 1 && raw[0].selector === 'Toolbar.tsx:2' && /ui\/Select\.tsx/.test(raw[0].expected), raw);
+  rmSync(repo, { recursive: true, force: true });
 }
 
 // The CLI on a repo with a changed component but no esbuild: source findings still arrive, and the
@@ -196,7 +211,7 @@ check('sourceFindings flags a literal font-family, not a token or its definition
 
 // measure.js in headless Chrome.
 if (spawnSync(process.env.CHROME || 'google-chrome', ['--version']).status !== 0) {
-  skip += 23; console.log('  SKIP browser checks: no google-chrome (set CHROME to its path)');
+  skip += 113; console.log('  SKIP browser checks: no google-chrome (set CHROME to its path)');
 } else {
   const chrome = launchChrome();
   const tab = await chrome.tab();
@@ -278,7 +293,8 @@ if (spawnSync(process.env.CHROME || 'google-chrome', ['--version']).status !== 0
     got = await rules('#grid-gap');
     check('a grid item 8px further from its row neighbour is an uneven gap', got === 'uneven-gap', got);
     got = await rules('#row-buttons');
-    check('one button per row, right edges aligned, unequal widths', got === 'sibling-width', got);
+    // The fixture's 32px nav rows set the page's rhythm, so these 52px rows also go to review.
+    check('one button per row, right edges aligned, unequal widths', got === 'row-rhythm sibling-width', got);
     got = await rules('#stacked-buttons');
     check('a stacked button and button-like link of unequal widths', got === 'sibling-width', got);
     got = await rules('#button-heights');
@@ -311,6 +327,216 @@ if (spawnSync(process.env.CHROME || 'google-chrome', ['--version']).status !== 0
     check('submitting a form that shows a validation message is expected', r.suspect.length === 0 && r.expected.some((e) => e.rule === 'feedback'), r);
     r = await act('#rearrange', '#toggle');
     check('many elements moving becomes one layout-change item for the judge', r.suspect.length === 0 && r.judge.length === 1 && r.judge[0].rule === 'layout-change', r);
+
+    // Host comparison: new work against the rows and controls the page around it already renders.
+    await tab.goto(`${srv.origin}/ui-host.html`);
+    await tab.evaluate(readFileSync(join(root, 'plugin/skills/browser-verify/measure.js'), 'utf8'));
+    const host = async (scope) => (await tab.evaluate(`acstackMeasure.run({scope: '${scope}'})`)).violations
+      .filter((x) => /^(row-|control-match|native-control|focus-ring)/.test(x.rule));
+    let hv = await host('#draft');
+    const one = (rule) => hv.filter((x) => x.rule === rule);
+    check('a section header taller than the host\'s headers of the same class', one('row-height').length === 1 && one('row-height')[0].actual === '40px' && !one('row-height')[0].judge, one('row-height'));
+    check('a row that stops short of a list most rows fill', one('row-width').length === 1 && /nth-of-type\(3\)/.test(one('row-width')[0].selector), one('row-width'));
+    check('56px rows beside 32px host rows go to review, naming the host list', one('row-rhythm').length === 1 && one('row-rhythm')[0].judge && /^32px rows every 32px/.test(one('row-rhythm')[0].expected), one('row-rhythm'));
+    check('raw selects where the page has its own dropdown are flagged', one('native-control').length === 2 && one('native-control').every((x) => !x.judge && /button\.trigger/.test(x.expected)), one('native-control'));
+    check('controls that differ from the host\'s size and radius go to review', one('control-match').filter((x) => /^#draft.*select/.test(x.selector) && /height 32px/.test(x.expected)).length === 2, one('control-match'));
+    check('a browser outline on top of the host\'s frame ring is a doubled focus ring', one('focus-ring').length === 1 && !one('focus-ring')[0].judge && /browser default/.test(one('focus-ring')[0].actual), one('focus-ring'));
+    hv = await host('#match');
+    check('a draft that follows the host\'s rows, controls, and focus ring is clean', hv.length === 0, hv);
+    await tab.evaluate(`document.querySelector('#match input').focus()`);
+    await host('#draft');
+    check('probing focus leaves the user\'s focus where it was', await tab.evaluate(`document.activeElement === document.querySelector('#match input')`));
+    hv = (await tab.evaluate(`acstackMeasure.run()`)).violations;
+    check('a whole-page run has no host to compare rows and controls against', !hv.some((x) => /row-rhythm|control-match|native-control/.test(x.rule)), hv.map((x) => x.rule));
+    await tab.evaluate(`document.querySelector('#match .section-head').textContent = 'Notes that run long enough to wrap onto a second line in this narrow panel '.repeat(3)`);
+    hv = await host('#match');
+    check('a header taller only because its text wraps is not a row-height finding', !hv.some((x) => x.rule === 'row-height'), hv);
+    await tab.evaluate(`document.body.insertAdjacentHTML('beforeend', '<div style="display:flex;gap:16px;width:600px"><div id="side" style="display:flex;flex-direction:column;gap:8px;width:200px">'
+      + ['Inbox', 'Sent', 'Archive'].map((t) => '<div class="card-row" style="height:32px;padding:0 8px;background:#f4f4f4;display:flex;align-items:center">' + t + '</div>').join('')
+      + '</div><table style="border-collapse:collapse;flex:1"><tbody>' + ['A', 'B', 'C', 'D'].map((t) => '<tr style="height:32px"><td style="padding:0 8px;background:#fafafa">' + t + '</td></tr>').join('') + '</tbody></table></div>')`);
+    hv = (await host('#side')).filter((x) => x.rule === 'row-rhythm');
+    check('rows of the host\'s height spaced by a card gap break the host\'s pitch', hv.length === 1 && /every 40px/.test(hv[0].actual) && /every 32px/.test(hv[0].expected), hv);
+    await tab.evaluate(`document.querySelector('#side').style.gap = '0px'`);
+    hv = (await host('#side')).filter((x) => x.rule === 'row-rhythm');
+    check('the same rows at the host\'s pitch pass', hv.length === 0, hv);
+    // A sidebar nav of plain and child buttons split by an hr, beside a task list whose group headers sit between rows.
+    await tab.goto(`${srv.origin}/ui-host.html`);
+    await tab.evaluate(readFileSync(join(root, 'plugin/skills/browser-verify/measure.js'), 'utf8'));
+    await tab.evaluate(`document.body.innerHTML = '<style>.shell{display:flex;gap:16px;width:900px} .shell nav{display:flex;flex-direction:column;width:240px}'
+      + ' .shell button{height:32px;padding:0 8px;border:0;background:none;text-align:left;font:inherit} .shell .child{padding-left:24px} .shell hr{margin:0;border:0;border-top:1px solid #ddd}'
+      + ' .tasks{flex:1} .task{height:32px;padding:0 8px;display:flex;align-items:center;border-bottom:1px solid #eee;box-sizing:border-box}</style>'
+      + '<div class="shell"><nav><button>All</button><hr><button>Work</button><button class="child">Alpha</button><button class="child">Bravo</button><button>Home</button><button class="child">Charlie</button></nav>'
+      + '<div class="tasks">' + ['Today', 'Later'].map((g) => '<button class="group">' + g + '</button>' + [1, 2, 3].map((n) => '<div class="task">' + g + ' task ' + n + '</div>').join('')).join('') + '</div></div>'`);
+    hv = await host('.shell nav');
+    check('a sidebar with separators at the host\'s pitch passes', hv.length === 0, hv);
+    await tab.evaluate(`document.querySelector('.shell nav').style.gap = '8px'`);
+    hv = (await host('.shell nav')).filter((x) => x.rule === 'row-rhythm');
+    check('a sidebar gap breaks the pitch of a list with group headers between its rows', hv.length === 1 && /every 40px/.test(hv[0].actual) && /every 32px, as .*tasks/.test(hv[0].expected), hv);
+    await tab.goto(`${srv.origin}/ui-host.html`);
+    await tab.evaluate(readFileSync(join(root, 'plugin/skills/browser-verify/measure.js'), 'utf8'));
+    await tab.evaluate(`document.querySelectorAll('.trigger').forEach((b) => b.remove())`);
+    hv = await host('#draft');
+    check('a select is not native-control when the page has no dropdown of its own', !hv.some((x) => x.rule === 'native-control'), hv);
+
+    // Hover and selected highlights, read from the style rules, and toolbars stacked on a wide screen.
+    await tab.goto(`${srv.origin}/ui-states.html`);
+    await tab.evaluate(readFileSync(join(root, 'plugin/skills/browser-verify/measure.js'), 'utf8'));
+    const states = async (scope) => (await tab.evaluate(`acstackMeasure.run({scope: '${scope}'})`)).violations
+      .filter((x) => /^(partial-highlight|flush-text|stacked-toolbar)$/.test(x.rule));
+    const ruleSet = (vs) => vs.map((x) => x.rule + (x.judge ? '?' : '')).sort().join(' ');
+    let sv = await states('#partial');
+    check('a hover that starts after a bare icon button beside it is a partial highlight', ruleSet(sv) === 'partial-highlight' && /takes 32px/.test(sv[0].actual), sv);
+    sv = await states('#flush');
+    check('a hover background whose label touches its edge is flush text', ruleSet(sv) === 'flush-text partial-highlight' && /0px from its left/.test(sv.find((x) => x.rule === 'flush-text').actual), sv);
+    for (const [id, why] of [['#whole', 'a row that paints its whole width on hover'], ['#framed', 'an icon control with its own border'],
+      ['#gapped', 'an icon control a gap apart'], ['#chips', 'pill chips'], ['#tools', 'toolbar buttons'], ['#inset', 'an inset hover with even margins'],
+      ['#selected', 'a padded full-width selected row'], ['#one-row', 'a toolbar already on one row'], ['#no-room', 'stacked bars too wide for one row']]) {
+      sv = await states(id);
+      check(`${why} is not flagged`, sv.length === 0, sv);
+    }
+    sv = await states('#crumb-off');
+    check('a hover-painted breadcrumb whose icon touches the edge is flush', ruleSet(sv) === 'flush-text' && /icon 0px from its left/.test(sv[0].actual), sv);
+    for (const [id, why] of [['#crumb-even', 'a breadcrumb with 4px of room'], ['#crumb-trunc', 'a label truncated inside padding'],
+      ['#crumb-link', 'an unpainted text link with an icon'], ['#crumb-ring', 'a control with only a focus ring'], ['#crumb-hidden', 'hidden labels at the edges of a padded button']]) {
+      sv = await states(id);
+      check(`${why} is not flush`, sv.length === 0, sv);
+    }
+    sv = await states('#selected-tight');
+    check('a selected background with no inset is flush text', ruleSet(sv) === 'flush-text' && /selected/.test(sv[0].actual), sv);
+    sv = await states('#stacked');
+    check('a search row and a filter row that fit on one wide row are a stacked toolbar', ruleSet(sv) === 'stacked-toolbar' && /2 rows/.test(sv[0].actual), sv);
+
+    // Icon-only controls: the drawn icon centred in a visible box, and the cursor advisory.
+    const icon = async (scope) => (await tab.evaluate(`acstackMeasure.run({scope: '${scope}'})`)).violations.filter((x) => /^icon-(centre|cursor)$/.test(x.rule));
+    let iv = await icon('#star-off');
+    check('a star 4px left of its painted control\'s centre is off-centre', iv.length === 1 && iv[0].rule === 'icon-centre' && /^icon centre 4px left/.test(iv[0].actual), iv);
+    iv = await icon('#star-hover-off');
+    check('an off-centre icon in a control that paints on hover is off-centre', iv.length === 1 && iv[0].rule === 'icon-centre', iv);
+    for (const [id, why] of [['#star-centred', 'a centred icon'], ['#star-bare-off', 'an off-centre icon with no visible box'],
+      ['#star-badge', 'a centred icon with a small badge dot'], ['#star-nudge', 'a 1px optical nudge']]) {
+      iv = await icon(id);
+      check(`${why} is not flagged`, iv.length === 0, iv);
+    }
+    check('no cursor advisory where the page\'s controls keep the default cursor', !(await icon('#star-centred')).some((x) => x.rule === 'icon-cursor'));
+    await tab.evaluate(`document.head.insertAdjacentHTML('beforeend', '<style>button:not(.icon) { cursor: pointer }</style>')`);
+    iv = (await icon('#star-centred')).filter((x) => x.rule === 'icon-cursor');
+    check('a default cursor on an icon button where other controls show a pointer goes to review', iv.length === 1 && iv[0].judge, iv);
+
+    // A standalone control between segmented groups: same height, same centre line.
+    const seg = async (scope) => (await tab.evaluate(`acstackMeasure.run({scope: '${scope}'})`)).violations.filter((x) => x.rule === 'group-align');
+    let gv = await seg('#seg-off');
+    check('a settings button taller and lower than the segmented groups beside it is flagged', gv.length === 1 && /32px tall, centre 2px lower beside 28px/.test(gv[0].actual), gv);
+    gv = await seg('#seg-even');
+    check('a settings button matching the groups beside it is not flagged', gv.length === 0, gv);
+    gv = (await tab.evaluate(`acstackMeasure.run({scope: '#rg-off'})`)).violations.filter((x) => x.rule === 'group-align');
+    check('a 32px icon button between unpainted role=group controls of 24px buttons is flagged, despite 32px hit areas', gv.length === 1 && /gear/.test(gv[0].selector) && /32px tall/.test(gv[0].actual) && /24px/.test(gv[0].actual), gv);
+    gv = (await tab.evaluate(`acstackMeasure.run({scope: '#rg-even'})`)).violations.filter((x) => x.rule === 'group-align');
+    check('the same toolbar with a 24px icon button is not flagged', gv.length === 0, gv);
+    gv = (await tab.evaluate(`acstackMeasure.run({scope: '#rg-tabs'})`)).violations.filter((x) => x.rule === 'group-align');
+    check('a tab list beside a button is not a segmented control', gv.length === 0, gv);
+
+    // Collapsing the last branch of a scrolled tree removes the overflow; the scroll clamps and the toggle jumps under the pointer.
+    await tab.evaluate(`document.body.insertAdjacentHTML('beforeend', '<div id="tree" style="height:120px;overflow-y:auto;width:240px">' + '<div style="height:32px">Item</div>'.repeat(2) + '<button id="branch" aria-expanded="true" style="display:block;height:32px">Branch</button><div id="kids">' + '<div style="height:32px">Child</div>'.repeat(3) + '</div></div>'); document.querySelector('#branch').onclick = (e) => { document.querySelector('#kids').hidden = true; e.target.setAttribute('aria-expanded', 'false'); }; document.querySelector('#tree').scrollIntoView(); document.querySelector('#tree').scrollTop = 9999`);
+    const tv = await tab.evaluate(`(async () => { const b = document.querySelector('#branch'); acstackMeasure.snapshot({ scope: '#tree', control: b }); b.click(); await new Promise((r) => setTimeout(r, 300)); return acstackMeasure.interaction(); })()`);
+    check('a branch toggle that jumps when collapsing removes the overflow is a jiggle-control suspect', tv.suspect.some((x) => x.rule === 'jiggle-control' && x.selector.includes('#branch')), tv);
+
+    // A wrapped toolbar: an invisible slot holds room, the last chip wraps alone, and neighbours centre between lines.
+    const wraps = async (scope) => (await tab.evaluate(`acstackMeasure.run({scope: '${scope}'})`)).violations.filter((x) => /^(hidden-slot|wrap-orphan|wrap-centre|label-inset)$/.test(x.rule));
+    let wv = await wraps('#wrap-off');
+    check('wrapped chips beside an invisible slot, with controls centred between lines, are flagged', ruleSet(wv) === 'hidden-slot wrap-centre wrap-centre' && /would fit/.test(wv.find((x) => x.rule === 'hidden-slot').actual), wv);
+    wv = await wraps('#wrap-even');
+    check('chips on one line with top-aligned neighbours are not flagged', wv.length === 0, wv);
+    wv = await wraps('#labels-off');
+    check('labels inset 8px from the controls below them go to review', ruleSet(wv) === 'label-inset? label-inset?' && wv.every((x) => /8px right/.test(x.actual)), wv);
+    wv = await wraps('#labels-even');
+    check('labels on the left edge of their controls are not flagged', wv.length === 0, wv);
+    const cols = async (scope) => (await tab.evaluate(`acstackMeasure.run({scope: '${scope}'})`)).violations.filter((x) => x.rule === 'column-inset');
+    let cv = await cols('#col-off');
+    check('a bare figure 40px right of its page heading is flagged with its browser margin', cv.length === 1 && !cv[0].judge && /figure/.test(cv[0].selector) && /40px right/.test(cv[0].actual) && /browser-default/.test(cv[0].actual), cv);
+    cv = await cols('#col-wrapped');
+    check('a figure after a header holding the heading and intro is flagged too', cv.length === 1 && /figure/.test(cv[0].selector), cv);
+    cv = await cols('#col-even');
+    check('an aligned figure, a card, a quote, a list, and an indented subsection are not flagged', cv.length === 0, cv);
+
+    // Keycaps squeezed by a narrow column: text spills out of each key into the next.
+    await tab.evaluate(`document.body.insertAdjacentHTML('beforeend', '<style>.keys{display:grid;grid-template-columns:72px 1fr;gap:8px;width:400px;font:12px/20px sans-serif}.keys>span:first-child{display:flex;gap:4px}.keys kbd{display:inline-grid;place-items:center;min-width:18px;height:20px;padding:0 4px;border:1px solid #999;border-radius:4px;white-space:nowrap;font:inherit}.keys.fit>span:first-child{flex-wrap:wrap}.keys.fit kbd{flex:none}</style><div class="keys" id="keys-squeezed"><span><kbd>PageUp</kbd><kbd>PageDown</kbd></span><span>Previous or next period</span></div><div class="keys fit" id="keys-fit"><span><kbd>PageUp</kbd><kbd>PageDown</kbd></span><span>Previous or next period</span></div>')`);
+    const keys = async (scope) => (await tab.evaluate(`acstackMeasure.run({scope: '${scope}'})`)).violations.filter((x) => /^(overlap|text-overflow)$/.test(x.rule));
+    let kv = await keys('#keys-squeezed');
+    check('keycaps squeezed narrower than their text overflow and collide', kv.some((x) => x.rule === 'text-overflow') && kv.some((x) => x.rule === 'overlap'), kv);
+    kv = await keys('#keys-fit');
+    check('keycaps that keep their width and wrap are not flagged', kv.length === 0, kv);
+    // A sheet over the page: an opaque panel inside a translucent positioned backdrop hides the text behind it.
+    await tab.evaluate(`document.body.insertAdjacentHTML('beforeend', '<div id="sheeted" style="position:relative;height:60px"><span style="position:absolute;top:10px;left:10px">Page text behind</span><div style="position:absolute;inset:0;background:rgba(0,0,0,.4)"><div style="background:#fff;margin:4px;height:50px"><span style="display:block;padding-top:6px;padding-left:6px">Sheet text on top</span></div></div></div>'); document.querySelector('#sheeted').scrollIntoView()`);
+    kv = await keys('#sheeted');
+    check('text hidden under an opaque sheet is not overlap', kv.length === 0, kv);
+
+    // An open modal dialog: the covered page behind it is not checked, the dialog still is.
+    await tab.evaluate(`document.body.insertAdjacentHTML('beforeend', '<div id="behind" style="position:relative;padding-top:20px"><span style="position:absolute;top:0">Behind one</span><span style="position:absolute;top:4px">Behind two</span><button style="position:absolute;top:0;right:0;width:32px;height:32px">X</button><div style="height:80px;border:1px solid #999">Canvas</div></div><dialog id="modal"><span style="position:absolute;top:0">Inside one</span><span style="position:absolute;top:4px">Inside two</span></dialog>'); document.querySelector('#modal').showModal()`);
+    const layered = async () => (await tab.evaluate('acstackMeasure.run()')).violations.filter((x) => /^(overlap|straddle)$/.test(x.rule));
+    let lv = await layered();
+    check('with a modal open, overlap and straddle report the modal and not the page behind it', lv.length > 0 && lv.every((x) => x.selector.includes('#modal')), lv);
+    await tab.evaluate(`document.querySelector('#modal').close()`);
+    lv = await layered();
+    check('with the modal closed, the page behind it is checked again', lv.some((x) => x.selector.includes('#behind') && x.rule === 'overlap') && lv.some((x) => x.rule === 'straddle'), lv);
+
+    // Scrollbars, in a Chrome whose bars take no room (as overlay bars do) and one with classic 15px bars.
+    const classic = launchChrome(undefined, { scrollbars: true });
+    try {
+      for (const [mode, t] of [['overlay', tab], ['classic', await classic.tab()]]) {
+        await t.goto(`${srv.origin}/ui-scroll.html`);
+        await t.evaluate(readFileSync(join(root, 'plugin/skills/browser-verify/measure.js'), 'utf8'));
+        const bars = async (scope) => (await t.evaluate(`acstackMeasure.run({scope: '${scope}'})`)).violations.filter((x) => x.rule.startsWith('scrollbar-'));
+        let bv = await bars('#edge');
+        check(`${mode}: last-column text at a scroller's edge is covered, and its unreserved bar moves it`, ruleSet(bv) === 'scrollbar-overlap scrollbar-shift', bv);
+        bv = await bars('#review');
+        check(`${mode}: flush-right status text in an overflowing review list is covered`, bv.some((x) => x.rule === 'scrollbar-overlap'), bv);
+        bv = await bars('#header');
+        check(`${mode}: a fixed header loses its column alignment when the body's bar appears`, ruleSet(bv) === 'scrollbar-shift' && /header column edge/.test(bv[0].actual), bv);
+        bv = await bars('#grow');
+        check(`${mode}: a scrollbar wider on hover is flagged`, ruleSet(bv) === 'scrollbar-hover' && /width 6px → 12px/.test(bv[0].actual), bv);
+        for (const [id, why] of [['#railed', 'a reserved gutter with a rail of padding'], ['#fixed', 'fixed-width items the bar never reaches'],
+          ['#tint', 'a thumb that only changes colour on hover'], ['#thin', 'a styled 6px rail that reserves its own room'], ['#none', 'a scroller with no bar']]) {
+          bv = await bars(id);
+          check(`${mode}: ${why} is not flagged`, bv.length === 0, bv);
+        }
+      }
+    } finally { await classic.close(); }
+
+    // Drag and drop: rows tracked by data-id from just before release until they settle, writes blocked.
+    // Each drag counts the tab calls it made, so a page with nothing to drag shows the work it skipped.
+    const dragIn = async (scope, opts = {}) => {
+      await tab.goto(`${srv.origin}/ui-drag.html`);
+      await tab.evaluate(readFileSync(join(root, 'plugin/skills/browser-verify/measure.js'), 'utf8'));
+      if (opts.html) await tab.evaluate(`document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(opts.html)})`);
+      const calls = { evaluate: 0, drag: 0, guard: 0 };
+      const counted = { ...tab };
+      for (const k of Object.keys(calls)) counted[k] = (...a) => { calls[k]++; return tab[k](...a); };
+      return { ...(await drags(counted, scope, scope, { offset: opts.offset || 0, left: { drags: 1 }, active: opts.active ?? true })), calls };
+    };
+    let dr = await dragIn('#good');
+    check('an exact drop that stays put is clean, with its save request blocked', !dr.suspect.length && dr.probe.dragged === 1 && dr.probe.blockedWrites === 1, dr);
+    dr = await dragIn('#good', { offset: -9 });
+    check('a drop 9px short that slides once to its slot is clean', !dr.suspect.length && dr.probe.dragged === 1, dr);
+    dr = await dragIn('#bad');
+    check('a drop that redraws the old order before the new one is a snap-back, tracked across new nodes',
+      dr.suspect.some((x) => x.rule === 'drag-snapback' && /"Alpha" y (\d+) → (\d+) → \1/.test(x.actual) && /dropped item/.test(x.because)), dr.suspect);
+    check('the neighbour that crossed back is reported too', dr.suspect.some((x) => /"Beta"/.test(x.actual) && /crossed again/.test(x.because)), dr.suspect);
+    dr = await dragIn('#one');
+    check('one movable block among fixed ones is still a surface, and a clean drop passes', dr.probe.surfaces === 1 && dr.probe.dragged === 1 && !dr.suspect.length, dr);
+    dr = await dragIn('#handles');
+    check('a grip inside a row drags the row, and identical rules are told apart by node', dr.probe.surfaces === 1 && dr.probe.dragged === 1 && !dr.suspect.length, dr);
+    dr = await dragIn('#rfd');
+    check('a marked row with a separate grip is pressed at the grip', dr.probe.surfaces === 1 && dr.probe.dragged === 1 && !dr.suspect.length && /grip/.test((await tab.evaluate(`acstackMeasure.draggables({scope: '#rfd'})`))[0].handle), dr);
+    dr = await dragIn('#dead');
+    check('a press that moves nothing is reported as not engaged, not as a clean drag', dr.probe.surfaces === 1 && dr.probe.dragged === 0 && /did not engage/.test(dr.probe.skipped), dr);
+    dr = await dragIn('#good', { active: false });
+    check('without opt-in a surface is reported but not dragged', dr.probe.surfaces === 1 && !dr.calls.drag && !dr.calls.guard && /ACSTACK_UI_DRAG/.test(dr.probe.skipped), dr);
+    dr = await dragIn('#static');
+    check('nothing to drag: one discovery call, no drag, no request guard', dr.probe.surfaces === 0 && dr.calls.evaluate === 1 && !dr.calls.drag && !dr.calls.guard && dr.probe.ms < 1000, dr);
+    dr = await dragIn('#native', { html: '<ul id="native"><li draggable="true">One</li><li draggable="true">Two</li></ul>' });
+    check('native HTML drag is found but not driven', dr.probe.surfaces === 1 && !dr.calls.drag && /native/.test(dr.probe.skipped), dr);
+    const pr = (await tab.evaluate(`acstackMeasure.run({scope: '#static'})`)).probes;
+    check('run() reports its probes and skips the scrollbar work without a scroller', pr.scrollers === 0 && pr.elements > 0 && typeof pr.ms === 'number', pr);
   } finally { srv.close(); await chrome.close(); }
 }
 

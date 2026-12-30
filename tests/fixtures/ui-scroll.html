@@ -1,0 +1,94 @@
+<!doctype html>
+<!-- Fixture for tests/ui-check-harness.mjs: scroll containers whose scrollbar covers edge content,
+     moves the content as it comes and goes, or grows on hover. Each section is one case; ids say which. -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; font: 14px/20px sans-serif; color: #111; background: #fff; }
+  section { width: 400px; margin: 0 0 16px; }
+  .scroll { height: 120px; overflow-y: auto; }
+  .row { display: grid; grid-template-columns: 1fr 1fr 80px; height: 32px; align-items: center; }
+  .row > span:last-child { text-align: right; }
+  .head { display: grid; grid-template-columns: 1fr 1fr 80px; height: 32px; align-items: center; }
+  .railed { scrollbar-gutter: stable; padding-right: 10px; }
+  .item { width: 120px; height: 32px; margin-left: 8px; }
+  .grow::-webkit-scrollbar { width: 6px; }
+  .grow::-webkit-scrollbar:hover { width: 12px; }
+  .tint::-webkit-scrollbar { width: 6px; }
+  .tint::-webkit-scrollbar-thumb { background: #ccc; }
+  .tint::-webkit-scrollbar-thumb:hover { background: #999; }
+  .none { scrollbar-width: none; }
+  .review > div { display: flex; height: 32px; align-items: center; padding-left: 8px; }
+  .review > div > span:last-child { margin-left: auto; }
+  .thin::-webkit-scrollbar { width: 6px; }
+</style>
+</head>
+<body>
+<!-- Positive: the last column's text ends at the edge, and nothing reserves the bar. -->
+<section id="edge"><div class="scroll">
+  <div class="row"><span>Task one</span><span>Mon</span><span>3d</span></div>
+  <div class="row"><span>Task two</span><span>Tue</span><span>2d</span></div>
+  <div class="row"><span>Task three</span><span>Wed</span><span>1d</span></div>
+  <div class="row"><span>Task four</span><span>Thu</span><span>4d</span></div>
+  <div class="row"><span>Task five</span><span>Fri</span><span>5d</span></div>
+</div></section>
+
+<!-- Positive: a fixed header above a body whose columns narrow when its bar appears. Content fits now. -->
+<section id="header"><div class="head"><span>Name</span><span>Day</span><span>Length</span></div><div class="scroll">
+  <div class="row"><span>Task one</span><span>Mon</span><span>3d</span></div>
+  <div class="row"><span>Task two</span><span>Tue</span><span>2d</span></div>
+</div></section>
+
+<!-- Positive: a review list whose status text sits flush right. -->
+<section id="review"><div class="scroll review">
+  <div><span>Review item</span><span>Todo</span></div>
+  <div><span>Review item</span><span>Todo</span></div>
+  <div><span>Review item</span><span>Todo</span></div>
+  <div><span>Review item</span><span>Todo</span></div>
+  <div><span>Review item</span><span>Todo</span></div>
+</div></section>
+
+<!-- Negative: a reserved gutter and a rail of padding. -->
+<section id="railed"><div class="scroll railed">
+  <div class="row"><span>Task one</span><span>Mon</span><span>3d</span></div>
+  <div class="row"><span>Task two</span><span>Tue</span><span>2d</span></div>
+  <div class="row"><span>Task three</span><span>Wed</span><span>1d</span></div>
+  <div class="row"><span>Task four</span><span>Thu</span><span>4d</span></div>
+  <div class="row"><span>Task five</span><span>Fri</span><span>5d</span></div>
+</div></section>
+
+<!-- Negative: fixed-width items on the left move for no bar. -->
+<section id="fixed"><div class="scroll">
+  <div class="item">One</div><div class="item">Two</div><div class="item">Three</div><div class="item">Four</div><div class="item">Five</div>
+</div></section>
+
+<!-- Positive: the bar is wider on hover. Otherwise reserved and railed. -->
+<section id="grow"><div class="scroll railed grow">
+  <div class="item">One</div><div class="item">Two</div><div class="item">Three</div><div class="item">Four</div><div class="item">Five</div>
+</div></section>
+
+<!-- Negative: only the thumb's colour changes on hover. -->
+<section id="tint"><div class="scroll railed tint">
+  <div class="item">One</div><div class="item">Two</div><div class="item">Three</div><div class="item">Four</div><div class="item">Five</div>
+</div></section>
+
+<!-- Negative: a styled 6px rail takes its own room, so the last column ends before it. -->
+<section id="thin"><div class="scroll thin" style="overflow-y:scroll">
+  <div class="row"><span>Task one</span><span>Mon</span><span>3d</span></div>
+  <div class="row"><span>Task two</span><span>Tue</span><span>2d</span></div>
+  <div class="row"><span>Task three</span><span>Wed</span><span>1d</span></div>
+  <div class="row"><span>Task four</span><span>Thu</span><span>4d</span></div>
+  <div class="row"><span>Task five</span><span>Fri</span><span>5d</span></div>
+</div></section>
+
+<!-- Negative: no scrollbar is drawn. -->
+<section id="none"><div class="scroll none">
+  <div class="row"><span>Task one</span><span>Mon</span><span>3d</span></div>
+  <div class="row"><span>Task two</span><span>Tue</span><span>2d</span></div>
+  <div class="row"><span>Task three</span><span>Wed</span><span>1d</span></div>
+  <div class="row"><span>Task four</span><span>Thu</span><span>4d</span></div>
+  <div class="row"><span>Task five</span><span>Fri</span><span>5d</span></div>
+</div></section>
+</body>
+</html>

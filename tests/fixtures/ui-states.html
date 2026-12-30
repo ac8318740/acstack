@@ -1,0 +1,154 @@
+<!doctype html>
+<!-- Fixture for tests/ui-check-harness.mjs: hover and selected highlights in sidebar rows, and
+     toolbars stacked on a wide screen. Each section is one case; ids say which. -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; font: 14px/20px sans-serif; color: #111; background: #fff; }
+  section { width: 300px; margin: 0 0 16px; }
+  button { font: inherit; border: 0; background: none; color: inherit; margin: 0; }
+  .head { display: flex; height: 32px; }
+  .add { width: 32px; height: 32px; padding: 0; }
+  .disc { flex: 1; height: 32px; text-align: left; padding: 0 8px; }
+  .disc:hover { background: #eee; }
+  .flush .disc { padding: 0; }
+  .whole:hover { background: #eee; }
+  .whole .disc:hover { background: none; }
+  .framed .add { border: 1px solid #999; border-radius: 4px; box-sizing: border-box; }
+  .gapped { gap: 4px; }
+  .chips { display: flex; gap: 8px; height: 24px; }
+  .chip { height: 24px; padding: 0 10px; border-radius: 12px; }
+  .chip:hover { background: #eee; }
+  .tools { display: flex; gap: 8px; width: 300px; }
+  .tool { height: 32px; padding: 0 8px; }
+  .tool:hover { background: #eee; }
+  .inset .item { display: block; width: calc(100% - 8px); margin: 0 4px; height: 32px; padding: 0 8px; text-align: left; }
+  .inset .item:hover { background: #eee; }
+  .row { display: block; width: 100%; height: 32px; text-align: left; padding: 0 8px; }
+  .row[aria-selected=true] { background: #e8e0ff; }
+  .tight .row { padding: 0; }
+  .wide { width: 1100px; }
+  .bar { display: flex; gap: 8px; margin-bottom: 8px; }
+  .bar button, .bar .search { height: 32px; padding: 0 12px; border: 1px solid #999; border-radius: 4px; }
+  .search { display: flex; align-items: center; width: 100%; box-sizing: border-box; }
+  .search input { border: 0; outline: none; font: inherit; flex: 1; }
+  .big button { width: 400px; }
+  .icon { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border-radius: 4px; }
+  .icon svg { width: 16px; height: 16px; }
+  .boxed { background: #eee; }
+  .left { justify-content: flex-start; }
+  .nudge svg { margin-left: 1px; }
+  .hoverbox:hover { background: #eee; }
+  .seg-bar { display: flex; gap: 8px; align-items: flex-start; }
+  .seg-bar.good { align-items: center; }
+  .seg { display: flex; height: 28px; padding: 2px; box-sizing: border-box; background: #eee; border-radius: 6px; }
+  .seg button { width: 24px; height: 24px; padding: 0; }
+  .seg-bar .gear { width: 32px; height: 32px; padding: 0; border: 1px solid #ccc; border-radius: 6px; }
+  .seg-bar.good .gear { width: 28px; height: 28px; }
+  .wbar { display: flex; align-items: center; gap: 8px; width: 900px; }
+  .wbar.good { align-items: flex-start; }
+  .wbar > button { height: 32px; flex: none; border: 1px solid #ccc; }
+  .chips-w { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 auto; }
+  .chips-w button { height: 32px; border: 1px solid #ccc; border-radius: 6px; }
+  .slot { width: 300px; flex: none; height: 32px; visibility: hidden; }
+  .panel { width: 320px; padding: 12px; border: 1px solid #ccc; }
+  .panel .lab { display: block; padding-left: 8px; }
+  .panel.good .lab { padding-left: 0; }
+  .panel .byrow { display: flex; gap: 8px; align-items: center; }
+  .panel select { display: block; width: 200px; height: 32px; }
+</style>
+</head>
+<body>
+  <section id="partial"><div class="head"><button class="add" aria-label="Add item">+</button><button class="disc">Section</button></div></section>
+  <section id="flush" class="flush"><div class="head"><button class="add" aria-label="Add item">+</button><button class="disc">Section</button></div></section>
+  <section id="whole"><div class="head whole"><button class="add" aria-label="Add item">+</button><button class="disc">Section</button></div></section>
+  <section id="framed" class="framed"><div class="head"><button class="add" aria-label="Add item">+</button><button class="disc">Section</button></div></section>
+  <section id="gapped"><div class="head gapped"><button class="add" aria-label="Add item">+</button><button class="disc">Section</button></div></section>
+  <section id="chips"><div class="chips"><button class="chip">Open</button><button class="chip">Closed</button></div></section>
+  <section id="tools"><div class="tools"><button class="tool">Sort</button><button class="tool">Group</button></div></section>
+  <section id="inset" class="inset"><button class="item">Inbox</button><button class="item">Sent</button></section>
+  <section id="selected"><div role="listbox"><button class="row" role="option" aria-selected="true">All items</button><button class="row" role="option">Recent</button></div></section>
+  <section id="selected-tight" class="tight"><div role="listbox"><button class="row" role="option" aria-selected="true">All items</button><button class="row" role="option">Recent</button></div></section>
+
+  <section id="stacked" class="wide"><div class="bar"><div class="search"><input aria-label="Search" placeholder="Search"></div></div><div class="bar"><button>Status</button><button>Date</button><button>Owner</button></div></section>
+  <section id="one-row" class="wide"><div class="bar"><div class="search" style="width: 300px"><input aria-label="Search" placeholder="Search"></div><button>Status</button><button>Date</button><button>Owner</button></div></section>
+  <section id="no-room" class="wide big"><div class="bar"><button>Status</button><button>Date</button></div><div class="bar"><button>Owner</button><button>Type</button></div></section>
+  <section id="star-off"><button class="icon boxed left" aria-label="Favourite"><svg viewBox="0 0 16 16"><polygon points="8,1 10,6 15,6 11,9 13,15 8,11 3,15 5,9 1,6 6,6" fill="#63c"/></svg></button></section>
+  <section id="star-hover-off"><button class="icon hoverbox left" aria-label="Favourite"><svg viewBox="0 0 16 16"><polygon points="8,1 10,6 15,6 11,9 13,15 8,11 3,15 5,9 1,6 6,6" fill="#63c"/></svg></button></section>
+  <section id="star-centred"><button class="icon boxed" aria-label="Favourite"><svg viewBox="0 0 16 16"><polygon points="8,1 10,6 15,6 11,9 13,15 8,11 3,15 5,9 1,6 6,6" fill="#63c"/></svg></button></section>
+  <section id="star-bare-off"><button class="icon left" aria-label="Favourite"><svg viewBox="0 0 16 16"><polygon points="8,1 10,6 15,6 11,9 13,15 8,11 3,15 5,9 1,6 6,6" fill="#63c"/></svg></button></section>
+  <section id="star-badge"><button class="icon boxed" aria-label="Favourite"><svg viewBox="0 0 16 16"><polygon points="8,1 10,6 15,6 11,9 13,15 8,11 3,15 5,9 1,6 6,6" fill="#63c"/><circle cx="15" cy="1" r="1" fill="red"/></svg></button></section>
+  <section id="star-nudge"><button class="icon boxed nudge" aria-label="Play"><svg viewBox="0 0 16 16"><polygon points="8,1 10,6 15,6 11,9 13,15 8,11 3,15 5,9 1,6 6,6" fill="#63c"/></svg></button></section>
+<!-- Toolbar: a standalone settings button between two segmented groups. -->
+<section id="seg-off"><div class="seg-bar"><div class="seg"><button aria-label="One">1</button><button aria-label="Two">2</button></div><button class="gear" aria-label="Settings">*</button><div class="seg"><button aria-label="One">1</button><button aria-label="Two">2</button></div></div></section>
+<section id="seg-even"><div class="seg-bar good"><div class="seg"><button aria-label="One">1</button><button aria-label="Two">2</button></div><button class="gear" aria-label="Settings">*</button><div class="seg"><button aria-label="One">1</button><button aria-label="Two">2</button></div></div></section>
+<!-- Unpainted role=group segmented controls whose 24px buttons paint themselves, beside a 32px icon button.
+     Every button's ::after stretches its hit area to 32px, which must not count as painted height. -->
+<style>
+  .rg-bar { display: flex; align-items: center; gap: 8px; height: 40px; }
+  .rg-bar [role=group] { display: flex; gap: 2px; }
+  .rg-bar button { position: relative; height: 24px; padding: 0 8px; border: 0; border-radius: 4px; background: #e4e4e4; font: 13px/20px sans-serif; }
+  .rg-bar button::after { content: ""; position: absolute; inset: -4px 0; }
+  .rg-bar .gear { width: 32px; height: 32px; padding: 0; }
+  .rg-bar.good .gear { width: 24px; height: 24px; }
+  .rg-bar .tab { height: 40px; background: none; }
+  .rg-bar .tab:hover { background: #e4e4e4; }
+  .rg-bar.good .gear::after { inset: -4px; }
+</style>
+<section id="rg-off"><div class="rg-bar"><div role="group" aria-label="Layout"><button>Outline</button><button>Flat</button></div><button class="gear" aria-label="View settings">*</button><div role="group" aria-label="Mode"><button>List</button><button>Table</button></div></div></section>
+<!-- Negative: a tab list is not a segmented control; its 40px tabs sit beside a 32px button by design. -->
+<section id="rg-tabs"><div class="rg-bar"><div role="tablist"><button role="tab" class="tab">Open</button><button role="tab" class="tab">Done</button></div><button class="gear">New item</button></div></section>
+<section id="rg-even"><div class="rg-bar good"><div role="group" aria-label="Layout"><button>Outline</button><button>Flat</button></div><button class="gear" aria-label="View settings">*</button><div role="group" aria-label="Mode"><button>List</button><button>Table</button></div></div></section>
+<!-- Toolbar: wrapped filter chips beside an invisible save slot, with controls centred between the lines. -->
+<section id="wrap-off" style="width:auto"><div class="wbar"><button style="width:80px">Filter</button><div class="chips-w"><button style="width:120px">Owner is me</button><button style="width:140px">Status is open</button><button style="width:100px">Ready</button><button style="width:160px">Placement is set</button></div><span class="slot"><button>Save</button></span><button style="width:120px">Sort and group</button></div></section>
+<section id="wrap-even" style="width:auto"><div class="wbar good"><button style="width:80px">Filter</button><div class="chips-w"><button style="width:120px">Owner is me</button><button style="width:140px">Status is open</button><button style="width:100px">Ready</button><button style="width:160px">Placement is set</button></div><button style="width:120px">Sort and group</button></div></section>
+<!-- Panel: labels over dropdowns, inset or on one edge. -->
+<section id="labels-off"><div class="panel"><span class="lab">Sort</span><div class="byrow"><span>by</span><select><option>Priority</option></select></div><span class="lab">Group by</span><select><option>Priority</option></select></div></section>
+<section id="labels-even"><div class="panel good"><span class="lab">Sort</span><div class="byrow"><span>by</span><select><option>Priority</option></select></div><span class="lab">Group by</span><select><option>Priority</option></select></div></section>
+
+<!-- Column insets after a page heading: a bare figure keeps its browser margin (positive); a card, a quote,
+     a list, and an indented subsection indent on purpose; the fixed figure lines up. -->
+<section id="col-off" style="width:600px">
+  <h1 style="font-size:24px;margin:0 0 8px">Review the mock</h1>
+  <p style="margin:0 0 8px">Compare the mock with the page.</p>
+  <figure><h2 style="font-size:16px;margin:0">Mock title</h2><p style="margin:0">Pick a variant.</p><div style="height:40px;background:#eee"></div></figure>
+</section>
+<section id="col-wrapped" style="width:600px">
+  <header><h1 style="font-size:24px;margin:0 0 8px">Review the mock</h1><p style="margin:0">Compare the mock with the page.</p></header>
+  <figure><figcaption>Mock title</figcaption><p style="margin:0">Pick a variant.</p></figure>
+</section>
+<section id="col-even" style="width:600px">
+  <h1 style="font-size:24px;margin:0 0 8px">Review the mock</h1>
+  <p style="margin:0 0 8px">Compare the mock with the page.</p>
+  <figure style="margin:0"><h2 style="font-size:16px;margin:0">Mock title</h2><p style="margin:0">Pick a variant.</p></figure>
+  <div style="margin-left:16px;padding:8px;background:#f4f4f4">A card</div>
+  <blockquote>A quote</blockquote>
+  <ul><li>A list item</li></ul>
+  <div style="margin-left:24px"><h3 style="font-size:14px;margin:0">Wrapped subsection</h3><p style="margin:0">Indented in one wrapper with its subheading.</p></div>
+  <h3 style="font-size:14px;margin:0 0 0 24px">Subsection</h3>
+  <p style="margin:0 0 0 24px">Indented with its subheading.</p>
+</section>
+
+<!-- Breadcrumb buttons: an icon and a truncating label in a hover-painted button. Positive: no inset, so the
+     icon touches the hover background's left edge. The others keep room, have no hover paint, show only a
+     focus ring, or truncate inside padding. -->
+<style>
+  .crumb { display: flex; align-items: center; gap: 4px; max-width: 220px; height: 24px; padding: 0; border: 0; background: none; font: 13px/20px sans-serif; }
+  .crumb:hover { background: rgba(0, 0, 0, 0.08); }
+  .crumb span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .crumb svg { flex: none; }
+  .crumb.roomy { padding-inline: 4px; }
+  .crumb.padded { padding-inline: 8px; max-width: 120px; }
+  .crumb-link { display: inline-flex; align-items: center; gap: 4px; color: #06c; }
+  .crumb-ring { display: flex; align-items: center; gap: 4px; height: 24px; padding: 0; border: 0; background: none; font: 13px/20px sans-serif; }
+  .crumb-ring:focus-visible { outline: 2px solid #06c; }
+</style>
+<div id="crumb-off"><button class="crumb"><svg width="15" height="15" viewBox="0 0 15 15"><rect width="15" height="15" fill="#888"/></svg><span>Demo · Opening › Exhibition design</span></button></div>
+<div id="crumb-even"><button class="crumb roomy"><svg width="15" height="15" viewBox="0 0 15 15"><rect width="15" height="15" fill="#888"/></svg><span>Demo · Opening › Exhibition</span></button></div>
+<div id="crumb-trunc"><button class="crumb padded"><svg width="15" height="15" viewBox="0 0 15 15"><rect width="15" height="15" fill="#888"/></svg><span>Demo · Opening › Exhibition design and more</span></button></div>
+<div id="crumb-link"><a class="crumb-link" href="#parent"><svg width="15" height="15" viewBox="0 0 15 15"><rect width="15" height="15" fill="#888"/></svg>Parent task</a></div>
+<div id="crumb-hidden"><button class="crumb roomy" style="position:relative"><span>Save</span><span style="position:absolute;right:0;visibility:hidden">Saving</span><span style="position:absolute;left:0;opacity:0">Saved</span></button></div>
+<div id="crumb-ring"><button class="crumb-ring"><svg width="15" height="15" viewBox="0 0 15 15"><rect width="15" height="15" fill="#888"/></svg><span>Parent task</span></button></div>
+</body>
+</html>

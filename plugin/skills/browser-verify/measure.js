@@ -45,6 +45,15 @@
       !['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT', 'BR'].includes(el.tagName) && !el.ownerSVGElement && visible(el)); // an icon's paths are its own drawing
   }
 
+  // While a modal is open the page behind it is inert and covered, so checks run on the modal layer only.
+  // shortcut: the last open modal in DOM order stands in for the top one; nested modals opened out of order are rare.
+  function activeLayer(els) {
+    const modal = [...document.querySelectorAll('dialog:modal,[aria-modal=true]')].filter(visible).pop();
+    if (!modal || modal.contains(els[0])) return els;
+    const popups = [...document.querySelectorAll(':popover-open')];
+    return els.filter((el) => modal.contains(el) || popups.some((p) => p.contains(el)));
+  }
+
   const ownText = (el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
   // Line boxes of el's own text, so a wide block's empty area never counts as text.
   const textRects = (el) => [...el.childNodes].filter((n) => n.nodeType === 3 && n.textContent.trim()).flatMap((n) => {
@@ -204,13 +213,14 @@
     return violations;
   }
 
+  const painted = (s) => s.backgroundImage !== 'none' || rgba(s.backgroundColor)[3] > 0
+    || ['Top', 'Right', 'Bottom', 'Left'].some((e) => px(s[`border${e}Width`]) > 0 && rgba(s[`border${e}Color`])[3] > 0);
+
   // Buttons near each other, whatever their parents: one height side by side, one width in a column.
   // reported: selectors whose height the same-parent check already judged.
   function buttonSizes(els, reported) {
     const layer = (el) => { while (el && !['absolute', 'fixed', 'sticky'].includes(getComputedStyle(el).position)) el = el.parentElement; return el; };
     // Only a painted box has edges to compare. Taller boxes are cards.
-    const painted = (s) => s.backgroundImage !== 'none' || rgba(s.backgroundColor)[3] > 0
-      || ['Top', 'Right', 'Bottom', 'Left'].some((e) => px(s[`border${e}Width`]) > 0 && rgba(s[`border${e}Color`])[3] > 0);
     const buttons = els.filter((el) => el.matches('button:not([role]), [role=button], a[href]:not([role])') && el.textContent.trim())
       .map((el) => ({ el, s: getComputedStyle(el), r: el.getBoundingClientRect() }))
       .filter(({ s, r }) => s.display !== 'inline' && r.height <= 56 && painted(s))
@@ -260,8 +270,655 @@
     return violations;
   }
 
+  // Rows and controls against the host page around the scope: what the page already renders of the
+  // same kind sets the row height, control size, radius, and focus ring that new work follows.
+  const FIELD = 'input:not([type]),input[type=text],input[type=search],input[type=email],input[type=url],input[type=tel],input[type=number],input[type=password],input[type=date],textarea,[role=searchbox]';
+  const MENU = 'select,button[aria-haspopup],[role=button][aria-haspopup],[role=combobox]:not(input)';
+  const kindOf = (el) => (el.matches(MENU) ? 'menu' : el.matches(FIELD) ? 'field' : null);
+  const mode = (vals) => { const c = new Map(); for (const x of vals) c.set(x, (c.get(x) || 0) + 1); return [...c].sort((a, b) => b[1] - a[1])[0]?.[0]; };
+  // All of el's content sits on one line, so its height is padding and line height, not wrapped text.
+  const oneLine = (el) => {
+    const range = document.createRange(); range.selectNodeContents(el);
+    const mids = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0).map((r) => r.top + r.height / 2);
+    return mids.length > 0 && Math.max(...mids) - Math.min(...mids) <= 4;
+  };
+  // Focus rings el shows on focus: its own outline, a new shadow, a recoloured border, and the same on a
+  // close wrapper, at most 16px taller (a search box's :focus-within frame, not the form around it).
+  function rings(el) {
+    const h0 = el.getBoundingClientRect().height;
+    const wrap = [el];
+    for (let n = el.parentElement; n && wrap.length < 4 && n.getBoundingClientRect().height <= h0 + 16; n = n.parentElement) wrap.push(n);
+    const read = () => wrap.map((n) => { const s = getComputedStyle(n); return {
+      outline: s.outlineStyle !== 'none' && px(s.outlineWidth) > 0 && rgba(s.outlineColor)[3] > 0 ? s.outlineStyle : '',
+      shadow: s.boxShadow, border: ['Top', 'Right', 'Bottom', 'Left'].map((e) => s[`border${e}Color`]).join() }; });
+    const saved = wrap.map((n) => n.style.transition);
+    wrap.forEach((n) => { n.style.transition = 'none'; }); // read the focused end state, not a transition's first frame
+    const prev = document.activeElement;
+    const a = read(); el.focus({ preventScroll: true }); const b = read();
+    el.blur(); if (prev && prev !== document.body) prev.focus?.({ preventScroll: true });
+    read(); wrap.forEach((n, i) => { n.style.transition = saved[i]; });
+    const out = [];
+    b.forEach((x, i) => {
+      const who = i ? 'wrapper ' : '';
+      if (x.outline && !a[i].outline) out.push(`${who}outline${x.outline === 'auto' ? ' (browser default)' : ''}`);
+      if (x.shadow !== a[i].shadow && x.shadow !== 'none') out.push(`${who}shadow`);
+      if (x.border !== a[i].border) out.push(`${who}border colour`);
+    });
+    return out;
+  }
+
+  function hostRhythm(els, opts) {
+    const v = [];
+    const inScope = new Set(els);
+    const scoped = els[0] !== document.body;
+    const page = scoped ? elements(document.body) : els;
+    const box = new Map(); const get = (el) => box.get(el) || box.set(el, { s: getComputedStyle(el), r: el.getBoundingClientRect() }).get(el);
+    const chrome = (el) => !!el.closest(CHROME);
+    const level = (a, b) => get(a).r.top < get(b).r.bottom && get(b).r.top < get(a).r.bottom;
+
+    // Rows: wide, short, single-line blocks with text that are list items, links, buttons, or padded or
+    // painted boxes. Only lists that most rows fill count, so a stack of separate buttons is not one.
+    const ROW = 'li,tr,[role=row],[role=option],[role=listitem],[role=treeitem],[role=menuitem]';
+    const rows = page.filter((el) => { const { s, r } = get(el);
+      return !['inline', 'contents'].includes(s.display) && !el.matches('input,select,textarea') && r.height >= 16 && r.height <= 96 && r.width >= 3 * r.height && el.textContent.trim()
+        && (el.matches(ROW) || el.matches(INTERACTIVE) || px(s.paddingTop) + px(s.paddingBottom) > 0 || painted(s)) && oneLine(el); });
+
+    // row-height: elements with the same tag, classes, and font size share one height across the page,
+    // such as section headers in different sections. Side by side is sibling-height's job. Without classes
+    // the key is only a tag, which elements styled for different places share.
+    const byKey = new Map();
+    for (const el of rows.filter((x) => x.classList.length)) { const k = `${role(el)}|${get(el).s.fontSize}|${chrome(el)}`; (byKey.get(k) || byKey.set(k, []).get(k)).push(el); }
+    const h = (el) => Math.round(get(el).r.height);
+    const odd = new Set();
+    for (const group of byKey.values()) {
+      if (group.length < 2) continue;
+      const outside = group.filter((el) => !inScope.has(el));
+      const ref = mode((outside.length ? outside : group).map(h));
+      const refEl = (outside.length ? outside : group).find((el) => h(el) === ref);
+      for (const el of group) {
+        if (!inScope.has(el) || el === refEl || level(el, refEl) || Math.abs(get(el).r.height - get(refEl).r.height) <= 1) continue;
+        odd.add(el);
+        v.push({ rule: 'row-height', selector: cssPath(el), actual: `${px(get(el).r.height)}px`, expected: `${px(get(refEl).r.height)}px, as on ${cssPath(refEl)}, which has the same classes` });
+      }
+    }
+
+    // Lists: a parent whose visible children are mostly rows, stacked, of any classes (a group header
+    // button between task rows still belongs). Separators (an hr, a 1px rule) do not count either way.
+    const sep = (el) => el.tagName === 'HR' || get(el).r.height <= 2;
+    const isRow = new Set(rows);
+    const all = [...new Set(rows.map((el) => el.parentElement).filter(Boolean))].map((p) => {
+      const kids = [...p.children].filter((c) => visible(c) && !sep(c));
+      return { p, kids, list: kids.filter((c) => isRow.has(c)) };
+    }).filter(({ kids, list }) => list.length >= 2 && list.length * 2 > kids.length
+      && list.every((a, i) => list.every((b, j) => i === j || !level(a, b))));
+
+    // row-width: most rows fill their list, so a painted one that stops short reads as a partial row. A stack
+    // whose items keep their own widths is not a list of rows.
+    const filled = all.map((x) => {
+      const ps = get(x.p).s;
+      const inner = x.p.clientWidth - px(ps.paddingLeft) - px(ps.paddingRight);
+      return { ...x, inner, full: x.list.filter((el) => get(el).r.width >= inner - 1) };
+    }).filter(({ list, full }) => full.length * 2 > list.length);
+    for (const { list, inner, full } of filled) {
+      for (const el of list) if (inScope.has(el) && painted(get(el).s) && get(el).r.width < inner - 4) {
+        v.push({ rule: 'row-width', selector: cssPath(el), actual: `${px(get(el).r.width)}px of the list's ${px(inner)}px`, expected: `the full width, as ${cssPath(full[0])}` });
+      }
+    }
+
+    if (!scoped) return v;
+
+    // row-rhythm: a list in the scope against the host page's longest list (the same row tag breaks a
+    // tie), sidebars and navigation included. Rows repeat at their pitch (top to next top), so equal
+    // heights with a wider gap still break the rhythm. Maybe deliberate (a settings list beside a dense
+    // table), so it goes to review with the host named.
+    // Pitch counts only neighbours with nothing but separators between them.
+    const pitch = ({ kids }) => kids.slice(1).flatMap((el, i) => isRow.has(el) && isRow.has(kids[i]) ? [Math.round(get(el).r.top - get(kids[i]).r.top)] : []);
+    const median = (xs) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
+    const hostLists = filled.filter((x) => x.list.every((el) => !inScope.has(el)) && pitch(x).length)
+      .sort((a, b) => b.list.length - a.list.length);
+    for (const x of filled.filter(({ list }) => list.every((el) => inScope.has(el)))) {
+      const { p, list } = x;
+      const host = hostLists.find((y) => y.list.length === hostLists[0].list.length && y.list[0].tagName === list[0].tagName) || hostLists[0];
+      if (!host || list.some((el) => odd.has(el))) continue; // row-height already names the odd row
+      const differ = (a, b) => a != null && b != null && Math.abs(a - b) > 4 && Math.max(a, b) / Math.min(a, b) > 1.2;
+      const [mine, theirs] = [median(pitch(x)), mode(pitch(host))];
+      const [tall, hostTall] = [median(list.map(h)), mode(host.list.map(h))];
+      if (differ(mine, theirs) || differ(tall, hostTall)) {
+        v.push({ rule: 'row-rhythm', judge: true, selector: cssPath(p), actual: `rows ${tall}px tall${mine == null ? '' : `, repeating every ${mine}px`}`,
+          expected: `${hostTall}px rows every ${theirs}px, as ${cssPath(host.p)} on this page` });
+      }
+    }
+
+    // control-match: each field or dropdown trigger in the scope against the same kind outside it.
+    const controls = page.filter((el) => kindOf(el) && get(el).r.width > 0);
+    const sig = (el) => { const { s, r } = get(el); return { height: `${px(r.height)}px`, radius: s.borderTopLeftRadius, 'font size': s.fontSize, border: `${s.borderTopWidth} ${s.borderTopStyle}` }; };
+    const focusable = (el) => el.matches('input,textarea,select') && !el.disabled;
+    const ringCache = new Map(); const ringsOf = (el) => ringCache.get(el) || ringCache.set(el, rings(el)).get(el);
+    let probes = 0;
+    for (const kind of ['field', 'menu']) {
+      const host = controls.filter((el) => kindOf(el) === kind && !inScope.has(el));
+      const mine = controls.filter((el) => kindOf(el) === kind && inScope.has(el));
+      if (!mine.length) continue;
+      const refSig = host.length ? mode(host.map((el) => JSON.stringify(sig(el)))) : null;
+      const ref = host.find((el) => JSON.stringify(sig(el)) === refSig);
+      const custom = host.find((el) => el.tagName !== 'SELECT');
+      const focusRef = host.find(focusable);
+      for (const el of mine) {
+        if (kind === 'menu' && el.tagName === 'SELECT' && custom) {
+          v.push({ rule: 'native-control', selector: cssPath(el), actual: 'a browser-native select', expected: `the page's own dropdown, as ${cssPath(custom)}` });
+        }
+        if (ref) {
+          const a = sig(el); const b = JSON.parse(refSig);
+          const diff = Object.keys(a).filter((k) => a[k] !== b[k]);
+          if (diff.length) v.push({ rule: 'control-match', judge: true, selector: cssPath(el), actual: diff.map((k) => `${k} ${a[k]}`).join(', '),
+            expected: `${diff.map((k) => `${k} ${b[k]}`).join(', ')}, as ${cssPath(ref)} on this page` });
+        }
+        // focus-ring: a browser ring on top of the app's own is two rings; otherwise follow the host's ring.
+        if (opts.focus === false || !focusable(el) || probes++ >= 12) continue;
+        const own = ringsOf(el);
+        const theirs = focusRef ? ringsOf(focusRef) : null;
+        const doubled = own.length > 1 && own.some((x) => x.includes('browser default'));
+        if (theirs ? own.join() !== theirs.join() : doubled) {
+          v.push({ rule: 'focus-ring', ...(!doubled && { judge: true }), selector: cssPath(el), actual: own.join(' + ') || 'no focus ring',
+            expected: theirs ? `${theirs.join(' + ') || 'no ring'}, as ${cssPath(focusRef)} on this page` : 'one focus ring' });
+        }
+      }
+    }
+    return v;
+  }
+
+  // stacked-toolbar: on a wide screen, toolbar controls split over rows that would fit on one.
+  // A bar is a short element whose visible children are all controls (or hold one) on one line.
+  function stackedToolbars(els) {
+    if (innerWidth < 1024) return [];
+    const v = [];
+    const inScope = new Set(els);
+    const kids = (el) => [...el.children].filter((c) => visible(c) && c.tagName !== 'HR' && c.getBoundingClientRect().height > 2);
+    // A control, or a wrapper (a search frame with its icon) whose text all sits inside its controls.
+    const bare = (c) => { let t = c.textContent; for (const i of c.querySelectorAll(INTERACTIVE)) t = t.replace(i.textContent, ''); return !t.trim(); };
+    const ctl = (c) => c.getBoundingClientRect().height <= 56 && (c.matches(INTERACTIVE) || (!!c.querySelector(INTERACTIVE) && bare(c)));
+    const formy = (c) => c.matches('label,fieldset') || !!c.querySelector('label,fieldset');
+    const levelR = (a, b) => a.top < b.bottom && b.top < a.bottom;
+    const inner = (el) => { const s = getComputedStyle(el); return el.clientWidth - px(s.paddingLeft) - px(s.paddingRight); };
+    // The width a control needs: a stretched one (flex-grow, block, width: 100%) at its max-content width.
+    const need = (c) => {
+      const w0 = c.getBoundingClientRect().width;
+      if (!(+getComputedStyle(c).flexGrow > 0) && w0 < 0.9 * inner(c.parentElement)) return w0;
+      const css = c.style.cssText;
+      c.style.setProperty('flex', 'none', 'important'); c.style.setProperty('width', 'max-content', 'important');
+      const w = c.getBoundingClientRect().width;
+      c.style.cssText = css;
+      return w;
+    };
+    const gapOf = (el, items) => {
+      const g = px(getComputedStyle(el).columnGap);
+      if (g > 0) return g;
+      const rs = items.map((c) => c.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+      const gaps = rs.slice(1).filter((r, i) => levelR(r, rs[i])).map((r, i) => r.left - rs[i].right).filter((x) => x >= 0);
+      return gaps.length ? Math.min(...gaps) : 0;
+    };
+    const lines = (items) => { const out = []; for (const c of items) { const r = c.getBoundingClientRect(); const l = out.find((x) => levelR(x[0].getBoundingClientRect(), r)); l ? l.push(c) : out.push([c]); } return out; };
+    const report = (box, items, gapBox, rows) => {
+      // A column of single controls (a nav, a button stack) is a list; a toolbar has a line of several.
+      if (items.length < 3 || lines(items).every((l) => l.length < 2) || items.some(formy) || (box.closest('form') && !box.closest('[role=search]'))) return;
+      const g = gapOf(gapBox, items);
+      const needed = items.reduce((sum, c) => sum + need(c), 0) + g * (items.length - 1);
+      const room = inner(box);
+      if (needed <= room) v.push({ rule: 'stacked-toolbar', selector: cssPath(box), actual: `controls on ${rows} rows`, expected: `one row: they need ${Math.ceil(needed)}px of ${Math.floor(room)}px` });
+    };
+    for (const box of els) {
+      const ks = kids(box);
+      if (ks.length < 2) continue;
+      // Wrapped: one container whose controls run onto two or more lines.
+      const group = (k) => kids(k).length >= 2 && kids(k).every(ctl); // a bar of several controls, not one item
+      if (ks.every(ctl) && !ks.some(group)) { const ls = lines(ks); if (ls.length > 1) report(box, ks, box, ls.length); continue; }
+      // Stacked: consecutive bars under one parent.
+      const bar = (b) => { const bk = kids(b); return b.getBoundingClientRect().height <= 64 && (ctl(b) && !bk.length || (bk.length && bk.every(ctl) && lines(bk).length === 1)); };
+      for (let i = 0; i < ks.length; i++) {
+        let j = i; while (j < ks.length && bar(ks[j])) j++;
+        if (j - i >= 2 && ks.slice(i, j).every((b) => inScope.has(b))) {
+          const run = ks.slice(i, j);
+          const items = run.flatMap((b) => (kids(b).length ? kids(b) : [b]));
+          report(box, items, run.find((b) => kids(b).length > 1) || box, run.length);
+        }
+        i = Math.max(i, j);
+      }
+    }
+    return v;
+  }
+
+  // Hover and selected highlights. A script cannot hover, so hover backgrounds come from the style
+  // rules: a rule whose selector holds :hover (or :focus-visible) and sets a background applies to
+  // the elements its selector matches without the state.
+  const STATE = /:(?:hover|focus-visible|focus-within|active)\b/g;
+  // One stylesheet walk per run: three checks read the same hover rules.
+  let hoverCache = null;
+  const hoverBackgrounds = () => hoverCache ||= hoverRules();
+  function hoverRules() {
+    const out = [];
+    const walk = (rules) => { for (const r of rules) {
+      if (r.cssRules) walk(r.cssRules);
+      if (!r.selectorText || !STATE.test(r.selectorText)) continue;
+      STATE.lastIndex = 0;
+      const bg = r.style.getPropertyValue('background-color') || r.style.getPropertyValue('background');
+      if (!bg || /^(transparent|none|inherit|initial|unset)$/.test(bg.trim())) continue;
+      for (const sel of r.selectorText.split(/,(?![^(]*\))/)) if (STATE.test(sel)) { STATE.lastIndex = 0; out.push({ base: sel.replace(STATE, '').trim() || '*', bg }); }
+      STATE.lastIndex = 0;
+    } };
+    for (const sheet of document.styleSheets) { try { walk(sheet.cssRules); } catch { /* cross-origin sheet */ } }
+    return out;
+  }
+  // The colour a background value paints on el, resolving var() in el's context.
+  function paintOf(el, value) {
+    const css = el.style.cssText;
+    el.style.setProperty('transition', 'none', 'important');
+    el.style.setProperty('background', value, 'important');
+    const s = getComputedStyle(el); const c = s.backgroundImage !== 'none' ? 'image' : s.backgroundColor;
+    el.style.cssText = css;
+    return c;
+  }
+  const SELECTED = '[aria-selected=true],[aria-current]:not([aria-current=false]),[aria-pressed=true],[data-state=active],[data-selected=true]';
+  function highlights(els) {
+    const v = [];
+    const rules = hoverBackgrounds();
+    const hoverPaint = (el) => {
+      for (const { base, bg } of rules) {
+        let hit = false; try { hit = el.matches(base); } catch { /* selector the engine rejects without the state */ }
+        if (!hit) continue;
+        const c = paintOf(el, bg);
+        if (c === 'image' || rgba(c)[3] > 0.04) return c;
+      }
+      return null;
+    };
+    const restPainted = (el) => painted(getComputedStyle(el));
+    const states = [];
+    for (const el of els) {
+      if (!el.matches(INTERACTIVE + ',' + SELECTED) || !el.textContent.trim()) continue;
+      if (el.matches(SELECTED) && restPainted(el)) states.push({ el, state: 'selected' });
+      else if (!restPainted(el) && hoverPaint(el)) states.push({ el, state: 'hover' });
+    }
+    for (const { el, state } of states) {
+      const r = el.getBoundingClientRect();
+      if (r.height < 16 || r.height > 72) continue;
+      const s = getComputedStyle(el);
+      // A chip or pill is a shape of its own, not a row highlight.
+      if (px(s.borderTopLeftRadius) >= r.height / 2 - 1) continue;
+
+      // flush-text: the highlight's text and icons need room from its edges. Text a truncating box clips
+      // (an ellipsis label) counts only up to that box.
+      const clipOf = (n) => {
+        let left = -Infinity; let right = Infinity;
+        for (let a = n.parentElement; a && el.contains(a); a = a.parentElement) {
+          if (getComputedStyle(a).overflowX === 'visible') continue;
+          const b = a.getBoundingClientRect(); left = Math.max(left, b.left); right = Math.min(right, b.right);
+        }
+        return { left, right };
+      };
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      const rects = [];
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const host = n.parentElement;
+        if (!n.textContent.trim() || !visible(host) || +getComputedStyle(host).opacity === 0) continue; // a hidden width-reserving copy or spinner label
+        const range = document.createRange(); range.selectNodeContents(n);
+        const c = clipOf(n);
+        rects.push(...[...range.getClientRects()].filter((x) => x.width > 0).map((x) => ({ left: Math.max(x.left, c.left), right: Math.min(x.right, c.right), what: 'text' })));
+      }
+      for (const m of el.querySelectorAll('svg,img')) {
+        if (m.parentElement.closest('svg') || !visible(m)) continue;
+        const b = m.getBoundingClientRect();
+        if (b.width >= 4) rects.push({ left: b.left, right: b.right, what: 'icon' });
+      }
+      if (rects.some((x) => x.what === 'text')) {
+        const first = rects.reduce((a, b) => (b.left < a.left ? b : a)); const last = rects.reduce((a, b) => (b.right > a.right ? b : a));
+        const left = first.left - r.left - px(s.borderLeftWidth);
+        const right = r.right - px(s.borderRightWidth) - last.right;
+        const tight = left < 4 ? ['left', left, first.what] : right < 4 ? ['right', right, last.what] : null;
+        if (tight) v.push({ rule: 'flush-text', selector: cssPath(el), actual: `${state} background with ${tight[2]} ${px(Math.max(0, tight[1]))}px from its ${tight[0]} edge`, expected: 'an inset, such as the padding of the rows around it' });
+      }
+
+      // partial-highlight: the row this box sits in is the nearest wider ancestor of the same height.
+      let row = el.parentElement;
+      while (row && row !== document.body) {
+        const rr = row.getBoundingClientRect();
+        if (Math.abs(rr.height - r.height) > 2) { row = null; break; }
+        if (rr.width >= r.width + 8) break;
+        row = row.parentElement;
+      }
+      if (!row || row === document.body) continue;
+      // A toolbar button is its own control; a row highlight is the row's main part.
+      if (r.width < row.getBoundingClientRect().width / 2) continue;
+      // A row that paints itself in the same state carries the highlight across its full width.
+      let whole = false;
+      for (let n = row; n && n !== el; n = n.parentElement) if (restPainted(n) && state === 'selected' || hoverPaint(n)) { whole = true; break; }
+      if (whole) continue;
+      const rr = row.getBoundingClientRect();
+      // The rest of the row: a bare icon control right beside the box reads as part of the same row.
+      const beside = [...row.querySelectorAll(INTERACTIVE)].filter((c) => !el.contains(c) && !c.contains(el) && visible(c)).find((c) => {
+        const cr = c.getBoundingClientRect();
+        const gap = cr.right <= r.left ? r.left - cr.right : cr.left >= r.right ? cr.left - r.right : -1;
+        return gap >= 0 && gap < 2 && Math.abs(cr.height - r.height) <= 2 && !restPainted(c) && c.textContent.trim().length <= 2; // an icon, or a glyph such as +
+      });
+      if (beside) {
+        const cr = beside.getBoundingClientRect();
+        v.push({ rule: 'partial-highlight', selector: cssPath(el), actual: `${state} background covers ${px(r.width)}px of the ${px(rr.width)}px row; ${cssPath(beside)} takes ${px(cr.width)}px beside it unpainted`,
+          expected: 'the highlight spans the row, or the icon control gets its own visible boundary or a gap' });
+      } else {
+        const l = r.left - rr.left; const rt = rr.right - r.right;
+        // A control in the uncovered part (a trailing menu or count button) is a separate control.
+        const other = [...row.querySelectorAll(INTERACTIVE)].some((c) => !el.contains(c) && !c.contains(el) && visible(c));
+        if (other) continue;
+        // An inset highlight with even margins is a deliberate rounded hover; a lopsided one is a slip.
+        if (Math.abs(l - rt) > 2 && Math.max(l, rt) >= 8) v.push({ rule: 'partial-highlight', judge: true, selector: cssPath(el),
+          actual: `${state} background covers ${px(r.width)}px of the ${px(rr.width)}px row (${px(l)}px left, ${px(rt)}px right uncovered)`, expected: 'the highlight spans the row or keeps even margins' });
+      }
+    }
+    return v;
+  }
+
+  // Toolbars mixing control groups (segmented buttons) with standalone controls: every visible box shares one height and centre line.
+  function groupAlign(els) {
+    const v = [];
+    const rules = hoverBackgrounds();
+    const boxed = (el) => { const s = getComputedStyle(el); return painted(s) || px(s.borderTopWidth) > 0 || s.boxShadow !== 'none' || rules.some(({ base }) => { try { return el.matches(base); } catch { return false; } }); };
+    for (const bar of els) {
+      const s = getComputedStyle(bar);
+      if (!/flex/.test(s.display) || !/^row/.test(s.flexDirection) || /^wrap/.test(s.flexWrap)) continue;
+      const kids = [...bar.children].filter((k) => visible(k) && k.getBoundingClientRect().height <= 56);
+      // A group paints its own track, or (an unpainted role=group) its buttons paint themselves: the painted
+      // box is the track, or the band its painted buttons cover. Pseudo-element hit areas never count.
+      const paintedBox = (g) => {
+        if (boxed(g)) return g.getBoundingClientRect();
+        if (!g.matches('[role=group],[role=radiogroup],[role=toolbar]')) return null; // a tab list or nav is not a segmented control
+        const bs = [...g.querySelectorAll(INTERACTIVE)].filter((b) => visible(b) && boxed(b)).map((b) => b.getBoundingClientRect());
+        if (bs.length < 2) return null;
+        const top = Math.min(...bs.map((b) => b.top)); const bottom = Math.max(...bs.map((b) => b.bottom));
+        return { top, bottom, height: bottom - top };
+      };
+      const groups = kids.filter((k) => !k.matches(INTERACTIVE) && k.querySelectorAll(INTERACTIVE).length >= 2 && paintedBox(k));
+      const singles = kids.filter((k) => k.matches(INTERACTIVE) && boxed(k));
+      if (!groups.length || !singles.length) continue;
+      const rect = (k) => (groups.includes(k) ? paintedBox(k) : k.getBoundingClientRect());
+      const h = mode(groups.map((g) => px(rect(g).height))); const mid = mode(groups.map((g) => px((rect(g).top + rect(g).bottom) / 2)));
+      for (const k of singles) {
+        const r = rect(k); const dy = px((r.top + r.bottom) / 2 - mid); const dh = px(r.height - h);
+        const off = [Math.abs(dh) > 1 && `${px(r.height)}px tall`, Math.abs(dy) > 1 && `centre ${Math.abs(dy)}px ${dy > 0 ? 'lower' : 'higher'}`].filter(Boolean);
+        if (off.length) v.push({ rule: 'group-align', selector: cssPath(k), actual: `${off.join(', ')} beside ${h}px control groups`, expected: `${h}px tall on the groups' centre line` });
+      }
+    }
+    return v;
+  }
+
+  // Wrapped toolbars: a last item left alone on its line, room held by an invisible slot, and neighbours centred between lines.
+  function wrapChecks(els) {
+    const v = [];
+    const shows = (e) => {
+      if (!visible(e) || +getComputedStyle(e).opacity === 0) return false;
+      const s = getComputedStyle(e); const r = e.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && (painted(s) || px(s.borderTopWidth) > 0 || ownText(e) || e.matches('svg,img,input,select,textarea,video,canvas') || [...e.children].some(shows));
+    };
+    for (const el of els) {
+      const s = getComputedStyle(el);
+      if (!/flex/.test(s.display) || !/^wrap/.test(s.flexWrap)) continue;
+      const kids = [...el.children].filter(shows);
+      const lines = [];
+      for (const k of kids) { const r = k.getBoundingClientRect(); const l = lines.find((x) => Math.abs(x.top - r.top) <= 2); if (l) l.items.push(r); else lines.push({ top: r.top, items: [r] }); }
+      if (lines.length < 2) continue;
+      lines.sort((a, b) => a.top - b.top);
+      const last = lines[lines.length - 1]; const orphan = last.items.length === 1 && lines[lines.length - 2].items.length >= 2 ? last.items[0] : null;
+      // The toolbar row holding the wrapped group: the nearest flex-row ancestor within three levels.
+      let node = el; let row = null;
+      for (let i = 0; i < 3 && node.parentElement; i++, node = node.parentElement) {
+        const ps = getComputedStyle(node.parentElement);
+        if (/flex/.test(ps.display) && /^row/.test(ps.flexDirection) && [...node.parentElement.children].length > 1) { row = node.parentElement; break; }
+      }
+      const sibs = row ? [...row.children].filter((k) => k !== node && k.getClientRects().length) : []; // hidden slots included: they still take room
+      const slot = sibs.find((k) => !shows(k) && k.getBoundingClientRect().width >= 16);
+      const gap = px(s.columnGap) || 0;
+      if (slot) {
+        const w = px(slot.getBoundingClientRect().width);
+        v.push({ rule: 'hidden-slot', selector: cssPath(slot), actual: `an invisible ${w}px slot holds room while ${cssPath(el)} wraps onto ${lines.length} lines${orphan && orphan.width + gap <= w ? ', and its last item would fit in that room' : ''}`, expected: 'no space reserved for hidden content, or the wrapped items given the room' });
+      } else if (orphan) {
+        v.push({ rule: 'wrap-orphan', judge: true, selector: cssPath(el), actual: `its last item wraps alone onto line ${lines.length}`, expected: 'items balanced across lines, or one line when there is room' });
+      }
+      // Neighbours centred on the whole wrapped block sit between its lines.
+      const mids = lines.map((l) => l.top + Math.max(...l.items.map((r) => r.height)) / 2);
+      for (const k of sibs) {
+        if (!shows(k)) continue;
+        const r = k.getBoundingClientRect();
+        if (r.height > 56 || r.height >= (lines[lines.length - 1].top - lines[0].top)) continue;
+        const cy = (r.top + r.bottom) / 2;
+        if (cy > mids[0] + 4 && cy < mids[mids.length - 1] - 4 && mids.every((m) => Math.abs(cy - m) > 4)) {
+          v.push({ rule: 'wrap-centre', selector: cssPath(k), actual: `centred between the ${lines.length} lines of ${cssPath(el)}`, expected: 'aligned with its first line (align-items: flex-start or baseline on the row)' });
+        }
+      }
+    }
+    return v;
+  }
+
+  // A label or heading over a form control starts on the same left edge as what it labels.
+  function labelInsets(els) {
+    const v = [];
+    const FORM = FIELD + ',' + MENU;
+    const leftOf = (e) => {
+      if (e.matches(INTERACTIVE)) return e.getBoundingClientRect().left;
+      const t = ownText(e) && textRects(e)[0];
+      if (t) return t.left;
+      for (const k of e.children) if (visible(k)) { const l = leftOf(k); if (l != null) return l; }
+      return null;
+    };
+    for (const el of els) {
+      if (!ownText(el) || el.matches(INTERACTIVE) || el.querySelector(INTERACTIVE) || el.textContent.trim().length > 40) continue;
+      const rects = textRects(el);
+      if (rects.length !== 1) continue;
+      const next = el.nextElementSibling || (el.parentElement.children.length === 1 ? el.parentElement.nextElementSibling : null);
+      if (!next || !visible(next) || !(next.matches(FORM) || next.querySelector(FORM))) continue;
+      const b = next.getBoundingClientRect();
+      if (b.top < rects[0].bottom - 1 || b.top > el.getBoundingClientRect().bottom + 16) continue;
+      const target = leftOf(next);
+      const d = target == null ? 0 : px(rects[0].left - target);
+      if (Math.abs(d) > 2 && Math.abs(d) <= 12) v.push({ rule: 'label-inset', judge: true, selector: cssPath(el), actual: `text ${Math.abs(d)}px ${d > 0 ? 'right' : 'left'} of the left edge of ${cssPath(next)} below it`, expected: 'the label and what it labels on one left edge' });
+    }
+    return v;
+  }
+
+  // column-inset: content after a heading, in the heading's column, whose visible left edge sits 4-64px right
+  // of the heading's text with nothing drawn to explain it, such as a figure's 40px browser margin.
+  // Painted, bordered, or shadowed boxes (cards, callouts), lists, quotes, and definitions indent on purpose.
+  const HEADING = 'h1,h2,h3,h4,h5,h6,[role=heading]';
+  const rank = (el) => +(el.tagName[1] || el.getAttribute('aria-level') || 2);
+  const drawn = (s) => painted(s) || ['Top', 'Right', 'Bottom', 'Left'].some((d) => px(s[`border${d}Width`]) > 0) || s.boxShadow !== 'none';
+  const INDENTS = 'ul,ol,li,dl,dd,blockquote,menu,pre,table';
+  const uaDefault = new Map();
+  const defaultMargin = (tag) => {
+    if (!uaDefault.has(tag)) {
+      const probe = document.createElement(tag);
+      probe.style.setProperty('all', 'revert');
+      document.body.append(probe);
+      uaDefault.set(tag, px(getComputedStyle(probe).marginLeft));
+      probe.remove();
+    }
+    return uaDefault.get(tag);
+  };
+  // The left edge of what S shows: its leftmost left-aligned text or media, or a boxed descendant's own edge.
+  function contentLeft(S) {
+    let left = Infinity; let n = 0;
+    const walk = (e) => {
+      for (const k of e.children) {
+        if (++n > 80 || !visible(k)) continue;
+        const s = getComputedStyle(k);
+        if (s.position === 'absolute' || s.position === 'fixed') continue;
+        if (drawn(s) || k.matches('img,svg,video,canvas,picture,iframe,input,select,textarea,button')) { left = Math.min(left, k.getBoundingClientRect().left); continue; }
+        if (ownText(k) && /^(start|left|justify|-webkit-auto)$/.test(s.textAlign)) for (const r of textRects(k)) left = Math.min(left, r.left);
+        walk(k);
+      }
+    };
+    if (ownText(S) && /^(start|left|justify)$/.test(getComputedStyle(S).textAlign)) for (const r of textRects(S)) left = Math.min(left, r.left);
+    walk(S);
+    return left;
+  }
+  function columnInsets(els) {
+    const v = [];
+    const inScope = new Set(els);
+    for (const h of els) {
+      if (!h.matches(HEADING) || !ownText(h) && !h.textContent.trim()) continue;
+      let hl = Math.min(contentLeft(h), ...textRects(h).map((r) => r.left));
+      if (!Number.isFinite(hl)) hl = h.getBoundingClientRect().left;
+      // The column: the heading's own siblings, then its unboxed wrapper's (a header holding the title and intro).
+      for (let at = h, up = 0; at && up < 2; at = at.parentElement, up++) {
+        if (up && (drawn(getComputedStyle(at)) || contentLeft(at) < hl - 1)) break; // a wrapper the heading is itself indented in
+        let ended = false;
+        for (let S = at.nextElementSibling; S; S = S.nextElementSibling) {
+          if (!inScope.has(S) || !visible(S)) continue;
+          // The next section, or a subheading that answers for what follows it. A title inside a box is the box's content.
+          const sub = S.querySelector(HEADING);
+          if (S.matches(HEADING) || sub && rank(sub) <= rank(h)) { ended = true; break; }
+          const s = getComputedStyle(S);
+          if (S.matches(INDENTS) || drawn(s) || s.position === 'absolute' || s.position === 'fixed' || s.float !== 'none') continue;
+          const d = px(contentLeft(S) - hl);
+          if (!(d >= 4 && d <= 64)) continue;
+          const ml = px(s.marginLeft); const ua = ml > 0 && ml === defaultMargin(S.tagName.toLowerCase());
+          if (sub && !ua) continue; // an author-indented subsection, its subheading indented with its content
+          const cause = ua ? `its browser-default margin-left ${ml}px` : ml >= d - 1 ? `margin-left ${ml}px` : px(s.paddingLeft) >= d - 1 ? `padding-left ${px(s.paddingLeft)}px with nothing drawn` : 'an inner offset';
+          v.push({ rule: 'column-inset', ...(ua ? {} : { judge: true }), selector: cssPath(S),
+            actual: `content starts ${d}px right of the heading ${cssPath(h).split(' > ').pop()} (x ${Math.round(hl + d)} vs ${Math.round(hl)}), from ${cause}`,
+            expected: 'one left edge with its heading, or a visible group (a background, border, or quote) for the indent' });
+        }
+        if (ended) break;
+      }
+    }
+    return v;
+  }
+
+  // Icon-only controls: the drawn icon sits on the control's centre, and the cursor follows the page.
+  function iconChecks(els) {
+    const v = [];
+    const rules = hoverBackgrounds();
+    const hovers = (el) => rules.some(({ base }) => { try { return el.matches(base); } catch { return false; } });
+    const clickable = 'button,[role=button],a[href]';
+    const icons = els.filter((e) => e.matches(clickable) && !e.innerText.trim() && e.querySelector('svg,img'));
+    for (const el of icons) {
+      const r = el.getBoundingClientRect();
+      if (r.width < 12 || r.height < 12 || r.width > 64 || r.height > 64) continue;
+      // An offset shows only against a visible box: painted at rest, selected, or on hover.
+      if (!painted(getComputedStyle(el)) && !hovers(el)) continue;
+      // The drawing, not the svg box: the largest shape or image inside (a badge dot is smaller).
+      const parts = [...el.querySelectorAll('img,svg path,svg circle,svg rect,svg polygon,svg ellipse,svg line,svg polyline,svg use,svg text')]
+        .map((p) => p.getBoundingClientRect()).filter((b) => b.width > 0 || b.height > 0);
+      if (!parts.length) continue;
+      const big = Math.max(...parts.map((b) => b.width * b.height));
+      const main = parts.filter((b) => b.width * b.height >= big / 4); // an icon drawn in several shapes
+      const box = { left: Math.min(...main.map((b) => b.left)), right: Math.max(...main.map((b) => b.right)), top: Math.min(...main.map((b) => b.top)), bottom: Math.max(...main.map((b) => b.bottom)) };
+      const dx = (box.left + box.right) / 2 - (r.left + r.right) / 2;
+      const dy = (box.top + box.bottom) / 2 - (r.top + r.bottom) / 2;
+      const off = [Math.abs(dx) > 2 && `${px(Math.abs(dx))}px ${dx < 0 ? 'left' : 'right'}`, Math.abs(dy) > 2 && `${px(Math.abs(dy))}px ${dy < 0 ? 'up' : 'down'}`].filter(Boolean);
+      if (off.length) v.push({ rule: 'icon-centre', selector: cssPath(el), actual: `icon centre ${off.join(' and ')} of the ${px(r.width)}x${px(r.height)}px control's centre`, expected: 'the icon centred in its control' });
+    }
+    // icon-cursor: advisory, and only where the page's other controls already show a pointer.
+    const others = [...document.querySelectorAll(clickable)].filter((e) => visible(e) && !icons.includes(e));
+    const pointers = others.filter((e) => getComputedStyle(e).cursor === 'pointer').length;
+    if (others.length >= 3 && pointers * 2 > others.length) {
+      for (const el of icons) if (/^(auto|default)$/.test(getComputedStyle(el).cursor) && !el.matches(':disabled,[aria-disabled=true]')) {
+        v.push({ rule: 'icon-cursor', judge: true, selector: cssPath(el), actual: `cursor ${getComputedStyle(el).cursor}`, expected: `pointer, as ${pointers} of the page's ${others.length} other controls show` });
+      }
+    }
+    return v;
+  }
+
+  // Scrollers: an overlay bar covers edge content, a classic bar that comes and goes moves it, and a bar grows on hover.
+  const RAIL = 8; // an overlay scrollbar's width at rest
+  const styled = (el, css, fn) => {
+    const old = el.style.cssText;
+    for (const [k, val] of Object.entries(css)) el.style.setProperty(k, val, 'important');
+    try { return fn(); } finally { el.style.cssText = old; }
+  };
+  function scrollbars(els) {
+    const v = [];
+    const scrollers = els.filter((el) => {
+      if (el.matches('html,body,textarea,select')) return false;
+      const s = getComputedStyle(el);
+      return /auto|scroll/.test(s.overflowY) && s.scrollbarWidth !== 'none' && el.clientHeight >= 48 && el.clientWidth >= 48;
+    });
+    probes.scrollers = scrollers.length;
+    if (!scrollers.length) return v; // no probe, stylesheet walk, or reflows without a scroller
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:absolute;top:-999px;width:100px;height:50px;overflow:scroll';
+    document.body.append(probe);
+    const native = probe.offsetWidth - probe.clientWidth; // 0 when the browser's own bars are hidden or overlay
+    const bar = native || 15; // assume a classic 15px bar for the shift check
+    probe.remove();
+    const inScope = new Set(els);
+    // Scrollbar rules: sizes at rest, and the hover rules that change them.
+    const rest = new Map(); const hover = [];
+    const SIZE = ['width', 'height', 'border-top-width', 'border-left-width', 'scrollbar-width'];
+    const walk = (rules) => { for (const r of rules) {
+      if (r.cssRules) walk(r.cssRules);
+      for (const sel of (r.selectorText || '').split(/,(?![^(]*\))/)) {
+        const props = SIZE.filter((p) => r.style.getPropertyValue(p));
+        if (!props.length || !(/::-webkit-scrollbar/.test(sel) || props.includes('scrollbar-width'))) continue;
+        const key = sel.replace(/:hover\b/g, '').trim();
+        if (/:hover\b/.test(sel)) hover.push({ sel: sel.trim(), key, r, props });
+        else rest.set(key, r);
+      }
+    } };
+    for (const sheet of document.styleSheets) { try { walk(sheet.cssRules); } catch { /* cross-origin sheet */ } }
+    const matches = (el, sel) => { try { return el.matches(sel); } catch { return false; } };
+    // Chrome and Safari honour ::-webkit-scrollbar only while scrollbar-width and scrollbar-color stay auto.
+    const styledRail = (el, s) => s.scrollbarWidth === 'auto' && s.scrollbarColor === 'auto' && [...rest].some(([key, r]) =>
+      /::-webkit-scrollbar$/.test(key) && !/^(0(px)?|auto)?$/.test(r.style.getPropertyValue('width').trim()) && matches(el, key.replace(/::-webkit-scrollbar$/, '').trim() || '*'));
+    for (const el of scrollers) {
+      const s = getComputedStyle(el);
+      const inner = [...el.querySelectorAll('*')].filter((d) => inScope.has(d));
+      // scrollbar-overlap: lay out as an overlay bar does (no room taken), then find content under the rail.
+      // A styled rail (::-webkit-scrollbar) takes room even where the browser's own bars overlay: content cannot sit under it.
+      const reserved = el.offsetWidth - el.clientWidth - el.clientLeft - parseFloat(s.borderRightWidth);
+      if (el.scrollHeight > el.clientHeight + 1 && !(reserved > TOL && Math.abs(reserved - native) > TOL) && !styledRail(el, s)) {
+        const hits = styled(el, { 'scrollbar-width': 'none' }, () => {
+          const r = el.getBoundingClientRect();
+          const edge = r.left + el.clientLeft + el.clientWidth; const top = r.top + el.clientTop; const bottom = top + el.clientHeight;
+          return inner.flatMap((d) => {
+            // Text, icons, small controls, and painted leaves (a cell, a bar); a row's own background may run under the bar.
+            const b = d.getBoundingClientRect();
+            const boxes = ownText(d) ? textRects(d)
+              : (d.matches('svg,img') || ((d.matches(INTERACTIVE) || (!d.children.length && painted(getComputedStyle(d)))) && b.width * 2 < el.clientWidth)) ? [b] : [];
+            return boxes.filter((x) => x.bottom > top && x.top < bottom && x.left < edge && x.right > edge - RAIL).map((x) => ({ d, px: Math.min(x.right, edge) - (edge - RAIL) }));
+          });
+        });
+        if (hits.length) {
+          const worst = hits.sort((a, b) => b.px - a.px)[0];
+          v.push({ rule: 'scrollbar-overlap', selector: cssPath(el), actual: `${new Set(hits.map((h) => h.d)).size} item(s) within ${RAIL}px of the right edge, e.g. ${cssPath(worst.d)}: an overlay scrollbar covers them`, expected: `a reserved rail: content ends at least ${RAIL}px before the edge` });
+        }
+      }
+      // scrollbar-shift: a bar that appears only on overflow narrows the content unless its gutter is reserved.
+      if (s.overflowY !== 'auto' || /stable/.test(s.scrollbarGutter) || (el.children.length < 2 && el.scrollHeight <= el.clientHeight + 1)) continue;
+      const kids = inner.slice(0, 80);
+      const head = el.previousElementSibling ? [...el.previousElementSibling.querySelectorAll('*')].slice(0, 40) : [];
+      const pad = parseFloat(s.paddingRight);
+      const measure = () => [kids, head].map((list) => list.map((d) => d.getBoundingClientRect()));
+      const [fitKids, fitHead] = styled(el, { 'overflow-y': 'hidden' }, measure);
+      const [fullKids, fullHead] = styled(el, { 'overflow-y': 'hidden', 'padding-right': `${pad + bar}px` }, measure);
+      const moved = fitKids.map((a, i) => Math.max(Math.abs(a.left - fullKids[i].left), Math.abs(a.right - fullKids[i].right))).filter((d) => d > TOL);
+      if (!moved.length) continue;
+      const lined = (h, k) => h.filter((a) => a.width && k.some((b) => b.width && Math.abs(a.right - b.right) <= 1)).length;
+      const lost = Math.abs(lined(fitHead, fitKids) - lined(fullHead, fullKids));
+      v.push({ rule: 'scrollbar-shift', selector: cssPath(el), actual: `${moved.length} item(s) move or resize by up to ${px(Math.max(...moved))}px when a ${bar}px scrollbar appears${lost ? `, and ${lost} header column edge(s) stop lining up` : ''}`, expected: 'the same layout whether the content fits or overflows: scrollbar-gutter: stable' });
+    }
+    // scrollbar-hover: a bar that grows on hover moves or covers content under the pointer.
+    for (const { sel, key, r, props } of hover) {
+      const changed = props.filter((p) => r.style.getPropertyValue(p) !== rest.get(key)?.style.getPropertyValue(p));
+      const base = key.split('::-webkit-scrollbar')[0].trim() || '*';
+      if (changed.length && scrollers.some((el) => matches(el, base))) {
+        v.push({ rule: 'scrollbar-hover', selector: sel, actual: `${changed.map((p) => `${p} ${rest.get(key)?.style.getPropertyValue(p) || 'default'} → ${r.style.getPropertyValue(p)}`).join(', ')} on hover`, expected: 'the same scrollbar size at rest and on hover' });
+      }
+    }
+    return v;
+  }
+
+  let probes = {};
   function run(opts = {}) {
-    const els = elements(opts.scope);
+    hoverCache = null; probes = {};
+    const t0 = performance.now();
+    const els = activeLayer(elements(opts.scope));
+    probes.elements = els.length;
     const spacingAliases = new Set();
     const toks = tokens(spacingAliases);
     const sc = scales(toks);
@@ -508,6 +1165,7 @@
     }
 
     v.push(...buttonSizes(els, new Set(v.filter((x) => x.rule === 'sibling-height').map((x) => x.selector))));
+    v.push(...hostRhythm(els, opts), ...stackedToolbars(els), ...highlights(els), ...iconChecks(els), ...scrollbars(els), ...groupAlign(els), ...wrapChecks(els), ...labelInsets(els), ...columnInsets(els));
 
     // 5. Wrapping. A lone last-line word is a copy problem. Wrapped text that stops short of a wider element
     // starting at its left edge, with nothing beside it, is held narrow by a width cap.
@@ -573,22 +1231,42 @@
       }
       return true;
     };
+    // Text under an opaque positioned layer (a sheet, a popover) that does not contain it is hidden, not overlapped.
+    // shortcut: elementsFromPoint sees only the viewport, so text scrolled off screen is never treated as covered.
+    const behindLayer = (a, b, at) => {
+      const stack = document.elementsFromPoint(at.x, at.y);
+      return [a, b].some((low) => {
+        const i = stack.findIndex((e) => low.contains(e));
+        return stack.slice(0, i < 0 ? stack.length : i).some((e) => {
+          if (e.contains(low) || rgba(getComputedStyle(e).backgroundColor)[3] < 0.9) return false;
+          let layer = e; while (layer && getComputedStyle(layer).position === 'static') layer = layer.parentElement;
+          return layer && !layer.contains(low); // an opaque box in a layer the text is not part of
+        });
+      });
+    };
     const lines = textEls.filter(seen).map((el) => [el, textRects(el)]);
     const shown = lines.map(([el, rects]) => [el, rects.map((r) => clipTo(el, r))]);
     for (let i = 0; i < shown.length; i++) for (let j = i + 1; j < shown.length; j++) {
       const [a, ra] = shown[i]; const [b, rb] = shown[j];
       if (a.contains(b) || b.contains(a)) continue;
-      const hit = ra.some((p) => rb.some((q) =>
-        Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1));
-      if (hit) add('overlap', b, `text overlaps ${cssPath(a)}`, 'no overlapping text');
+      let hit = null;
+      for (const p of ra) for (const q of rb) if (!hit && Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1) {
+        hit = { x: (Math.max(p.left, q.left) + Math.min(p.right, q.right)) / 2, y: (Math.max(p.top, q.top) + Math.min(p.bottom, q.bottom)) / 2 };
+      }
+      if (hit && !behindLayer(a, b, hit)) add('overlap', b, `text overlaps ${cssPath(a)}`, 'no overlapping text');
     }
     for (const [el, rects] of lines) {
       const s = style.get(el);
       if (s.textOverflow === 'ellipsis' || (s.webkitLineClamp && s.webkitLineClamp !== 'none')) continue; // intended truncation
       // Only an axis that hides overflow clips; overflow-x: hidden alone leaves y scrollable.
       const cutX = /hidden|clip/.test(s.overflowX); const cutY = /hidden|clip/.test(s.overflowY);
-      if (!cutX && !cutY) continue;
       const b = el.getBoundingClientRect();
+      // text-overflow: a painted box (a keycap, a badge, a chip) squeezed narrower than its text, which spills out over its edge.
+      if (!cutX && !cutY) {
+        const spill = Math.max(0, ...rects.map((r) => Math.max(b.left - r.left, r.right - b.right)));
+        if (spill > 1 && (painted(s) || ['Left', 'Right'].some((side) => drawn(s, side)))) add('text-overflow', el, `text runs ${px(spill)}px past its ${px(b.width)}px box`, 'a box at least as wide as its text: let it grow or stop it shrinking (flex-shrink: 0, min-width: max-content)');
+        continue;
+      }
       const box = { left: b.left + el.clientLeft, top: b.top + el.clientTop };
       box.right = box.left + el.clientWidth; box.bottom = box.top + el.clientHeight;
       const out = rects.some((r) => (cutX && (r.left < box.left - 1 || r.right > box.right + 1)) || (cutY && (r.top < box.top - 1 || r.bottom > box.bottom + 1)));
@@ -613,6 +1291,7 @@
       contentCoverage: cols && rowsN ? `${Math.round((covered.size / (cols * rowsN)) * 100)}%` : null,
       scale: { fontSize: sizeScale, spacing: spaceScale, family: famScale, weight: weightScale, fromTokens: !!(sc.fontSize || sc.spacing) },
       distinctFontSizes: [...new Set(sizes)].sort((a, b) => a - b),
+      probes: { ...probes, hoverRules: hoverCache ? hoverCache.length : 'not read', ms: Math.round(performance.now() - t0) },
       violations: v,
     };
   }
@@ -825,6 +1504,135 @@
     return { x: r.left + r.width / 2, y: r.top + r.height / 2, role: roleOf(el) };
   }
 
+  // Drag and drop: items a pointer moves (a sortable row, a calendar block). An item is tracked by a
+  // logical key (a data-*id, data-*key, or data-row attribute, its id, label, or text), so a node the
+  // framework re-renders still counts as the same item.
+  const DRAG = '[aria-roledescription*=sortable i],[aria-roledescription*=draggable i],[data-rbd-draggable-id],[data-rfd-draggable-id],[data-movable=true],[data-draggable=true],[data-sortable],[draggable=true]';
+  const DRAG_HANDLE = '[data-rfd-drag-handle-draggable-id],[data-rbd-drag-handle-draggable-id],[data-drag-handle]';
+  const itemKey = (el) => {
+    // An id or key names the item; data-row, often a positional index, comes last.
+    for (const re of [/^data-(.+-)?(id|key)$/, /^data-row$/]) for (const a of el.attributes) if (re.test(a.name) && a.value) return a.value;
+    // Field values tell apart rows whose text is the same option list (sort rules, filters).
+    const values = [...el.querySelectorAll('select,input')].map((f) => f.value).join('|');
+    return el.id || el.getAttribute('aria-label') || (el.textContent.trim().slice(0, 60) + values) || null;
+  };
+  const itemKind = (el) => el.tagName.toLowerCase() + (el.classList[0] ? `.${CSS.escape(el.classList[0])}` : '');
+  const center = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+  let surfaces = [];
+  // Cheap discovery, no input: a reorder surface is a draggable item (a drag marker, or its own grab
+  // cursor) among 2+ same-kind siblings, as in a sortable list or a calendar track with one movable
+  // block. Links, editable text, sliders, and disabled items are never dragged.
+  function draggables(opts = {}) {
+    const root = typeof opts.scope === 'string' ? document.querySelector(opts.scope) : opts.scope || document.body;
+    if (!root) throw new Error(`measure: no element matches scope ${opts.scope}`);
+    const found = new Set(root.querySelectorAll(DRAG));
+    for (const el of root.querySelectorAll('*')) {
+      const c = getComputedStyle(el).cursor;
+      if (/^(grab|move)$/.test(c) && el.parentElement && getComputedStyle(el.parentElement).cursor !== c) found.add(el);
+    }
+    const safe = (el) => visible(el) && itemKey(el) && el.getBoundingClientRect().width >= 8 && !el.matches(':disabled')
+      && !el.closest('a[href],[contenteditable=true],[contenteditable=""],[aria-disabled=true],[inert],[role=slider],[role=scrollbar]');
+    const seen = new Set();
+    const peersOf = (el) => [...el.parentElement.children].filter((c) => c !== el && itemKind(c) === itemKind(el) && visible(c));
+    surfaces = [];
+    for (let handle of found) {
+      if (!safe(handle)) continue;
+      // A grip inside a row moves the row: the item is the nearest ancestor-or-self with a same-kind sibling.
+      let el = handle;
+      for (let up = 0; el && el !== root && up < 4 && !(el.parentElement && peersOf(el).length); up++) el = el.parentElement;
+      if (!el?.parentElement || !root.contains(el) || seen.has(el.parentElement) || !peersOf(el).length) continue;
+      seen.add(el.parentElement);
+      // A marked row with its own grip (a drag-handle attribute, or a marked or grab-cursor child) is pressed at the grip.
+      if (handle === el) handle = [...found].find((f) => f !== el && el.contains(f) && safe(f)) || [...el.querySelectorAll(DRAG_HANDLE)].find(safe) || el;
+      // Its nearest peer, a draggable one first: the drop goes exactly onto that place.
+      const at = center(el);
+      const holds = (c) => c.matches(DRAG) || [...found].some((f) => c.contains(f));
+      const dist = (c) => (holds(c) ? 0 : 1e6) + Math.hypot(center(c).x - at.x, center(c).y - at.y);
+      surfaces.push([el, peersOf(el).sort((a, b) => dist(a) - dist(b))[0], handle]);
+    }
+    return surfaces.slice(0, opts.max || 4).map(([el, , handle], index) => ({ index, selector: cssPath(el), key: itemKey(el),
+      handle: handle === el ? null : cssPath(handle), native: handle.getAttribute('draggable') === 'true' }));
+  }
+  // The pointer path for dragging surface `index`'s item exactly onto its neighbour's place.
+  // offset moves the drop short of that place along the axis (a negative number) or past it.
+  let pressedFrom = null;
+  function prepareDrag(index, opts = {}) {
+    const [a, b, handle] = surfaces[index] || [];
+    if (!a) return null;
+    a.scrollIntoView({ block: 'center', inline: 'center' });
+    pressedFrom = sampler(a)();
+    const ca = center(a); const cb = center(b); const from = center(handle);
+    const axis = Math.abs(cb.y - ca.y) >= Math.abs(cb.x - ca.x) ? 'y' : 'x';
+    const to = { x: from.x + cb.x - ca.x, y: from.y + cb.y - ca.y }; // the item's centre lands on the peer's
+    to[axis] += Math.sign(cb[axis] - ca[axis]) * (opts.offset || 0);
+    return { from, to, axis };
+  }
+  // Call just before the pointer is released: every item of the dragged kind is sampled each frame,
+  // by key, from this moment until it settles.
+  let watch = null;
+  const sampler = (a) => {
+    const root = a.parentElement.parentElement || document.body; // a neighbouring list, for a move between lists
+    const kind = itemKind(a);
+    return () => {
+      const byKey = new Map();
+      for (const el of root.querySelectorAll(kind)) {
+        const k = itemKey(el);
+        if (k && visible(el)) byKey.set(k, [...(byKey.get(k) || []), el]);
+      }
+      // Rows with the same key (two identical sort rules, a drag overlay's copy) fall back to the node itself.
+      const m = new Map();
+      for (const [k, list] of byKey) for (const el of list) {
+        const r = el.getBoundingClientRect();
+        m.set(list.length > 1 ? el : k, { el, x: r.left + scrollX, y: r.top + scrollY });
+      }
+      return m;
+    };
+  };
+  const samePlaces = (p, q) => p.size === q.size && [...p].every(([k, a]) => q.has(k) && Math.abs(q.get(k).x - a.x) < 0.5 && Math.abs(q.get(k).y - a.y) < 0.5);
+  function dragWatch(index) {
+    const [a] = surfaces[index] || [];
+    if (!a) throw new Error('measure: dragWatch() needs an index from draggables()');
+    const sample = sampler(a);
+    watch = { dragged: itemKey(a), node: a, frames: [sample()], t: performance.now(), sample };
+    // Nothing of the dragged kind moved, appeared, or went while the pointer was held: the press missed the drag.
+    watch.engaged = !pressedFrom || !samePlaces(pressedFrom, watch.frames[0]);
+    pressedFrom = null;
+    return { items: watch.frames[0].size, engaged: watch.engaged };
+  }
+  const DRAG_TOL = 3; // px: sub-pixel springs and rounding
+  const SETTLED_MS = 300; const DRAG_CAP_MS = 2000;
+  // After release: an item moves from where it was released toward where it ends, on each axis; moving
+  // back (towards its start, or past where it was dropped) and returning is a snap-back or replay.
+  async function dragResult() {
+    if (!watch) throw new Error('measure: call acstackMeasure.dragWatch() before releasing the pointer');
+    const w = watch; watch = null;
+    let still = performance.now();
+    while (performance.now() - w.t < DRAG_CAP_MS && performance.now() - still < SETTLED_MS) {
+      await frame();
+      const m = w.sample();
+      if (!samePlaces(m, w.frames[w.frames.length - 1])) still = performance.now();
+      w.frames.push(m);
+    }
+    const v = [];
+    const last = w.frames[w.frames.length - 1];
+    for (const [k, end] of last) {
+      const series = w.frames.map((f) => f.get(k)).filter(Boolean);
+      for (const axis of ['x', 'y']) {
+        const path = series.map((p) => p[axis]);
+        let nearest = Infinity; let back = 0;
+        for (const p of path) { const d = Math.abs(p - end[axis]); back = Math.max(back, d - nearest); nearest = Math.min(nearest, d); }
+        if (back <= DRAG_TOL) continue;
+        // Turning points only: release, each reversal, end.
+        const moves = path.filter((p, i) => i === 0 || Math.abs(p - path[i - 1]) >= 0.5);
+        const turns = moves.filter((p, i) => i === 0 || i === moves.length - 1 || Math.sign(p - moves[i - 1]) !== Math.sign(moves[i + 1] - p));
+        v.push({ rule: 'drag-snapback', selector: cssPath(end.el), actual: `"${typeof k === 'string' ? k : itemKey(k)}" ${axis} ${turns.map((p) => Math.round(p)).join(' → ')} after release`,
+          expected: `moves once from ${Math.round(path[0])} to ${Math.round(end[axis])}`,
+          because: k === w.dragged || k === w.node ? 'the dropped item went back before it settled' : 'another item moved back and crossed again' });
+      }
+    }
+    return { violations: v, engaged: w.engaged, frames: w.frames.length, ms: Math.round(performance.now() - w.t), items: last.size };
+  }
+
   // Cross-page: instances of the given React components on this page, found through React's
   // fiber tree, with the box and styles of each host element they render (first 40, DOM order).
   // types: [[name, component], ...]. Props that are not primitives, and className and style,
@@ -901,6 +1709,6 @@
     return out;
   }
 
-  window.acstackMeasure = { run, snapshot, jiggle, settle, interaction, controls, prepare, instances };
+  window.acstackMeasure = { run, snapshot, jiggle, settle, interaction, controls, prepare, draggables, prepareDrag, dragWatch, dragResult, instances };
   return run(window.ACSTACK_MEASURE_OPTIONS || {});
 })();

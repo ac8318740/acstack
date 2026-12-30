@@ -84,6 +84,15 @@ The rules below apply to every user interface edit, in any project, with or with
     - Give permanent space to what most readers need on every visit. Move the rest into a tooltip, a disclosure, or a details panel
     - Check the result by reading only the emphasized words: they carry the message, and the primary action is obvious without explanation
 - Render dropdown menus with the shared project component and tokens, never browser-native option menus or per-screen copies
+- Match new rows and controls to the ones the app already renders, and compare them on screen before handing back
+    - Open a host screen with the same kind of element (a list, a toolbar, a search field) and compare row height, row pitch (top of one row to the top of the next), padding, alignment, control height and radius, and the focus ring
+        - e.g., sidebar rows that match a table's 32px height but sit in cards with an 8px gap repeat every 40px, so they break the table's 32px rhythm
+    - Use the shared search, select, and toolbar components; a raw input or select needs its own reason
+    - Show one focus ring: the app's own, never a browser outline on top of it
+    - Keep section headers of one kind at one height, and let every row of a list fill its width
+    - Paint a row's hover and selected background across the whole row, with the label inset from its edge; an icon action inside the row either shares that background or has its own visible boundary or gap
+    - On a wide screen, keep a toolbar's controls on one row when they fit; let it wrap only when the width runs out
+    - Give a scroll container's bar its own thin rail: `scrollbar-gutter: stable` so content keeps its geometry when it starts or stops overflowing, at least 8px between content and the edge so an overlay bar covers nothing, and the same bar size on hover
     - Keep keyboard navigation (arrows, Home/End, Enter/Space, Escape, Tab), screen-reader semantics, visible focus, dismissal, and viewport fit
 - No text overlaps other text or is clipped by its box
 - Match whitespace to the screen's purpose: generous on a marketing or simple page, tight on a dense tool or data view
@@ -103,7 +112,7 @@ From the repo root, one line checks the uncommitted changes:
 node <this skill's directory>/ui-check.mjs
 ```
 
-It runs source checks on the added lines, then, best effort, bundles the changed React components with the repo's own esbuild, mounts them and up to three nearby pages in headless Chrome, measures what the changed files render, uses each of their controls once, and compares shared components across pages. It prints `{findings, review, skipped}`: up to 10 ranked findings to fix, items for you to judge (`review`), and one line per component it could not mount. When something would block, it checks the changed files as committed on the same pages and drops findings that were already there. Optional flags: `--repo <dir>`, `--limit <n>`, `--no-browser`, `--stats`, and `--stop`.
+It runs source checks on the added lines (including `raw-control`: a raw `<select>` or text `<input>` added in markup when another tracked component file already renders one), then, best effort, bundles the changed React components with the repo's own esbuild, mounts them and up to three nearby pages in headless Chrome, measures what the changed files render, uses each of their controls once, drags one item where they render a reorder surface (only with `ACSTACK_UI_DRAG=1`), and compares shared components across pages. It prints `{findings, review, skipped}`: up to 10 ranked findings to fix, items for you to judge (`review`), and one line per component it could not mount. When something would block, it checks the changed files as committed on the same pages and drops findings that were already there. Optional flags: `--repo <dir>`, `--limit <n>`, `--no-browser`, `--stats`, and `--stop`.
 
 The browser layer runs in a per-repo background process that keeps Chrome and the builds warm, listens only on an owner-only Unix socket, and exits after 30 idle minutes. `hooks/ui-check.mjs` runs it at the end of every turn that changed UI files (Claude Code and Codex Stop and SubagentStop; the pi extension's `agent_before_settle`), on the files that turn changed, and blocks once with what it found. Each subagent is checked against its own start. Test, fixture, and story files are skipped. A standalone HTML page that neither defines nor uses tokens and loads no local stylesheet or module script (such as a generated report) gets no token findings. The hook starts the browser layer after each edit, so the result is ready when the turn ends. It lets the turn end on any error, and after 15 seconds it drops the browser result and decides on the source findings alone. Chrome resolves no hostnames (a literal IP address still connects), and the bundle sees only `.env.example` and `.env.sample` values.
 
@@ -122,29 +131,11 @@ agent-browser eval "acstackMeasure.run({scope: '[data-testid=panel]'})"  # the c
 
 Loading the file defines `window.acstackMeasure` and returns a report for `<body>`. Navigation clears it, so load it again after `open` or a reload.
 
-| Rule | What it reports |
-|---|---|
-| `type-size`, `type-family`, `type-weight` | Text off the scale; `distinctFontSizes` lists the sizes in the region, and each needs a purpose |
-| `spacing` | Padding, vertical margin, or gap off the spacing scale |
-| `sibling-padding`, `sibling-height` | Same-role siblings with unequal padding, or unequal height within one row. `sibling-height` also compares neighbouring text buttons with a visible background or border, whatever their classes or parents. A clickable row around a button, and a link over twice as wide as the button beside it, are exempt |
-| `sibling-width` | Text buttons stacked near each other, on a shared left edge, right edge, or centre line, with unequal widths, even in different parents. Buttons need a visible background or border. Rows with several buttons, wrapped groups, and widths more than double the other are exempt |
-| `edge` | Sibling left or right edges within 4px of each other but not equal |
-| `near-line` | Separator lines of side-by-side regions (such as a sidebar's tab strip and the page's top bar) that sit up to 8px apart instead of on one line |
-| `line-reach` | Two separator lines meet a crossing line from opposite sides (horizontal lines at a vertical line, or vertical lines at a horizontal one), and one stops up to 24px short while the other reaches it. Marked `judge: true`: the turn-end check lists it for review and never blocks on it |
-| `bar-type` | Two bars side by side on one line (such as a sidebar's tab strip and the page's top bar) share no text size. Marked `judge: true`, as `line-reach` is |
-| `heading-gap` | A section heading sits closer to the preceding block than to the content it introduces |
-| `icon-size` | An icon-only button of a size no other icon-only button has, more than a quarter larger in area than the largest size the others share. Marked `judge: true`, since a main action can be larger on purpose |
-| `straddle` | A control that the border of a neighbouring box runs through, such as a toolbar button half over the edge of the panel below it. Marked `judge: true`, since a badge may sit on a corner on purpose |
-| `uneven-gap` | Three or more same-role siblings in one row or column with unequal gaps |
-| `misaligned` | Side-by-side same-role siblings where one sits up to 8px off the top, centre, or bottom line the others share, or stacked rows (such as a navigation group) where one row's leading icon sits up to 8px off the others' |
-| `overlap`, `clipped` | Text drawn over other text, or cut off by its own box (ellipsis and line clamps are exempt) |
-| `lone-word` | A wrapped text block whose last line holds one word; rewrite the copy, and change the font size only as a fallback |
-| `narrow-text` | Wrapped text that stops short of a wider element starting at its left edge, with empty space beside it; drop the width cap |
-| `contrast` | Text below WCAG AA (4.5:1, or 3:1 for large text) |
-| `target-size` | An interactive element smaller than 24x24px (inline links are exempt) |
-| `jiggle` | A box that moved or resized across a state change |
+[measure-rules.md](measure-rules.md) lists what each rule reports.
 
-- Each violation is `{rule, selector, actual, expected}`
+- Each violation is `{rule, selector, actual, expected}`. `probes` counts what `run()` found to check (`elements`, `scrollers`, and hover rules read) and its time in ms; a check with nothing to apply to does no further work
+- The host rules (`row-rhythm`, `control-match`, `native-control`, and `focus-ring` against a host) compare the scope with the rest of the page, so pass the changed region as `scope`. Inside a page, the turn-end check does this for each changed component
+- While a modal is open (`dialog:modal` or `[aria-modal=true]`), `run()` checks only the modal and popovers open above it; the covered page behind it is inert and is skipped. A scope inside the modal is checked as given
 - `contentCoverage` is the share of the region covered by text, media, and controls. Judge it against the screen's purpose and against a similar screen in the project: a low share suits a marketing page, and a dense tool should run higher
 - The scale comes from the custom properties on `:root`. Token names choose the category (`font-size`, `space`, `font-family`, `weight`); without tokens, values used by two or more elements form the scale when the region has at least 10 values, so outliers stand out; a smaller region is not judged
 - Fix each violation or state why it is intended. A heuristic can be wrong; an unexplained violation is not done
@@ -161,7 +152,22 @@ agent-browser click @e5                                       # the state change
 agent-browser eval "acstackMeasure.jiggle({allow: ['.spinner']})"
 ```
 
-Compare related pages in the same tab without reloading. `jiggle-control` catches a control or its single-line label switching sides in the same named region, even if the page replaces the control. The cross-page check also flags side changes in shared components for review. Both checks skip ambiguous matches, such as two Save buttons, and containers that changed width.
+`interaction()` also catches a toggle that jumps when collapsing removes a list's overflow and the scroll position clamps, as a `jiggle-control` suspect. Compare related pages in the same tab without reloading. `jiggle-control` catches a control or its single-line label switching sides in the same named region, even if the page replaces the control. The cross-page check also flags side changes in shared components for review. Both checks skip ambiguous matches, such as two Save buttons, and containers that changed width.
+
+### Drag and drop
+
+Each check discovers reorder surfaces first, with no input: a draggable item (a drag marker such as `aria-roledescription="sortable"` or `data-movable="true"`, or its own `grab` or `move` cursor) among two or more same-kind siblings. A marked grip inside a row makes the row the item, and the drag presses the grip; a marked row with its own grip (a drag-handle attribute or a grab-cursor child) is pressed at that grip. A press that moves nothing is reported as not engaged instead of passing. Links, editable text, sliders, and disabled items are never dragged. A page without a surface costs that one call: no drag, wait, or request guard. A drag library in the project's dependencies is not a reason to drag.
+
+A drop can save, and Chrome cannot stop WebSocket or delayed writes, so the turn-end check drags only with `ACSTACK_UI_DRAG=1` in its environment, set only for a disposable preview or fixture. A hook whose setting differs from the running daemon's replaces the daemon, so a change applies on the next check. Without it, a found surface is reported in the stats and not dragged. With it, the check drags one item exactly onto its neighbour's place, at most twice per check. Requests other than GET, HEAD, and OPTIONS fail before they leave while it drags and settles, and the result names how many it blocked. `drag-snapback` reports an item, tracked by its logical key (a `data-*id` or `data-*key` attribute, then `data-row`, its id, label, or text and field values; its DOM node when two items share a key), that moves back on either axis by more than 3px between the moment before release and settling, such as a block dropped at y 259 that redraws at 219 and returns to 259. A drop that stays where it was released, or slides once to its slot (250 to 259), passes. To check a drag by hand, in a state you can throw away:
+
+```bash
+agent-browser eval "acstackMeasure.draggables()"              # [] means nothing to drag
+agent-browser eval "acstackMeasure.prepareDrag(0)"            # {from, to}: press at from, move to to
+agent-browser eval "acstackMeasure.dragWatch(0)"              # with the pointer still down
+agent-browser eval "acstackMeasure.dragResult()"              # after release: {violations, frames, ms}
+```
+
+Native HTML drag (`draggable="true"`) is found but not driven.
 
 For a rail that expands into a drawer, check both directions at desktop and narrow widths. Compare the toggle and icon bounds on each animation frame through settlement. The drawer edge should move smoothly while the toggle stays anchored. Inspect the open drawer for a leftover rail, empty gutter, or duplicate divider. With reduced motion enabled, check the same end states without requiring animation.
 

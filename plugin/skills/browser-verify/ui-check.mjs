@@ -70,6 +70,33 @@ export function sourceFindings(file, lines) {
   return out;
 }
 
+// A raw form control in markup, where the repo already wraps that control in a shared component.
+const RAW_CONTROL = /<(select|input)\b(?![^>]*\btype=["']?(?:checkbox|radio|hidden|file|range|color|submit|button|reset|image)\b)/g;
+const MARKUP = /\.(tsx|jsx|vue|svelte)$/;
+/** Files that render a control and export a capitalized component, by tag: {select: [rel], input: [rel]}. */
+export function houseControls(repo, except = []) {
+  let hits = [];
+  try { hits = execFileSync('git', ['grep', '-lE', '<(select|input)\\b', '--', '*.tsx', '*.jsx', '*.vue', '*.svelte'], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').filter(Boolean); } catch { /* none */ }
+  const out = { select: [], input: [] };
+  for (const rel of hits) {
+    if (NOT_UI.test(rel) || except.includes(rel)) continue;
+    const text = readFileSync(join(repo, rel), 'utf8');
+    if (!/export\s+(?:default\s+)?(?:function|const|class)\s+[A-Z]|export\s+default\s+[A-Z]|\.vue$|\.svelte$/.test(rel + '\n' + text)) continue;
+    for (const tag of Object.keys(out)) if (text.match(RAW_CONTROL)?.some((m) => m.startsWith(`<${tag}`))) out[tag].push(rel);
+  }
+  return out;
+}
+/** raw-control findings for one file's added lines, given houseControls(). */
+export function rawControls(file, lines, house) {
+  if (!MARKUP.test(file)) return [];
+  const out = [];
+  for (const { n, text } of lines) for (const m of text.matchAll(RAW_CONTROL)) {
+    const shared = house[m[1]].filter((f) => f !== file);
+    if (shared.length) out.push({ rule: 'raw-control', selector: `${file}:${n}`, actual: m[0], expected: `the shared component in ${shared.slice(0, 2).join(' or ')}` });
+  }
+  return out;
+}
+
 // A full HTML page that defines and uses no custom properties and loads no local stylesheet or app entry
 // (a generated report, an email) has no tokens to use.
 function withoutTokens(file) {
@@ -513,12 +540,13 @@ const timeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTim
 /**
  * Headless Chrome driven over --remote-debugging-pipe: no port is opened, and Chrome exits when
  * this process does (the pipe closes). tab() opens a tab; dead turns true when Chrome is gone; close() ends it.
- * Tab: goto(url), evaluate(js) -> value (awaits promises), click(x, y), type(text), key(name), close().
+ * Tab: goto(url), evaluate(js) -> value (awaits promises), click(x, y), type(text), key(name), size(width, height),
+ * drag(from, to, beforeRelease), guard(on) -> writes blocked, close().
  */
-export function launchChrome(bin = process.env.CHROME || 'google-chrome') {
+export function launchChrome(bin = process.env.CHROME || 'google-chrome', { scrollbars = false } = {}) {
   const profile = tmp('acstack-chrome-');
   const proc = spawn(bin, ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--window-size=1280,800',
-    '--hide-scrollbars', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--mute-audio',
+    ...(scrollbars ? [] : ['--hide-scrollbars']), '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--mute-audio',
     '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', // no requests leave the machine by hostname
     '--disable-background-networking', '--disable-component-update', '--disable-sync',
     '--enable-features=NetworkServiceInProcess', '--password-store=basic', '--use-mock-keychain', // without these, the first http load can stall for seconds
@@ -554,6 +582,11 @@ export function launchChrome(bin = process.env.CHROME || 'google-chrome') {
       await s('Page.enable');
       waiters.add((m) => m.sessionId === sessionId && m.method === 'Page.javascriptDialogOpening' && s('Page.handleJavaScriptDialog', { accept: true }).catch(() => {})); // alert() would block the page
       await s('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      // While guarded, requests that could save something (anything but GET, HEAD, OPTIONS) fail before they leave.
+      let blocked = 0;
+      waiters.add((m) => m.sessionId === sessionId && m.method === 'Fetch.requestPaused' && (/^(GET|HEAD|OPTIONS)$/.test(m.params.request.method)
+        ? s('Fetch.continueRequest', { requestId: m.params.requestId }) : (blocked++, s('Fetch.failRequest', { requestId: m.params.requestId, errorReason: 'BlockedByClient' }))).catch(() => {}));
+      const mouse = (type, { x, y }, buttons = 1) => s('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons, clickCount: 1 });
       return {
         async goto(url) { const loaded = event('Page.loadEventFired', sessionId); await s('Page.navigate', { url }); await timeout(loaded, 20000, `loading ${url}`); },
         async evaluate(expression) {
@@ -565,6 +598,20 @@ export function launchChrome(bin = process.env.CHROME || 'google-chrome') {
         click: (x, y) => Promise.all(['mouseMoved', 'mousePressed', 'mouseReleased'].map((type) => s('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }))),
         type: (text) => s('Input.insertText', { text }),
         key: (key) => Promise.all(['keyDown', 'keyUp'].map((type) => s('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: { Escape: 27, Enter: 13 }[key] }))),
+        size: (width, height) => s('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }),
+        // Press at from, move to to in 10 steps, run beforeRelease (the pointer is still down), release.
+        async drag(from, to, beforeRelease) {
+          await mouse('mouseMoved', from, 0); await mouse('mousePressed', from);
+          try {
+            for (let i = 1; i <= 10; i++) await mouse('mouseMoved', { x: from.x + ((to.x - from.x) * i) / 10, y: from.y + ((to.y - from.y) * i) / 10 });
+            await beforeRelease?.();
+          } finally { await mouse('mouseReleased', to, 0); } // a pooled tab never keeps the button held
+        },
+        async guard(on) {
+          if (on) { blocked = 0; await s('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] }); return 0; }
+          await s('Fetch.disable');
+          return blocked;
+        },
         close: () => send('Target.closeTarget', { targetId }).catch(() => {}),
       };
     },
@@ -576,8 +623,8 @@ export function launchChrome(bin = process.env.CHROME || 'google-chrome') {
 // ---------- Ranking ----------
 
 // Objective breaks first, then the new interaction and cross-page checks, then inferred style rules.
-const RANK = ['overlap', 'clipped', 'mount-error', 'jiggle-control', 'jiggle-transient', 'jiggle-above', 'jiggle-beside', 'jiggle-chrome',
-  'cross-page', 'misaligned', 'sibling-height', 'sibling-width', 'sibling-padding', 'edge', 'near-line', 'uneven-gap', 'heading-gap', 'z-index', 'color', 'type-size', 'type-family', 'italic',
+const RANK = ['overlap', 'clipped', 'text-overflow', 'mount-error', 'jiggle-control', 'drag-snapback', 'jiggle-transient', 'jiggle-above', 'jiggle-beside', 'jiggle-chrome',
+  'cross-page', 'scrollbar-overlap', 'scrollbar-shift', 'scrollbar-hover', 'native-control', 'raw-control', 'focus-ring', 'row-height', 'row-width', 'row-rhythm', 'control-match', 'misaligned', 'hidden-slot', 'wrap-centre', 'group-align', 'column-inset', 'label-inset', 'wrap-orphan', 'sibling-height', 'sibling-width', 'sibling-padding', 'edge', 'near-line', 'uneven-gap', 'heading-gap', 'z-index', 'color', 'type-size', 'type-family', 'italic',
   'spacing', 'contrast', 'target-size', 'type-weight', 'lone-word', 'narrow-text'];
 /** Dedupe by rule+selector+actual, collapse repeats of one rule+actual+expected, rank, cap. */
 export function rank(findings, limit = 10) {
@@ -719,9 +766,9 @@ function reason(err) {
   return p ? `needs ${p[1]} (${m})` : m;
 }
 
-// Interaction budget per check: each control costs about 0.4 s (settle, click, a 300 ms watch).
+// Interaction budget per check: each control costs 0.2 to 0.4 s (settle, click, a watch that ends after 100 ms with no DOM change, at most 300 ms).
 const MAX_INTERACTIONS = 8;
-const budget = { left: MAX_INTERACTIONS };
+const budget = { left: MAX_INTERACTIONS, drags: 2 };
 const TEXT_ROLES = ['textbox', 'searchbox', 'combobox', 'spinbutton'];
 // Use each control in scope once, in place. Nothing is remounted, so a control starts from the
 // state the previous one left after Escape. The watch lets short-lived states (a "Saving" line) come and go.
@@ -740,7 +787,7 @@ async function interactions(tab, label, scope, max = 5) {
       if (!p) continue;
       await tab.click(p.x, p.y);
       if (TEXT_ROLES.includes(p.role)) await tab.type('Lorem ipsum dolor sit amet');
-      const r = await tab.evaluate('new Promise((r) => setTimeout(r, 300)).then(() => acstackMeasure.interaction())');
+      const r = await tab.evaluate(`${quiet(100, 300)}.then(() => acstackMeasure.interaction())`);
       await tab.key('Escape');
       const tag = (f) => ({ ...f, where: label, actual: `${f.actual} after using ${control}` });
       res.suspect.push(...r.suspect.map(tag));
@@ -752,11 +799,43 @@ async function interactions(tab, label, scope, max = 5) {
   return res;
 }
 
-// Resolves once the DOM has been quiet for 100 ms (at most 1.5 s): routes and effects have rendered.
-const QUIET = `new Promise((res) => { let t; const done = () => { mo.disconnect(); clearTimeout(cap); res(); };
-  const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(done, 100); });
+// Resolves once the DOM has been quiet for idle ms, at most cap ms: a control that changes nothing costs idle, not cap.
+const quiet = (idle, cap) => `new Promise((res) => { let t; const done = () => { mo.disconnect(); clearTimeout(cap); res(); };
+  const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(done, ${idle}); });
   mo.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
-  t = setTimeout(done, 100); const cap = setTimeout(done, 1500); })`;
+  t = setTimeout(done, ${idle}); const cap = setTimeout(done, ${cap}); })`;
+const QUIET = quiet(100, 1500); // routes and effects have rendered
+
+// Drag: one reorder surface per scope, at most MAX_DRAGS per check. Discovery is one evaluate with no
+// input; a page without a surface pays nothing more. A drop can save, and CDP cannot stop WebSocket or
+// delayed writes, so the drag itself runs only when active: on a fixture, or with ACSTACK_UI_DRAG=1 for
+// a disposable preview. The drop goes exactly onto the neighbour's place, with HTTP writes blocked.
+const MAX_DRAGS = 2;
+export async function drags(tab, label, scope, { offset = 0, left = budget, active = process.env.ACSTACK_UI_DRAG === '1' } = {}) {
+  const res = { suspect: [], probe: { where: label, surfaces: 0, dragged: 0, blockedWrites: 0, ms: 0 } };
+  const t = performance.now();
+  const sc = JSON.stringify(scope);
+  const found = await tab.evaluate(`acstackMeasure.draggables({scope: ${sc}})`);
+  res.probe.surfaces = found.length;
+  const s = found.find((x) => !x.native);
+  if (s && !active) res.probe.skipped = 'found; dragging needs ACSTACK_UI_DRAG=1 on a disposable preview';
+  else if (s && left.drags > 0) {
+    left.drags--;
+    const p = await tab.evaluate(`acstackMeasure.settle().then(() => acstackMeasure.prepareDrag(${s.index}, {offset: ${+offset}}))`);
+    await tab.guard(true);
+    let r;
+    try {
+      await tab.drag(p.from, p.to, () => tab.evaluate(`acstackMeasure.dragWatch(${s.index})`));
+      r = await tab.evaluate('acstackMeasure.dragResult()');
+    } finally { res.probe.blockedWrites = await tab.guard(false); await tab.key('Escape'); }
+    res.probe.frames = r.frames;
+    if (!r.engaged) res.probe.skipped = 'the drag did not engage: nothing moved while the pointer was held';
+    else res.probe.dragged = 1;
+    res.suspect.push(...r.violations.map((f) => ({ ...f, where: label, actual: `${f.actual} (after dragging "${s.key}" onto its neighbour's place)` })));
+  } else if (found.length) res.probe.skipped = s ? 'drag budget used' : 'native HTML drag is not driven';
+  res.probe.ms = ms(t);
+  return res;
+}
 
 /** Tabs reused across checks; a tab whose job threw is closed instead. Chrome starts on the first use. */
 function tabPool(browser) {
@@ -804,6 +883,8 @@ async function mountAlone(ctx, pool, comps, out) {
           const acts = await interactions(tab, where, '#root');
           out.stats.interactionMs.push(...acts.times); out.stats.dependencies.push(...acts.map);
           res.findings.push(...acts.suspect); res.review.push(...acts.judge);
+          const dr = await drags(tab, where, '#root').catch((e) => ({ suspect: [], probe: { where, error: short(e.message) } }));
+          out.stats.drags.push(dr.probe); res.findings.push(...dr.suspect);
         }
       }
     });
@@ -901,6 +982,8 @@ async function pageChecks(ctx, pool, out, alone) {
             const acts = await interactions(tab, where, '[data-acstack-scope]');
             out.stats.interactionMs.push(...acts.times); out.stats.dependencies.push(...acts.map);
             res.findings.push(...acts.suspect); res.review.push(...acts.judge);
+            const dr = await drags(tab, where, '[data-acstack-scope]').catch((e) => ({ suspect: [], probe: { where, error: short(e.message) } }));
+            out.stats.drags.push(dr.probe); res.findings.push(...dr.suspect);
           }
         } catch (e) { out.skipped.push(`page ${r.name}: ${short(e.message)}`); } finally { out.stats.pageMs.push(ms(tp)); }
       }
@@ -924,12 +1007,12 @@ async function pageChecks(ctx, pool, out, alone) {
  */
 export async function browserChecks(repo, pool, base = false) {
   const out = { findings: [], review: [], skipped: [],
-    stats: { mounts: { ok: 0, failed: 0 }, mountMs: [], interactionMs: [], pageMs: [], crossPage: [], inPage: [], notRendered: [], dependencies: [], timings: {} } };
+    stats: { mounts: { ok: 0, failed: 0 }, mountMs: [], interactionMs: [], pageMs: [], crossPage: [], inPage: [], notRendered: [], dependencies: [], drags: [], timings: {} } };
   const t = performance.now();
   try {
     const changed = changedFiles(repo).filter((f) => CODE.test(f));
     if (!changed.length) return out;
-    cssCache = new Map(); budget.left = MAX_INTERACTIONS;
+    cssCache = new Map(); budget.left = MAX_INTERACTIONS; budget.drags = MAX_DRAGS;
     const graph = importGraph(repo, makeResolver(repo));
     out.stats.timings.graph = ms(t);
     const esbuild = loadFromRepo(repo, 'esbuild');
@@ -964,7 +1047,8 @@ export function newFindings(current, base) {
 
 const IDLE_MS = 30 * 60e3;
 const SELF = fileURLToPath(import.meta.url);
-const VERSION = [SELF, join(HERE, 'measure.js')].map((f) => statSync(f).mtimeMs).join(':'); // an upgraded plugin replaces the daemon
+// An upgraded plugin, or a hook whose ACSTACK_UI_DRAG differs, replaces the daemon: drag consent is never stale.
+const VERSION = [...[SELF, join(HERE, 'measure.js')].map((f) => statSync(f).mtimeMs), process.env.ACSTACK_UI_DRAG === '1' ? 'drag' : ''].join(':');
 const socketPath = (repo) => join(process.env.XDG_RUNTIME_DIR || tmpdir(), `acstack-ui-${process.getuid?.() ?? 0}-${createHash('sha1').update(repo).digest('hex').slice(0, 12)}.sock`);
 // Changed UI files, one "path<TAB>size<TAB>mtime" line each: a check with the same fingerprint is reused,
 // and the lines that differ from an earlier fingerprint name the files changed since.
@@ -1071,9 +1155,15 @@ export async function check(repo, { limit = 10, browser = true, files } = {}) {
   let changed = []; let src = [];
   try {
     changed = changedFiles(repo).filter((f) => !files || files.includes(f));
+    const added = new Map(changed.map((f) => [f, addedLines(repo, f)]));
+    // Only a change that adds a raw control pays for the repo search.
+    const house = [...added].some(([f, l]) => MARKUP.test(f) && l.some((x) => /<(select|input)\b/.test(x.text)))
+      ? houseControls(repo, changed.map((f) => relative(repo, f))) : null;
     src = changed.flatMap((f) => {
-      const found = sourceFindings(relative(repo, f), addedLines(repo, f));
-      return found.length && withoutTokens(f) ? found.filter((x) => x.rule === 'italic') : found; // every other source rule asks for a token or scale
+      const rel = relative(repo, f);
+      const found = sourceFindings(rel, added.get(f));
+      const kept = found.length && withoutTokens(f) ? found.filter((x) => x.rule === 'italic') : found; // every other source rule asks for a token or scale
+      return house ? [...kept, ...rawControls(rel, added.get(f), house)] : kept;
     });
   } catch (e) { none.skipped.push(`source checks skipped: ${short(e.message)}`); }
   const sourceMs = ms(t);
