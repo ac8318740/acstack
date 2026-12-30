@@ -37,22 +37,15 @@ Write `design` records, one `view` per page. Omit a page the change does not aff
 
 ### Make each decision stand alone
 
-Open the `question` without the rest of the map. Can a reviewer understand the choice in 10 to 15 seconds without following a link?
+Ask one question in the user's words (`title`). Give a concrete scenario in `summary`, such as reconnecting after 6 of 10 export batches. Can a reviewer understand the choice in 10 to 15 seconds without following a link?
 
-- `title`: Ask one question in the user's words.
-- `summary`: Name the part of the journey and give one concrete scenario. For example, "During an export, the connection drops after 6 of 10 batches. It just came back."
 - `body`: Compare the choices in that same scenario. Use a short Markdown table (Option | What the user experiences) or short bullets. For an open question, explain what the answer changes. If justified, end with **Recommendation:** followed by the choice and reason. Never prefill an answer.
 - When sequence matters, start `body` with a short path and bold the decision point: `Connection lost → Back online → **Retry?** → Export complete`.
-- `affects`: Link the exact steps or records that change. Use `references` for a relevant mock or flow.
-- `investigation`: Put supporting evidence, architecture, implementation details, and related reasoning here. The viewer folds this under **More context**. Keep costs, risks, and other facts needed to choose visible in `summary` or `body`.
+- Link affected steps in `affects` and relevant mocks or flows in `references`. The viewer folds `investigation` under **More context**. Keep costs and risks visible in `summary` or `body`.
 
 ### Show the proposed UI before building it
 
-For each user-facing change, set `ui: true` on the design record describing it. Put the mock ID in that record's `references`. Link a shared screen once on the `flow`. Link a step-specific screen on that `step` instead. A flow can have both a shared preview and distinct previews on individual steps. Add a link from another page only where it helps a reviewer decide. For example, a step with `"ui":true,"references":["retry"]` points to:
-
-```json
-{"kind":"design","view":"mock","id":"retry","title":"Resume an export","summary":"Choose Resume, then try a second interruption.","path":"retry.html"}
-```
+Set `ui: true` on each design record that changes the interface. Put shared mock IDs in the `flow`'s `references` and step-specific IDs on the `step`. For example, `"references":["retry"]` links to `{"kind":"design","view":"mock","id":"retry","title":"Resume an export","summary":"Choose Resume, then try a second interruption.","path":"retry.html"}`.
 
 1. Follow the project's design system and the `browser-verify` UI rules. Default to a realistic, interactive screen. Use a labeled wireframe when requested or when the reviewer wants to settle layout first. Ask only when the choice affects what the reviewer can decide.
 2. Keep one `mocks/` folder beside `records/` in the map. Copy the necessary components, tokens, and local assets there, with their usage rules and rebuild command. Use synthetic data and local state. Leave out credentials, live services, analytics, and links to the checkout.
@@ -60,9 +53,7 @@ For each user-facing change, set `ui: true` on the design record describing it. 
 4. Try the path from **Flows** through **Try UI**, including failure and recovery, keyboard use, and a narrow screen. The file check cannot tell whether a button works. Have the reviewer compare the interaction with the proposal before implementation.
 5. A declared UI change needs a preview unless the reviewer explicitly chooses **Skip this UI preview** and records why. In chat, use `{"op":"waive","id":"S2","reason":"Only the existing label changes","explicit":true}` only with that consent. A waiver does not approve anything. Recheck approval after changing the screen or its preview.
 
-### Example design records
-
-For example, exports should resume after the last batch the warehouse saved:
+### Example: resume exports after the last saved batch
 
 ```json
 [{"kind":"design","view":"overview","id":"D","title":"Resume interrupted exports",
