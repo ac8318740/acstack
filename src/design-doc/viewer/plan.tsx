@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { Table } from './map-design.js';
 import type { PlanItem } from '../packs.js';
 import { hoursLeft, planBacklinks, readyItems, stillToDecide } from './doc-model.js';
 import { Switcher } from './controls.js';
@@ -78,12 +78,23 @@ export function PlanDocument(props: Props) {
   for (const item of plan) (groups.get(item.answers ?? '') ?? other).push(item);
   function section(items: PlanItem[], target?: string) {
     if (!items.length) return null;
-    return <section key={target} className="planGroup">
-      <h2>{target ? links([target]) : items.length === plan.length ? 'All work' : 'Other work'}</h2>
+    const owners = items.some(item => item.owner);
+    const estimates = items.some(item => item.estimate);
+    return <section key={target} className="planGroup records">
+      {target ? <h2>{links([target])}</h2> : items.length !== plan.length && <h2>Other work</h2>}
       {items.length > 1 && items.length !== plan.length && <p>{progress(items)}</p>}
-      <div className="rows">{items.map(item => <a key={item.id} href={`#${item.id}`}>
-        <div><b>{item.title}</b>{metadata(item)}{prerequisites(item)}</div><ChevronRight size={16} aria-hidden="true" />
-      </a>)}</div>
+      <Table columns={['Task', 'State', ...(owners ? ['Owner'] : []), 'Dependencies', ...(estimates ? ['Estimate'] : [])]} rows={items.map(item => {
+        const state = stateOf(item);
+        return [
+          <><a href={`#${item.id}`}><b>{item.title}</b></a>{item.kind !== 'work' && <small>{kind[item.kind]}</small>}</>,
+          <><span className="progress-pill" data-status={state === 'Blocked' ? 'blocked' : item.status}>{state}</span>
+            {item.critical && <small><strong>Critical path</strong></small>}{item.progressNote && <small>{item.progressNote}</small>}</>,
+          ...(owners ? [item.owner ?? 'Unassigned'] : []),
+          <>{item.blockedBy.length ? links(item.blockedBy) : !item.finishAfter?.length && 'None'}
+            {!!item.finishAfter?.length && <div>Finish after: {links(item.finishAfter)}</div>}</>,
+          ...(estimates ? [item.estimate ? `${item.estimate} h` : 'Unknown'] : []),
+        ];
+      })} />
     </section>;
   }
   return <>

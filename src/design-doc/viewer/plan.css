@@ -1,4 +1,14 @@
 .planGroup, .planFacts, .planCanvas { overflow-wrap: anywhere; }
+.planGroup .designTable { font-size: var(--size-md); line-height: 1.5; }
+.planGroup .progress-pill { font-size: var(--size-sm); padding: var(--space-2) var(--s); }
+.planGroup .designTable ul { list-style: none; padding: 0; margin: 0; }
+.planGroup .designTable li + li { margin-top: var(--space-4); }
+.planGroup .designTable tbody tr:is(:hover, :focus-within) { background: var(--wash); }
+@container records (min-width: 621px) {
+  .planGroup .designTable th:first-child { width: 35%; }
+  .planGroup .designTable td[data-label="Dependencies"] { width: 32%; }
+  .planGroup .designTable :is(th, td) { padding-block: var(--m); }
+}
 .paper:has(.planBoard, .planTimeline, .planCanvas) { max-width: 1280px; }
 .planTools, .planTools .viewSwitch { display: flex; align-items: center; flex-wrap: wrap; }
 .planTools { gap: var(--s); margin-block: var(--m); justify-content: space-between; border-bottom: var(--line); }

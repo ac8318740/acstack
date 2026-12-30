@@ -102,23 +102,23 @@ export function GraphCanvas({ className = '', label, graph, phase = 1, selected,
   }, [graph, expanded, key]);
   const bounds = built?.layout && diagramBounds(built.layout);
   /** The canvas names a card or a frame; either one selects the record it stands for. */
-  function pick(id: string | null, panel?: 'comments') {
+  function pick(id: string | null, exit: () => void, panel?: 'comments') {
     const target = id?.startsWith('item:') ? id.slice(5) : id?.startsWith(`group:${container('')}`) ? id.slice(container('').length + 6) : undefined;
-    if (target) select(target, panel);
+    if (target) { exit(); select(target, panel); }
   }
   const visible = (id?: string) => id && built?.layout ? built.layout.nodeToVisible[id] : undefined;
   // The same object until the request or the card that stands for the record changes, so a redraw does not move the canvas again.
   const shown = visible(reveal?.id);
   const revealed = useMemo(() => shown ? { id: shown } : undefined, [reveal, shown]);
   // Filling the page, the canvas takes the wheel; inside the page, the wheel keeps scrolling the page.
-  return <Frame className={`architecture ${className}`} label={label}>{full => <>
+  return <Frame className={`architecture ${className}`} label={label}>{(full, exit) => <>
     {controls}
     {(built?.graph !== graph || built.key !== key) && <div className="systemCanvas measuring"><MeasureDiagram diagram={projection} zoom="business" onMeasured={measure} /></div>}
     <div className="systemCanvas" style={bounds ? { '--w': bounds.width, '--h': bounds.height } as CSSProperties : undefined}>
       {built?.layout === null && <div role="alert">Could not draw {label}.</div>}
       {built?.layout && <ReactFlowProvider><Diagram inline wheel={full} diagram={built.layout} layoutKey={built.key} phase={phase}
         selected={visible(selected) ?? null} focusId={visible(start)} reveal={revealed} expanded={expanded} setExpanded={setExpanded}
-        zoom="business" setZoom={() => {}} onSelect={id => pick(id)} onAnnotate={id => pick(id, 'comments')} commentCounts={new Map()} /></ReactFlowProvider>}
+        zoom="business" setZoom={() => {}} onSelect={id => pick(id, exit)} onAnnotate={id => pick(id, exit, 'comments')} commentCounts={new Map()} /></ReactFlowProvider>}
     </div>
     {children}
   </>}</Frame>;

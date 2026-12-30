@@ -3,7 +3,7 @@ import type { AlignmentNode } from '../packs.js';
 
 // A card's type by name: a design element's role, or on the Map a record's type.
 export const TYPES: Record<string, string> = { actor: 'Actor', person: 'Person', component: 'Component', application: 'Application', service: 'Service', store: 'Store', 'external-system': 'External system',
-  outcome: 'Outcome', question: 'Question', task: 'Task', page: 'Design page', overview: 'Overview section', flow: 'Flow', step: 'Step', architecture: 'Component', code: 'Code file' };
+  outcome: 'Outcome', question: 'Question', task: 'Task', page: 'Design page', overview: 'Overview section', flow: 'Flow', step: 'Step', mock: 'UI mock', architecture: 'Component', code: 'Code file' };
 type Progress = NonNullable<AlignmentNode['progress']>;
 const STATUS: Record<Progress[number]['status'], string> = { todo: 'To do', 'in-progress': 'In progress', done: 'Done', blocked: 'Blocked' };
 

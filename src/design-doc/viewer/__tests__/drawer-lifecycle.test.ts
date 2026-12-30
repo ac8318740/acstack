@@ -6,6 +6,8 @@ import { DesignApproval, DesignApprovalProvider, ElementLock, useBlockerNavigati
 import { pack, usePackRevision, useReviewAnnotations } from '../pack.js';
 import { DesignQuestions, useQuestionCounts } from '../design-questions.js';
 import type { DesignAnswer } from '../../review.js';
+import { Decision } from '../map-workspace.js';
+import { Frame } from '../map-design.js';
 import { MermaidDiagram } from '../sidebar-markdown.js';
 
 vi.mock('../pack.js', () => {
@@ -16,7 +18,7 @@ vi.mock('../pack.js', () => {
     targetLabel: (target: { id: string }) => target.id,
     pack: { graph: { nodes: [], edges: [], groups: [] }, source: { references: [] } },
     liveComments: true,
-    token: 'test-token',
+    token: 'test-token', annotationId: () => 'request',
     usePackRevision: vi.fn(() => 0),
     useReviewAnnotations: () => ({ syncState, flush: () => Promise.resolve() }),
   };
@@ -33,6 +35,7 @@ class Host {
   childNodes: Host[] = [];
   style = { setProperty: vi.fn() };
   attributes: Record<string, string> = {};
+  dataset: Record<string, string> = {};
   value = '';
   textContent = '';
   nodeValue: string | null = null;
@@ -82,6 +85,56 @@ function mount(windowStubs: object = { innerWidth: 1360, addEventListener() {}, 
   const container = create('div');
   return { container, root: createRoot(container as unknown as HTMLElement) };
 }
+
+it('expands the canvas within the tab without requesting device fullscreen', () => {
+  const { container, root } = mount();
+  vi.stubGlobal('addEventListener', vi.fn());
+  vi.stubGlobal('removeEventListener', vi.fn());
+  act(() => root.render(createElement(Frame, { label: 'Screen', className: 'mockPreview', children: 'Preview' })));
+  const figure = container.firstChild!;
+  const requestFullscreen = vi.fn(() => Promise.resolve());
+  Object.assign(figure, { requestFullscreen });
+  act(() => handlers(all(figure).find(n => n.tagName === 'BUTTON')!).onClick!());
+  expect(requestFullscreen).not.toHaveBeenCalled();
+  expect(figure.attributes['data-full']).toBe('true');
+  act(() => handlers(all(figure).find(n => n.tagName === 'BUTTON')!).onClick!());
+  expect(figure.attributes['data-full']).toBeUndefined();
+  act(() => root.unmount());
+});
+
+it('saves an inline decision without approval and keeps the draft on a stale write', async () => {
+  const { container, root } = mount();
+  const refresh = vi.fn();
+  const fetch = vi.fn<(url: string, options: { body: string }) => Promise<unknown>>().mockResolvedValueOnce({ ok: false, json: () => ({ error: 'Stale revision' }) }).mockResolvedValueOnce({ ok: true, json: () => ({}) });
+  vi.stubGlobal('fetch', fetch);
+  const props = { drafts: new Map(), page: { decisions: [], links: [], revision: 'v1', external: [] }, row: { record: { kind: 'question', title: 'Retry?', id: 'Q', investigation: 'Network history' } }, refresh, resume: vi.fn() } as unknown as ComponentProps<typeof Decision>;
+  act(() => root.render(createElement(Decision, props)));
+  const status = () => all(container).find(n => n.attributes.role === 'status');
+  expect(status()).toBeUndefined();
+  const row = { ...props.row, review: { answers: ['Once'] } } as typeof props.row;
+  act(() => root.render(createElement(Decision, { ...props, row })));
+  expect(status()?.textContent).toContain('changed since you answered');
+  act(() => root.render(createElement(Decision, { ...props, row: { ...row, verified: true } })));
+  expect(status()).toBeUndefined();
+  act(() => root.render(createElement(Decision, props)));
+  const details = all(container).find(n => n.tagName === 'DETAILS')!;
+  expect(details.attributes.open).toBeUndefined();
+  expect(all(details).map(n => n.nodeValue ?? n.textContent).join('')).toContain('Network history');
+  expect(all(details).some(n => n.textContent === 'More context')).toBe(true);
+  const input = () => all(container).find(n => n.tagName === 'TEXTAREA')!;
+  const save = () => Promise.resolve(handlers(all(container).find(n => n.textContent === 'Save answer')!).onClick!());
+  act(() => handlers(input()).onChange!({ target: { value: 'Once' } }));
+  await act(save);
+  expect(input().value).toBe('Once');
+  act(() => root.render(null));
+  act(() => root.render(createElement(Decision, props)));
+  expect(input().value).toBe('Once');
+  expect(refresh).not.toHaveBeenCalled();
+  await act(save);
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({ expected: 'v1', action: { op: 'answer', id: 'Q', answer: 'Once' } });
+  act(() => root.unmount());
+});
 
 it('mounts the commented element prose before revealing a comment from the Comments tab', () => {
   const { container, root } = mount();

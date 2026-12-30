@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { replaceFileAtomically } from '../lib/atomic-file.js';
@@ -10,6 +10,7 @@ import { graph, hash, id, item, text, type Graph, type Item } from './records.js
 const generation = z.number().int().positive().safe();
 const claim = z.object({ holder: text, generation, basis: text }).strict();
 const review = z.object({ answerVersion: text.optional(), answers: z.array(text), comments: z.array(z.object({ text, disposition: text.optional() }).strict()),
+  waiver: z.object({ version: text, reason: text, actor: text }).strict().optional(),
   variant: text.optional(), approval: text.optional(), actor: text.optional() }).strict();
 const control = z.object({
   claims: z.record(id, claim), generations: z.record(id, generation),
@@ -23,7 +24,7 @@ export type Review = z.infer<typeof review>;
 export type State = z.infer<typeof control>;
 const agreementList = z.array(z.object({ left: id, right: id, rule: id }).strict());
 type Agreement = z.infer<typeof agreementList>[number];
-export type Snapshot = Graph & { state: State; revision: string; external: string[];
+export type Snapshot = Graph & { previews: Map<string, string>; state: State; revision: string; external: string[];
   peers: Record<string, Record<string, string[]>>; agreements: Agreement[]; name: string };
 type Write = { key: string; before?: string; value: Item };
 const journalSchema = z.object({ writes: z.array(z.object({ key: id, before: text.optional(), value: item })), state: control, agreements: agreementList.optional(), reviewPath: text.optional() }).strict();
@@ -77,6 +78,26 @@ function locked<T>(path: string, run: () => T): T {
     unlinkSync(join(temp, owner));
     rmdirSync(temp);
   }
+}
+
+// Invalid or unfinished drafts leave a review gap without making the map unreadable.
+function preview(dir: string, name: string) {
+  if (!/^[A-Za-z0-9_-]+\.html$/.test(name)) return;
+  try {
+    if (!lstatSync(dir).isDirectory()) return;
+    const path = join(dir, name);
+    const file = lstatSync(path, { bigint: true });
+    if (!file.isFile() || file.nlink !== 1n || file.size > 1048576n) return;
+    const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const current = fstatSync(fd, { bigint: true });
+      if (current.dev !== file.dev || current.ino !== file.ino || !lstatSync(dir).isDirectory()) return;
+      const bytes = Buffer.alloc(Number(file.size) + 1);
+      if (readSync(fd, bytes) !== Number(file.size)) return;
+      const html = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, -1));
+      if (html.trim() && !html.includes('\0')) return html;
+    } finally { closeSync(fd); }
+  } catch { return; }
 }
 
 function fileStamp(path: string) {
@@ -227,12 +248,19 @@ export function transaction<T>(project: string, name: string, change: Change | n
       if (records.external.length) throw Error(`Review external edits in ${peer}`);
       peers[peer] = ruleValues(records);
     }
-    const revision = creating ? 'new' : hash([state, data.external.map(key => data.items.get(key)), active, [...names].filter(n => active.some(a => a.left === n || a.right === n)).map(n => peers[n])]);
+    const previews = new Map<string, string>();
+    for (const r of data.items.values()) {
+      if (r.kind !== 'design' || r.view !== 'mock' || !r.path) continue;
+      const html = preview(join(base, name, 'mocks'), r.path);
+      if (html) previews.set(r.id, html);
+    }
+    const revision = creating ? 'new' : hash([state, data.external.map(key => data.items.get(key)), active,
+      [...names].filter(n => active.some(a => a.left === n || a.right === n)).map(n => peers[n]), ...previews]);
     if (change && change.expected !== revision) throw new Error(`Stale revision. Refresh ${name} at ${revision}`);
     if (change && data.external.length && change.action !== 'accept-edits') throw new Error(`Review external edits: ${data.external.join(', ')}`);
     const observed = new Map(data.external.map(key => [key, hash(data.items.get(key))]));
     const priorReviews = hash(state.reviews);
-    const result = run({ ...data, revision, state, name, peers, agreements });
+    const result = run({ ...data, previews, revision, state, name, peers, agreements });
     if (!change) return result;
     const writes: Write[] = [];
     const validated = graph([...data.items.values()]);

@@ -5,8 +5,8 @@ import { findProjectRoot } from '../lib/project.js';
 import { fail, readStdin } from '../lib/utils.js';
 import { renderAlignmentPackHtml } from '../design-doc/pack-renderer.js';
 import { createReviewServer, listenForReview, ReviewHttpError } from '../design-doc/review-server.js';
-import { designGaps, id, item, text } from '../maps/records.js';
-import { covered, submitReview, reviewAction, reviewState } from '../maps/consent.js';
+import { id, item, text } from '../maps/records.js';
+import { approvalScope, covered, submitReview, reviewAction, reviewState } from '../maps/consent.js';
 import { importMap, migrate, preview, translation } from '../maps/migration.js';
 import { preserve, ruleValues, transaction, type Snapshot } from '../maps/store.js';
 import { blockers, evidenceBasis, brief, constraints, lookup, ready, verified, work, workAction } from '../maps/work.js';
@@ -52,7 +52,7 @@ export function execute(project: string, name: string, input: unknown) {
   const q = query.safeParse(input);
   if (q.success) return transaction(project, name, null, map => {
     const { op, id: key } = q.data;
-    if (op === 'check') return { revision: map.revision, gaps: [...map.items.values()].flatMap(r => designGaps(map, r)) };
+    if (op === 'check') return { revision: map.revision, gaps: [...map.items.values()].flatMap(r => reviewState(map, r).gaps) };
     const record = lookup(map, key ?? map.root);
     const data = op === 'ready' ? ready(map, key) : op === 'brief' ? brief(map, record.id) : {
       item: record, covered: Boolean(covered(map, record)), ...reviewState(map, record), backlinks: map.backlinks.get(record.id), claim: map.state.claims[record.id], review: map.state.reviews[record.id],
@@ -117,26 +117,23 @@ export function workspace(project: string, name: string, params: URLSearchParams
     const hours = tasks.reduce((sum, r) => sum + (r.estimate ?? 0), 0);
     const effort = hours && tasks.every(r => r.estimate) ? Math.round(100 * pending.reduce((sum, r) => sum + (r.estimate ?? 0), 0) / hours) : null;
     const tab = params.get('tab');
-    const views = [...new Set(all.flatMap(r => r.kind === 'design' && !r.home ? [r.view] : []))];
+    const views = [...new Set(all.flatMap(r => r.kind === 'design' && (!r.home || r.view === 'mock') ? [r.view] : []))];
     const design = views.length > 0;
     const selected = map.items.get(params.get('id') ?? map.root);
     if (!selected) throw Error('Unknown item');
     const outcomes = all.filter(r => r.kind === 'outcome');
-    const group = (r: z.infer<typeof item>) => r.kind === 'question' ? 'decisions' : r.kind === 'task' && r.responsibility === 'Human' && !memo.get(r.id) ? 'checks' : 'approvals';
+    const humanTask = (r: z.infer<typeof item>) => r.kind === 'task' && r.responsibility === 'Human' && !memo.get(r.id);
     const view = params.get('view');
     const matches = all.filter(r => {
       if (tab === 'item' || tab === 'map') return false;
       if (tab === 'plan') return r.kind === 'task';
-      if (tab === 'design') return r.kind === 'design' && (r.home ? r.home === selected.id : r.view === (params.get('view') ?? 'overview'));
-      if (tab === 'needs' && view && view !== group(r)) return false;
-      if (tab === 'needs') return map.state.reviews[r.id]?.comments.some(c => !c.disposition) || (r.kind === 'question' ? !verified(map, r.id) :
-        (r.kind === 'task' && r.responsibility === 'Human' && !memo.get(r.id)) || (design && !reviewState(map, r).approved && !covered(map, r)));
+      if (tab === 'design') return r.kind === 'design' && (r.view === (view ?? 'overview') || (view === 'flow' && r.view === 'step'));
+      if (tab === 'needs' && view === 'decisions') return r.kind === 'question';
+      // The approval picker offers individual records. Needs you lists only actual blockers (issues below) and Plan tasks.
+      if (tab === 'needs' && view === 'records') return !reviewState(map, r).approved && !covered(map, r);
+      if (tab === 'needs') return (!view || view === 'checks') && humanTask(r);
       return true;
     });
-    if (tab === 'needs' && !view) {
-      const order = ['decisions', 'checks', 'approvals'];
-      matches.sort((a, b) => order.indexOf(group(a)) - order.indexOf(group(b)));
-    }
     const offset = z.coerce.number().int().nonnegative().parse(params.get('offset') ?? 0);
     const items = matches.slice(offset, offset + 100).map(show);
     const related = tab === 'item' ? [...new Set([
@@ -147,10 +144,23 @@ export function workspace(project: string, name: string, params: URLSearchParams
       ...map.waits.get(selected.id) ?? [],
     ])] : [];
     const links = new Set(tab === 'item' ? related.slice(offset, offset + 100) : items.flatMap(({ record, waits }) =>
-      record.kind === 'task' ? [...waits, ...record.start ?? [], ...record.finish ?? []] : []));
+      record.kind === 'task' ? [...waits, ...record.start ?? [], ...record.finish ?? []] :
+        record.kind === 'question' ? [...record.references ?? [], ...record.affects ?? []] : []));
     // A Design page draws all of its records, whichever one is selected, and names records from the other pages.
     const figure = tab === 'design' || (tab === 'item' && selected.kind === 'design') ? all.flatMap(r => r.kind === 'design' ? [show(r)] : []) : [];
-    const decisions = figure.length ? all.filter(r => r.kind === 'question' && !verified(map, r.id, undefined, memo)).map(({ id, title }) => ({ id, title })) : [];
+    const decisions = all.filter(r => r.kind === 'question' && !verified(map, r.id, undefined, memo)).map(({ id, title }) => ({ id, title }));
+    // Approval includes nested design records, even when their page is not on screen.
+    const scope = approvalScope(map, [selected.id]);
+    const issues = new Map<string, { id: string; title: string; op: 'answer' | 'choose' | 'resolve' | 'gap'; local: boolean }>();
+    let approvedAll = true, approvedScope = true;
+    for (const record of all) {
+      const { actions, gaps, approved } = reviewState(map, record);
+      if (!approved) { approvedAll = false; if (scope.has(record.id)) approvedScope = false; }
+      for (const { id, op } of [...actions, ...(gaps.length ? [{ id: record.id, op: 'gap' as const }] : [])]) {
+        const key = `${op}:${id}`;
+        if (!issues.has(key) || scope.has(record.id)) issues.set(key, { id, op, title: lookup(map, id).title, local: scope.has(record.id) });
+      }
+    }
     // The Map page: every record and every link, each link from the record above to the record below.
     // A link is `drawn` when it places a record; the rest are listed with the record.
     // What an outcome needs includes the records that name no outcome and so belong to the objective.
@@ -177,14 +187,17 @@ export function workspace(project: string, name: string, params: URLSearchParams
     }
     // Every record with comments, so the drawer can list them across the map.
     const threads = all.flatMap(r => { const comments = map.state.reviews[r.id]?.comments; return comments?.length ? [{ id: r.id, title: r.title, comments }] : []; });
-    return { name, design, views, figure, decisions, atlas, threads, revision: map.revision, external: map.external, closed: map.state.closed, selected: show(selected),
+    const questions = (map.questions.get(selected.id) ?? []).map(id => show(lookup(map, id)));
+    if (tab === 'map' && selected.kind === 'question') questions.unshift(show(selected));
+    return { name, design, views, figure, decisions, questions, atlas, threads, issues: [...issues.values()], approvedAll, approvedScope,
+      preview: tab === 'item' ? map.previews.get(selected.id) : undefined, revision: map.revision, external: map.external, closed: map.state.closed, selected: show(selected),
       outcomes: outcomes.length, proven: outcomes.filter(r => verified(map, r.id, undefined, memo)).length,
       objective: lookup(map, map.root), total: tasks.length, done: tasks.length - pending.length, effort, count: tab === 'item' ? related.length : matches.length, items,
       remainingHours: pending.every(r => r.estimate) ? pending.reduce((sum, r) => sum + r.estimate!, 0) : null,
       outcomeSummary: tab === 'plan' ? outcomes.slice(0, 10).map(r => ({ id: r.id, title: r.title, verified: memo.get(r.id) })) : [],
       links: [...links].map(key => {
         const target = lookup(map, key);
-        return { id: key, title: target.title, done: verified(map, key, undefined, memo), approved: reviewState(map, target).approved };
+        return { id: key, title: target.title, mock: target.kind === 'design' && target.view === 'mock', done: verified(map, key, undefined, memo), approved: reviewState(map, target).approved };
       }) };
   });
 }

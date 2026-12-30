@@ -12,9 +12,10 @@ const base = z.object({
 const work = base.extend({ requiredFor: links, start: links, finish: links });
 const change = z.enum(['added', 'changed', 'removed']).optional();
 // Every page's fields are optional so a draft saves; designGaps lists what approval still needs.
-const page = base.extend({ kind: z.literal('design'), home: id.optional(), variants: z.array(text).min(2).optional(), change, before: text.optional() });
+const page = base.extend({ kind: z.literal('design'), ui: z.boolean().optional(), home: id.optional(), variants: z.array(text).min(2).optional(), change, before: text.optional() });
 const design = z.discriminatedUnion('view', [
   page.extend({ view: z.literal('overview') }),
+  page.extend({ view: z.literal('mock'), path: text.optional() }),
   page.extend({ view: z.literal('flow'), example: text.optional() }),
   page.extend({ view: z.literal('step'), from: id.optional(), to: id.optional(), carries: text.optional(), outcome: text.optional(),
     exceptions: text.optional(), after: links }),
@@ -52,7 +53,7 @@ export function designGaps(map: Pick<Graph, 'items' | 'backlinks'>, r: Item): st
   const need = (ok: unknown, message: string) => { if (!ok) gaps.push(`${r.id}: ${message}`); };
   const design = (key?: string) => { const found = key ? map.items.get(key) : undefined; return found?.kind === 'design' ? found : undefined; };
   const users = (map.backlinks.get(r.id) ?? []).flatMap(key => design(key) ?? []);
-  const parts = users.filter(u => u.home === r.id);
+  const parts = users.filter(u => u.home === r.id && u.view !== 'mock');
   const inside = (child: string, ancestor: string) => { for (let at = design(child)?.home; at; at = design(at)?.home) if (at === ancestor) return true; return false; };
   // A change the design promises needs work that makes it: a task that names this record, not one that names its whole or a part.
   const built = (map.backlinks.get(r.id) ?? []).some(key => { const task = map.items.get(key); return task?.kind === 'task' && task.implements?.includes(r.id); });

@@ -8,22 +8,23 @@ import { Prose, Rows, type Page, type Select } from './map-design.js';
 type Status = NonNullable<AlignmentNode['progress']>[number]['status'];
 type Atlas = { nodes: { id: string; title: string; type: string; summary?: string; status?: Status; state?: string }[]; edges: NonNullable<Page['atlas']>['edges'] };
 // Card types in the order the filters list them. The Design pages draw the types after `task`.
-export const types = ['outcome', 'question', 'task', 'page', 'overview', 'flow', 'step', 'architecture', 'code'];
+export const types = ['outcome', 'question', 'task', 'page', 'overview', 'flow', 'step', 'mock', 'architecture', 'code'];
 const inDesign = (type: string) => types.indexOf(type) > 2;
 /** What each type of card is, in a sentence a reader new to maps understands. A filter shows it as its tooltip. */
 export const ABOUT: Record<string, string> = {
   outcome: 'A result the work must deliver. The top one is the objective of the whole map.',
   question: 'A decision someone must make. Work that depends on it waits for the answer.',
   task: 'One piece of work, with a check that proves it is done.',
-  page: 'One page of the design: Overview, Flows, Architecture, or Code structure.',
+  page: 'One page of the design: Overview, Flows, UI mocks, Architecture, or Code structure.',
   overview: 'A section of the Overview page, which explains the proposal in plain words.',
   flow: 'One example followed from start to finish, as a series of steps.',
   step: 'One action in a flow: who passes what to whom, and what results.',
   architecture: 'A part of the system: a person, an application, a store, or an outside system.',
+  mock: 'An interactive preview of a proposed screen with sample data.',
   code: 'A source file the work adds or changes, with what it offers other code.',
 };
 // The Design page that draws each type of design record.
-const pageOf: Record<string, string> = { overview: 'overview', flow: 'flow', step: 'flow', architecture: 'architecture', code: 'code' };
+const pageOf: Record<string, string> = { overview: 'overview', flow: 'flow', step: 'flow', mock: 'mock', architecture: 'architecture', code: 'code' };
 const PAGE = 'page:';
 // What each card fill means, in the order the key lists them.
 const fills: [Status, string][] = [['todo', 'To do or awaiting review'], ['in-progress', 'In progress'], ['blocked', 'Waiting or open question'], ['done', 'Done, answered, or approved']];

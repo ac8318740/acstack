@@ -30,11 +30,22 @@ export function evidenceBasis(map: Snapshot, r: Item) {
   const inputs = scope(map, r).flatMap(v => v.kind === 'outcome' || v.kind === 'task' ? [...v.start ?? [], ...v === r ? v.finish ?? [] : []] : []);
   return hash([basis(map, r), inputs.map(key => map.state.results[key])]);
 }
+export function mockInputs(map: Snapshot, r: Item) {
+  const ids = r.kind === 'design' && r.view === 'mock' ? [r.id] : r.references ?? [];
+  return ids.flatMap(key => {
+    const mock = map.items.get(key);
+    return mock?.kind === 'design' && mock.view === 'mock' ? [[mock, map.previews.get(key)]] : [];
+  });
+}
+export function answerVersion(map: Snapshot, r: Item) {
+  const mocks = mockInputs(map, r);
+  return hash(mocks.length ? [r, ...mocks] : r);
+}
 export function verified(map: Snapshot, key: string, revision?: string, memo = new Map<string, boolean>()): boolean {
   if (memo.has(key)) return !!memo.get(key);
   const r = lookup(map, key);
   const result = map.state.results[key];
-  const ok = r.kind === 'question' ? map.state.reviews[key]?.answerVersion === hash(r) : !!result && !map.state.claims[key] && !result.pending &&
+  const ok = r.kind === 'question' ? map.state.reviews[key]?.answerVersion === answerVersion(map, r) : !!result && !map.state.claims[key] && !result.pending &&
     (!revision || revision === result.revision) && result.basis === evidenceBasis(map, r) &&
     (map.waits.get(key) ?? []).every(dep => verified(map, dep, revision, memo));
   memo.set(key, ok);

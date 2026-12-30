@@ -25,6 +25,7 @@ Write `design` records, one `view` per page. Omit a page the change does not aff
 | --- | --- | --- |
 | Overview (`overview`) | One record: today's problem, the change, who benefits, the main cost, what is excluded | Say what they are approving after reading only this |
 | Flows (`flow`, `step`) | One `flow` with its `example`. Two to nine `step` records with `home` set to the flow, `after` for order, `from` and `to` naming components, what it `carries`, the `outcome`, and `exceptions` on each step that can fail | Follow the story from step titles alone, including one failure |
+| UI mocks (`mock`) | One record per preview, with a `path` naming a standalone HTML file and a `summary` saying what to try. Link it from the flow or the specific step it illustrates | Try the interaction before approving it |
 | Architecture (`architecture`) | One record per component: `role` (`person`, `application`, `component`, `store`, `external-system`), its responsibility in `summary`, and `connections` with a verb-led `label`. Put a part inside its application with `home` | Say which part owns each rule and where it runs |
 | Code structure (`code`) | One record per affected module: full `path`, responsibility in a one-line `summary` (the page lists it beside the path; a `path` ending in `/` describes a folder), `interfaces` with their `results`, `failures`, and `references` to the components and steps it serves | Say which file owns each rule without opening it |
 
@@ -34,7 +35,25 @@ Write `design` records, one `view` per page. Omit a page the change does not aff
 - Name every record that has a `change` in the `implements` of the task that makes the change. A task that names its whole or one of its parts does not count
 - Use `references` for secondary links and `variants` for alternatives. Put an open choice in a `question` with `affects`. Never invent behavior to pass the check
 
-For example, exports should resume after the last batch the warehouse saved:
+### Make each decision stand alone
+
+Ask one question in the user's words (`title`). Give a concrete scenario in `summary`, such as reconnecting after 6 of 10 export batches. Can a reviewer understand the choice in 10 to 15 seconds without following a link?
+
+- `body`: Compare the choices in that same scenario. Use a short Markdown table (Option | What the user experiences) or short bullets. For an open question, explain what the answer changes. If justified, end with **Recommendation:** followed by the choice and reason. Never prefill an answer.
+- When sequence matters, start `body` with a short path and bold the decision point: `Connection lost → Back online → **Retry?** → Export complete`.
+- Link affected steps in `affects` and relevant mocks or flows in `references`. The viewer folds `investigation` under **More context**. Keep costs and risks visible in `summary` or `body`.
+
+### Show the proposed UI before building it
+
+Set `ui: true` on each design record that changes the interface. Put shared mock IDs in the `flow`'s `references` and step-specific IDs on the `step`. For example, `"references":["retry"]` links to `{"kind":"design","view":"mock","id":"retry","title":"Resume an export","summary":"Choose Resume, then try a second interruption.","path":"retry.html"}`.
+
+1. Follow the project's design system and the `browser-verify` UI rules. Default to a realistic, interactive screen. Use a labeled wireframe when requested or when the reviewer wants to settle layout first. Ask only when the choice affects what the reviewer can decide.
+2. Keep one `mocks/` folder beside `records/` in the map. Copy the necessary components, tokens, and local assets there, with their usage rules and rebuild command. Use synthetic data and local state. Leave out credentials, live services, analytics, and links to the checkout.
+3. Bundle each screen (including React if used) into one offline HTML file directly in `mocks/`. Use letters, digits, `_`, or `-` before `.html`, UTF-8, at most 1 MiB. Inline scripts, CSS, and assets. Open Designer is optional: use its standalone export if the project already uses it. Reviewers need only a browser.
+4. Try the path from **Flows** through **Try UI**, including failure and recovery, keyboard use, and a narrow screen. The file check cannot tell whether a button works. Have the reviewer compare the interaction with the proposal before implementation.
+5. A declared UI change needs a preview unless the reviewer explicitly chooses **Skip this UI preview** and records why. In chat, use `{"op":"waive","id":"S2","reason":"Only the existing label changes","explicit":true}` only with that consent. A waiver does not approve anything. Recheck approval after changing the screen or its preview.
+
+### Example: resume exports after the last saved batch
 
 ```json
 [{"kind":"design","view":"overview","id":"D","title":"Resume interrupted exports",
