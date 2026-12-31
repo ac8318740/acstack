@@ -24,6 +24,9 @@ Read the file even when your host does not inject it; a reference alone does not
     - Name relevant files, commands, actors, and constraints
     - Explain unfamiliar project terms before relying on them
     - Keep necessary trade-offs, failure conditions, and evidence
+- Explain consequential choices where readers encounter them. Lead with the choice and its effect, then give the constraint that tipped the balance and the trade-off. Group supporting facts under the claim they explain
+    - If a reasonable alternative would change the outcome, show how. Skip routine conventions unless they prevent a likely misunderstanding
+    - Distinguish a documented reason from a proposed justification. If the reason is unknown, say so when it matters. Never invent intent from the code
 - Put decision history in a separate section when it helps explain the current answer
 - Read `../visual-docs/SKILL.md` for longer explanations or relationships that need a diagram, if you have not read it this session
 - Keep the shared standard in its canonical file instead of maintaining copies here

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check, Copy, PanelLeft, PanelRight } from 'lucide-react';
 import { CommandPalette } from './command-palette.js';
 import { TYPES } from './element-metadata.js';
@@ -60,7 +60,7 @@ export function Decision({ page, row, refresh, resume, drafts }: { page: Page; r
   if (record.kind !== 'question') return null;
   const { id, title } = record;
   const Title = row === page.selected ? 'h1' : 'h2';
-  const related = resume ? page.links.filter(l => row === page.selected || record.references?.includes(l.id) || record.affects?.includes(l.id)) : [];
+  const related = page.links.filter(l => row === page.selected || record.references?.includes(l.id) || record.affects?.includes(l.id));
   const previous = review?.answers.at(-1);
   const next = resume && page.decisions.find(q => q.id !== id);
   const locked = Boolean(page.closed || page.external.length);
@@ -73,13 +73,16 @@ export function Decision({ page, row, refresh, resume, drafts }: { page: Page; r
   }
   return <section className="decisionCard" aria-label={title}>
     {previous && !verified && <small role="status">This question changed since you answered. Please answer again.</small>}
-    <Title>{title}</Title>{record.summary && <p>{record.summary}</p>}<Prose>{record.body}</Prose>
+    <Title>{row === page.selected ? title : <a href={link(id)}>{title}</a>}</Title>
+    {previous && <p className="answerText"><b>{verified ? 'Your answer' : 'Previous answer'}: </b>{previous}</p>}
+    {record.summary && <p>{record.summary}</p>}<Prose>{record.body}</Prose>
     {related.length > 0 && <dl className="decisionLinks">{related.map(l => <div key={l.id}>
-      <dt>{l.mock ? 'Try UI' : record.affects?.includes(l.id) ? 'Affects' : 'Related'}</dt>
+      <dt>{l.mock ? 'Try preview' : record.affects?.includes(l.id) ? 'Affects' : 'Related'}</dt>
       <dd><a href={link(l.id)}>{l.title}</a></dd>
     </div>)}</dl>}
     {record.investigation && <details><summary>More context</summary><Prose>{record.investigation}</Prose></details>}
-    {previous && <p className="answerText"><b>{verified ? 'Your answer' : 'Previous answer'}: </b>{previous}</p>}
+    {review && review.answers.length > 1 && <details><summary>Earlier answers</summary>
+      <ol>{review.answers.slice(0, -1).map((answer, i) => <li className="answerText" key={i}>{answer}</li>)}</ol></details>}
     {error && <p role="alert">{error} <button className="btn" onClick={refresh}>Reload and compare</button></p>}
     {(!verified || editing) && !locked ? <>
       <label>Your answer<textarea rows={3} value={draft} disabled={busy} onChange={e => { setDraft(e.target.value); drafts.set(id, e.target.value); }} /></label>
@@ -218,6 +221,71 @@ function Plan({ page, view }: { page: Page; view: number }) {
   return <PlanDocument pack={{ graph: { nodes }, designDocument: { plan } }} active={{ id: 'plan' }} view={view} scale={scale} setScale={setScale} />;
 }
 
+const defaults = { left: 248, right: 400 };
+type Side = keyof typeof defaults;
+
+// Keep at least 360px for reading. Below 850px drawers overlay the page instead.
+export function panelWidths(viewport: number, left: boolean, right: boolean, preferred: typeof defaults) {
+  const overlay = viewport < 850;
+  const available = overlay ? viewport - 32 : viewport - 360;
+  const leftMax = Math.min(480, available - (overlay ? 0 : right ? 280 : 32));
+  const navigation = Math.min(leftMax, Math.max(210, preferred.left));
+  const rightMax = Math.min(800, available - (overlay ? 0 : left ? navigation : 32));
+  return { left: { min: 210, max: leftMax, width: navigation },
+    right: { min: 280, max: rightMax, width: Math.min(rightMax, Math.max(280, preferred.right)) } };
+}
+
+function usePanels(left: boolean, right: boolean) {
+  const [viewport, setViewport] = useState(innerWidth);
+  useEffect(() => {
+    const resize = () => setViewport(innerWidth);
+    addEventListener('resize', resize);
+    return () => removeEventListener('resize', resize);
+  }, []);
+  const [preferred, setPreferred] = useState(() => {
+    try { return { left: Number(localStorage.getItem('map:left')) || defaults.left, right: Number(localStorage.getItem('map:right')) || defaults.right }; }
+    catch { return defaults; }
+  });
+  const sizes = panelWidths(viewport, left, right, preferred);
+  const drag = useRef<{ pointer: number; x: number; width: number } | null>(null);
+  function handle(side: Side) {
+    const { min, max, width } = sizes[side];
+    const direction = side === 'left' ? 1 : -1;
+    function resize(value: number) {
+      setPreferred(previous => ({ ...previous, [side]: value }));
+      try { localStorage.setItem(`map:${side}`, String(value)); } catch { /* Storage is optional. */ }
+    }
+    const move = (value: number) => resize(Math.max(min, Math.min(max, Math.round(value))));
+    return max > min && <div role="separator" className="mapResize" tabIndex={0} aria-orientation="vertical"
+      aria-label={side === 'left' ? 'Navigation width' : 'Review panel width'} aria-valuemin={min} aria-valuemax={max} aria-valuenow={width}
+      aria-valuetext={`${width} pixels`} title="Drag to resize. Double-click to reset."
+      onDoubleClick={() => resize(defaults[side])}
+      onKeyDown={event => {
+        if (event.ctrlKey || event.altKey || event.metaKey) return;
+        switch (event.key) {
+          case 'Home': move(min); break;
+          case 'End': move(max); break;
+          case 'ArrowLeft': move(width - direction * 20); break;
+          case 'ArrowRight': move(width + direction * 20); break;
+          case 'Enter': resize(defaults[side]); break;
+          default: return;
+        }
+        event.preventDefault();
+      }}
+      onPointerDown={event => {
+        if (event.button !== 0 || !event.isPrimary) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { pointer: event.pointerId, x: event.clientX, width };
+      }}
+      onPointerMove={event => {
+        const start = drag.current;
+        if (start?.pointer === event.pointerId && event.currentTarget.hasPointerCapture(event.pointerId)) move(start.width + direction * (event.clientX - start.x));
+      }}
+      onLostPointerCapture={() => { drag.current = null; }} />;
+  }
+  return { sizes, handle, viewport };
+}
+
 export function MapWorkspace() {
   const [path, setPath] = useState(route);
   const [page, setPage] = useState<Page>();
@@ -238,6 +306,11 @@ export function MapWorkspace() {
   const [error, setError] = useState('');
   const [left, setLeft] = useState(!narrow());
   const [right, setRight] = useState(false);
+  const { sizes, handle, viewport } = usePanels(left, right);
+  useEffect(() => { if (viewport < 850 && right) setLeft(false); }, [viewport, right]);
+  const article = useRef<HTMLElement>(null);
+  const reading = useRef<{ from: string; to: string; top: number; left: number; panel: typeof panel; right: boolean }[]>([]);
+  const restore = useRef<{ top: number; left: number } | undefined>(undefined);
   // Set while a selection made for the drawer is on its way to the address, so a narrow screen keeps the drawer open for it.
   const keep = useRef(false);
   const [panel, setPanel] = useState<'details' | 'comments' | 'approval'>('details');
@@ -255,6 +328,15 @@ export function MapWorkspace() {
   useEffect(() => {
     function navigate() {
       const next = route();
+      const last = reading.current.at(-1);
+      restore.current = undefined;
+      if (last?.to === path && last.from === next) {
+        reading.current.pop();
+        restore.current = { top: last.top, left: last.left };
+        if (!keep.current) { setPanel(last.panel); setRight(last.right && !narrow()); }
+      } else if (next.startsWith('item/') && path && article.current && (next.endsWith('/full') || !page?.figure.some(f => `item/${f.record.id}` === next))) {
+        reading.current.push({ from: path, to: next, top: article.current.scrollTop, left: article.current.scrollLeft, panel, right });
+      } else reading.current = [];
       // Moving within Design keeps the page on screen until the next one arrives, because every Design page draws from the same records.
       const drawn = (page?.atlas && next.startsWith('map')) || (page?.figure.length && (next.startsWith('design') || page.figure.some(f => next.split('/').slice(0, 2).join('/') === link(f.record.id).slice(1))));
       if (!drawn && (tab !== 'plan' || next.split('/')[0] !== 'plan' || (Number(next.split('/')[2]) || 0) !== offset)) setPage(undefined);
@@ -297,7 +379,7 @@ export function MapWorkspace() {
     }
     addEventListener('hashchange', navigate); addEventListener('keydown', shortcut);
     return () => { removeEventListener('hashchange', navigate); removeEventListener('keydown', shortcut); };
-  }, [tab, views, offset, page]);
+  }, [path, tab, views, offset, page, panel, right]);
   useEffect(() => {
     let current = true;
     if (tab && !pages.includes(tab)) { setError('This link does not lead to a page. Choose one from the navigation.'); return; }
@@ -333,8 +415,13 @@ export function MapWorkspace() {
   const Facts = picked && design?.Facts;
   // `#item/<id>/full` gives the record the page, for details too long to read in the drawer.
   const full = Boolean(Facts) && cursor === 'full';
-  // A full page starts at its top, and leaving it returns to the top of the page it came from.
-  useEffect(() => { document.querySelector('.mapWorkspace main > article')?.scrollTo(0, 0); }, [full, full && key, section, detail && key]);
+  const back = reading.current.at(-1);
+  // Selecting another item in the same figure keeps the reader's position.
+  useLayoutEffect(() => {
+    if (!page || !article.current) return;
+    article.current.scrollTo(restore.current ?? { top: 0, left: 0 });
+    restore.current = undefined;
+  }, [full, full && key, section, detail && key, Boolean(page)]);
   // The Map shows any record's stored fields, so a selected card always has details.
   const served = tab === 'map' ? page?.atlas : undefined, objective = page?.objective.id;
   const atlas = useMemo(() => served && objective ? withPages(served, objective, designs) : undefined, [served, objective]);
@@ -342,13 +429,17 @@ export function MapWorkspace() {
   const sheet = Boolean(atlas && key);
   const loaded = sheet && (card || Boolean(shown?.key));
   const whole = tab !== 'item' && (!loaded || card);
-  const described = Boolean((Facts && !full) || sheet || (!whole && page?.questions.length));
+  const described = !full && Boolean(Facts || sheet || (!whole && page?.questions.length && r?.kind !== 'question'));
   // Details has a tab only when there are some; without it the drawer shows the comments.
   const open = (panel === 'details' && !described) || (whole && panel === 'approval') ? 'comments' : panel;
   const panels = <div className="mapTabs" aria-keyshortcuts="Control+Alt+ArrowLeft Control+Alt+ArrowRight">{(['details', 'comments', 'approval'] as const).filter(id => id === 'details' ? described : id !== 'approval' || !whole).map(id =>
     <button key={id} aria-pressed={open === id} onClick={() => setPanel(id)}>{id === 'approval' ? 'Review' : id[0].toUpperCase() + id.slice(1)}</button>)}</div>;
   // Selecting another record keeps the panel the reader was on, unless the control names one.
   const select: Select = (id, next) => {
+    if (!next && atlas?.nodes.find(node => node.id === id)?.type === 'question') { answer(id); return; }
+    if (!next && tab !== 'map' && page?.figure.some(({ record }) => record.id === id && record.view === 'code' && record.body)) {
+      location.hash = `${link(id)}/full`; return;
+    }
     const to = tab === 'map' ? `map/${id}` : link(id).slice(1);
     keep.current = to !== route();
     location.hash = to;
@@ -358,13 +449,14 @@ export function MapWorkspace() {
   };
   // Keep unfinished answers in memory while the reviewer visits a related screen.
   const drafts = useRef(new Map<string, string>());
-  const questions = page && !whole && open !== 'comments' && page.questions.map(row =>
-    <Decision key={row.record.id} page={page} row={row} refresh={refresh} drafts={drafts.current} />);
+  const questions = page && !whole && open !== 'comments' && page.questions.map(({ record, verified }) =>
+    <a className="decisionLink" key={record.id} href={link(record.id)} onClick={e => { e.preventDefault(); answer(record.id); }}>
+      <small>{verified ? 'Answered' : 'Needs an answer'}</small>{record.title}</a>);
   const origin = useRef<string | undefined>(undefined);
   function answer(id: string) {
     if (!whole && page?.selected.record.kind !== 'question') origin.current = path;
     else origin.current = undefined;
-    setRight(false); location.hash = link(id);
+    setRight(!narrow()); location.hash = link(id);
   }
   function resume() {
     if (!origin.current) { setRight(false); location.hash = 'needs/approvals'; return; }
@@ -407,14 +499,15 @@ export function MapWorkspace() {
         else if (id === 'toggle-full') document.querySelector<HTMLElement>('.designFigure[data-full] .corner [aria-expanded], .designFigure .corner [aria-expanded]')?.click();
         else {
           // On the Map a record found by search is selected there, where its links show.
-          const record = tab === 'map' && id.startsWith('item/');
+          const record = tab === 'map' && id.startsWith('item/') && !atlas?.nodes.some(node => node.id === id.slice(5) && node.type === 'question');
           setMenu(''); location.hash = record ? `map/${id.slice(5)}` : id;
           if (record) { setPanel('details'); setRight(true); }
         }
       }} />
     </header>
-    <div className="mapDrawer mapLeft" data-open={left}>
-      <button aria-label="Navigation" title="Toggle navigation (Ctrl+Shift+Left)" aria-keyshortcuts="Control+Shift+ArrowLeft" aria-expanded={left} onClick={() => { setLeft(!left); if (narrow()) setRight(false); }}><PanelLeft size={17} aria-hidden="true" /></button>
+    <div className="mapDrawer mapLeft" data-open={left} style={{ '--panel': `${sizes.left.width}px` } as React.CSSProperties}>
+      {left && handle('left')}
+      <button aria-label="Navigation" title={`${left ? 'Hide' : 'Show'} navigation (Ctrl+Shift+Left)`} aria-keyshortcuts="Control+Shift+ArrowLeft" aria-expanded={left} onClick={() => { setLeft(!left); if (narrow()) setRight(false); }}><PanelLeft size={17} aria-hidden="true" /></button>
       <nav aria-label="Navigation" aria-keyshortcuts="Control+ArrowUp Control+ArrowDown" inert={!left}>
       <div className="mapTabs">
         {Object.entries(tabs).map(([id, title]) =>
@@ -435,8 +528,9 @@ export function MapWorkspace() {
         <button key={side} aria-pressed={before === (side === 'Before')} onClick={() => setBefore(side === 'Before')}>{side}</button>)}</div>
         : !design && r.kind !== 'question' && tab !== 'needs' && <span>{tab === 'plan' ? `${page.proven}/${page.outcomes} outcomes verified` : `${page.done}/${page.total} tasks done · ${page.effort === null ? 'Effort unknown' : `~${page.effort}% effort left`}`}</span>}
       <div className="decisionActions">{page.decisions.length > 0 && <a href="#needs/decisions">{page.decisions.length} open decision{page.decisions.length === 1 ? '' : 's'}</a>}
-        <a className="btn" href="#needs/approvals" onClick={() => setRight(false)}>{page.approvedAll ? 'Approved' : 'Review approval'}</a></div>
-    </div>}<article><div className="paper">
+        <a className="btn" href="#needs/approvals" onClick={() => setRight(false)}>{page.approvedAll ? 'View approval' : 'Review map'}</a></div>
+    </div>}<article ref={article}><div className="paper">
+      {page && (full || detail || back?.to === path) && <a className="readingBack" href={back?.to === path ? `#${back.from}` : full ? link(key) : r?.kind === 'question' ? '#needs/decisions' : '#plan'}>← Back</a>}
       {error && <p role="alert">{error} <button onClick={refresh}>Retry</button></p>}
       {page && r && <>
         {page.external.length > 0 && <p role="alert">Review external edits in chat: {page.external.join(', ')}</p>}
@@ -486,8 +580,9 @@ export function MapWorkspace() {
         {page.count > 100 && <div className="heading">{offset > 0 && <a href={`#${tab}/${key ?? ''}/${offset - 100}`}>Previous page</a>}{offset + 100 < page.count && <a href={`#${tab}/${key ?? ''}/${offset + 100}`}>Next page</a>}</div>}
       </>}
     </div></article></main>
-    <div className="mapDrawer mapRight" data-open={right}>
-      <button aria-label="Details, comments, and approval" title="Toggle details, comments, and approval (Ctrl+Shift+Right)" aria-keyshortcuts="Control+Shift+ArrowRight" aria-expanded={right} onClick={() => { setRight(!right); if (narrow()) setLeft(false); }}><PanelRight size={17} aria-hidden="true" /></button>
+    <div className="mapDrawer mapRight" data-open={right} style={{ '--panel': `${sizes.right.width}px` } as React.CSSProperties}>
+      {right && handle('right')}
+      <button aria-label="Details, comments, and approval" title={`${right ? 'Hide' : 'Show'} details, comments, and review (Ctrl+Shift+Right)`} aria-keyshortcuts="Control+Shift+ArrowRight" aria-expanded={right} onClick={() => { setRight(!right); if (narrow()) setLeft(false); }}><PanelRight size={17} aria-hidden="true" /></button>
       {page && <div inert={!right || shown?.tab !== tab || shown.key !== queryKey} className="mapReview">{open === 'details'
         ? <aside aria-label="Details">{panels}{questions}{Facts && !full ? <Details page={page} selected={key} Facts={Facts} fullHref={`#item/${key}/full`} />
           : loaded && <RecordSheet page={page} atlas={atlas!} selected={key} />}</aside>

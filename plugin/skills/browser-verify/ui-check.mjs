@@ -854,7 +854,20 @@ function sort(res, violations, where) {
 // Each export of each changed component file, mounted alone. Resolves to its findings and the files that mounted.
 async function mountAlone(ctx, pool, comps, out) {
   const res = { findings: [], review: [], mounted: new Set() };
-  if (!comps.length) return res;
+  // Each isolated mount needs its own app's styles. A sibling theme can hide small controls.
+  const entries = ctx.graph.files.filter(f => /[\\/]main\.[jt]sx?$/.test(f)).sort((a, b) => b.length - a.length);
+  const owner = file => entries.find(entry => file.startsWith(dirname(entry) + sep));
+  const styles = new Map(entries.map(entry => [entry, [...ctx.graph.imports.get(entry) || []].filter(f => f.endsWith('.css'))]));
+  const entryStyles = new Set([...styles.values()].flat());
+  for (const [entry, files] of Map.groupBy(comps, owner)) {
+    const css = styles.get(entry) || [];
+    const shared = ctx.globalCss.filter(file => !entryStyles.has(file) && (!owner(file) || owner(file) === entry));
+    await mountGroup({ ...ctx, globalCss: [...new Set([...shared, ...css])] }, pool, files, out, res);
+  }
+  return res;
+}
+
+async function mountGroup(ctx, pool, comps, out, res) {
   const targets = comps.map((file) => ({ label: relative(ctx.repo, file), file }));
   try {
     const t = performance.now();
@@ -889,7 +902,6 @@ async function mountAlone(ctx, pool, comps, out) {
       }
     });
   } catch (e) { out.skipped.push(`components: build or load failed (${short(e.message)})`); }
-  return res;
 }
 
 // Import hops from a file up to every file that imports it, directly or not.

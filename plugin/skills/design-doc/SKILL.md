@@ -19,17 +19,17 @@ For a new design, find the map and start with the [three-file example](map-confi
 
 For new maps and maps with a `records/` directory, use `~/.acstack/bin/acstack maps <name> --input -` and the requests in `docs/workflows.md`. Skip only the tracker, YAML, and command instructions in the legacy sections below. Their content rules still apply: the first two paragraphs of [Write the Overview](#write-the-overview), the handoff questions in [Link pages and find gaps](#link-pages-and-find-gaps), and the [Required writing checks](#required-writing-checks).
 
-Write `design` records, one `view` per page. Omit a page the change does not affect. Use one example on every page.
+Write `design` records, one `view` per page. Omit unaffected pages. Carry one example through the design. [Write each record for a reviewer](../map/SKILL.md#write-each-record-for-a-reviewer): put the takeaway in `summary` and the reasoning in `body`. Use these prompts when they explain a choice, never as required headings:
 
 | Page (`view`) | Write | A reviewer can |
 | --- | --- | --- |
 | Overview (`overview`) | One record: today's problem, the change, who benefits, the main cost, what is excluded | Say what they are approving after reading only this |
-| Flows (`flow`, `step`) | One `flow` with its `example`. Two to nine `step` records with `home` set to the flow, `after` for order, `from` and `to` naming components, what it `carries`, the `outcome`, and `exceptions` on each step that can fail | Follow the story from step titles alone, including one failure |
+| Flows (`flow`, `step`) | One `flow` with its `example`. Two to nine `step` records with `home` set to the flow, `after` for order, `from` and `to` naming components, what it `carries`, the `outcome`, and `exceptions` on each step that can fail. Explain why the action happens then, what users see, and how they recover | Follow the story from step titles alone, including one failure |
 | UI mocks (`mock`) | One record per preview, with a `path` naming a standalone HTML file and a `summary` saying what to try. Link it from the flow or the specific step it illustrates | Try the interaction before approving it |
-| Architecture (`architecture`) | One record per component: `role` (`person`, `application`, `component`, `store`, `external-system`), its responsibility in `summary`, and `connections` with a verb-led `label`. Put a part inside its application with `home` | Say which part owns each rule and where it runs |
-| Code structure (`code`) | One record per affected module: full `path`, responsibility in a one-line `summary` (the page lists it beside the path; a `path` ending in `/` describes a folder), `interfaces` with their `results`, `failures`, and `references` to the components and steps it serves | Say which file owns each rule without opening it |
+| Architecture (`architecture`) | One record per component: `role` (`person`, `application`, `component`, `store`, `external-system`), its responsibility in `summary`, and `connections` with a verb-led `label`. Put a part inside its application with `home`. Why does this part own the rule? What happens if it is unavailable? | Say which part owns each rule and where it runs |
+| Code structure (`code`) | One record per affected module: full `path`, responsibility in a one-line `summary` (the page lists it beside the path; a `path` ending in `/` describes a folder), `interfaces` with their `results`, `failures`, and `references` to the components and steps it serves. Explain why the logic belongs here, which callers rely on it, and what a non-obvious name distinguishes | Say which file owns each rule without opening it |
 
-- Give an `application` its `platform` and `technology`, and an `external-system` its `platform` (who provides it). Give a `store` all three plus `place`, and lay out its `tables` (columns with `type`, `key`, `references`) or `objects` (`path`, `format`, `holds`). Explain access separately from hosting
+- Give an `application` its `platform` and `technology`, and an `external-system` its `platform` (who provides it). Give a `store` all three plus `place`, and lay out its `tables` (columns with `type`, `key`, `references`) or `objects` (`path`, `format`, `holds`). Explain what must persist, for how long, and who can read or change it. Say why this location and this technology fit those needs, including any trade-off. Hosting alone does not establish access
 - Declare a connection once, on the component that acts. Its reverse is a second connection. Nesting already connects a part to its application
 - Mark what differs from today with `change` (`added`, `changed`, `removed`). For `changed`, say in `before` what it does today
 - Name every record that has a `change` in the `implements` of the task that makes the change. A task that names its whole or one of its parts does not count
@@ -50,7 +50,7 @@ Set `ui: true` on each design record that changes the interface. Put shared mock
 1. Follow the project's design system and the `browser-verify` UI rules. Default to a realistic, interactive screen. Use a labeled wireframe when requested or when the reviewer wants to settle layout first. Ask only when the choice affects what the reviewer can decide.
 2. Keep one `mocks/` folder beside `records/` in the map. Copy the necessary components, tokens, and local assets there, with their usage rules and rebuild command. Use synthetic data and local state. Leave out credentials, live services, analytics, and links to the checkout.
 3. Bundle each screen (including React if used) into one offline HTML file directly in `mocks/`. Use letters, digits, `_`, or `-` before `.html`, UTF-8, at most 1 MiB. Inline scripts, CSS, and assets. Open Designer is optional: use its standalone export if the project already uses it. Reviewers need only a browser.
-4. Try the path from **Flows** through **Try UI**, including failure and recovery, keyboard use, and a narrow screen. The file check cannot tell whether a button works. Have the reviewer compare the interaction with the proposal before implementation.
+4. Try the path from **Flows** through **Try preview**, including failure and recovery, keyboard use, and a narrow screen. The file check cannot tell whether a button works. Have the reviewer compare the interaction with the proposal before implementation.
 5. A declared UI change needs a preview unless the reviewer explicitly chooses **Skip this UI preview** and records why. In chat, use `{"op":"waive","id":"S2","reason":"Only the existing label changes","explicit":true}` only with that consent. A waiver does not approve anything. Recheck approval after changing the screen or its preview.
 
 ### Example: resume exports after the last saved batch
@@ -58,13 +58,14 @@ Set `ui: true` on each design record that changes the interface. Put shared mock
 ```json
 [{"kind":"design","view":"overview","id":"D","title":"Resume interrupted exports",
   "summary":"Exports continue after the last batch the warehouse saved. Today they restart at row one and can duplicate orders.",
-  "body":"Cost: the warehouse stores a receipt with every batch."},
+  "body":"Cost: the warehouse keeps one receipt per export."},
  {"kind":"design","view":"architecture","id":"W","role":"application","title":"Export worker",
   "summary":"Chooses the next batch and never advances without a receipt.","platform":"Fly.io","technology":"Node.js",
-  "change":"changed","before":"Restarts every export at row one.",
+  "change":"changed","before":"Restarts every export at row one.","body":"The worker can restart on another machine. It asks the warehouse what was saved because the last response may have been lost.",
   "connections":[{"to":"DB","label":"Asks for the last receipt, then saves numbered batches"}]},
  {"kind":"design","view":"architecture","id":"DB","role":"store","title":"Warehouse database",
-  "summary":"Keeps the orders and one receipt per saved batch.","platform":"Supabase","technology":"Postgres","place":"Schema public",
+  "summary":"Keeps the orders and the last saved batch number for each export.","platform":"Supabase","technology":"Postgres","place":"Schema public",
+  "body":"The orders already live in this Supabase database. Keeping receipts beside them lets Postgres save both in one transaction. A separate cache could report batch 6 saved after the orders rolled back. Only the worker can read or update receipts. Each batch replaces the previous number, so we cannot reconstruct every retry.",
   "tables":[{"name":"export_receipts","columns":[{"name":"export_id","type":"uuid","key":"primary"},{"name":"batch","type":"integer"}]}]},
  {"kind":"design","view":"flow","id":"F","title":"Resume an export","example":"A shop loses its connection after batch 6 of 10."},
  {"kind":"design","view":"step","id":"S1","home":"F","title":"Ask which batch arrived last","from":"W","to":"DB",
@@ -72,9 +73,8 @@ Set `ui: true` on each design record that changes the interface. Put shared mock
  {"kind":"design","view":"step","id":"S2","home":"F","after":["S1"],"title":"Send batches 7 to 10","from":"W","to":"DB",
   "carries":"Orders 601 to 1,000 under the original export ID","outcome":"All 1,000 orders are saved once."},
  {"kind":"design","view":"code","id":"C","title":"Resume logic","path":"shop/src/export/worker.ts","references":["W","S2"],
-  "summary":"Chooses the next batch from the last receipt.","failures":"Reports the batch it stopped at when the connection drops."},
- {"kind":"task","id":"T1","title":"Resume from the last receipt","implements":["W"],
-  "check":"Stop an export after batch 6, restart it, and count 1,000 orders saved once."}]
+  "summary":"Chooses the next batch from the last receipt.","failures":"Reports the batch it stopped at when the connection drops.","body":"Manual and scheduled retries both enter the worker. Putting the rule in the retry button would miss scheduled runs. We call the value lastSavedBatch because the last batch sent may never have arrived."},
+ {"kind":"task","id":"T1","title":"Resume from the last receipt","implements":["W"],"check":"Stop an export after batch 6, restart it, and count 1,000 orders saved once."}]
 ```
 
 Send these as `items` in a `create` or `edit` request. Then send `{"op":"check"}` and fix every gap it lists. A gap blocks approval. If one needs a decision or evidence, add a `question` and call the design a draft.

@@ -22,6 +22,17 @@ Use record maps for new work. Read `docs/workflows.md` for request examples. Con
 2. Use `question` with `affects` for decisions, `investigation` for research, and `responsibility` for who should answer. Ask only for user decisions. [Make each decision stand alone](../design-doc/SKILL.md#make-each-decision-stand-alone): give a concrete scenario, compare consequences, and recommend a choice when justified. Record governing `rules` where they apply. Confirm overlapping scope before comparing other maps.
 3. Use `design-doc` when the change affects a user interface, shared behavior, component boundaries, or data flow. For UI changes, declare `ui: true` and link the interactive mock before seeking approval. Include only the pages it affects, each meeting that skill's bar. A task-only map needs no design. Give ready work to `implement`. For direct edits, inspect each changed record and affected links before submitting the literal action `"accept-edits"`. Never treat edited text as approval. Use `archive` after integration.
 
+### Write each record for a reviewer
+
+Apply [writing](../writing/SKILL.md) at every level. A reviewer may arrive directly from a diagram or search result.
+
+- Give the item a literal `title`. In `summary`, say what it does and why it matters. Keep the main consequence or risk visible without opening the details.
+- Use `body` for the explanation someone would otherwise have to ask for. Start with the answer, group reasons by the question they answer, and illustrate surprising behavior with the map's example. Leave facts in their structured fields and link supporting decisions. Omit the body when it adds nothing.
+- For an outcome or task, describe the observable difference and how the `check` proves it. Explain a surprising dependency or division of work where it affects delivery.
+- For a decision, distinguish the current answer from earlier alternatives. Explain what follows from the answer on the affected records. Keep the answer itself in the review history.
+
+Before sharing, read just the titles and summaries in order. Can a newcomer tell what will change? Open one item in isolation. Can they explain why it works this way, what could go wrong, and what remains undecided?
+
 Skip the legacy sections below for record maps. For a legacy map, preserve its tracker and history. Offer a preview before any conversion. Never switch trackers silently.
 
 ## Legacy tracker

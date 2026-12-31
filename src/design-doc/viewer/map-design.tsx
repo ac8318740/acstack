@@ -23,7 +23,7 @@ export type DesignPage = {
   sides?: true;
   lead: (page: Page) => string | undefined;
   Figure: (props: { page: Page; selected?: string; select: Select }) => ReactNode;
-  Facts?: (props: { page: Page; record: Design }) => ReactNode;
+  Facts?: (props: { page: Page; record: Design; compact: boolean }) => ReactNode;
 };
 
 export const words = (value: string) => value[0].toUpperCase() + value.slice(1).replace('-', ' ');
@@ -39,7 +39,7 @@ const title = (page: Page, id?: string) => page.figure.find(f => f.record.id ===
 export function Prose({ children }: { children?: string }) {
   return children ? <div className="markdown"><SidebarMarkdown hideImages>{children}</SidebarMarkdown></div> : null;
 }
-/** "Added", "Changed", or "Removed" in words and colour; nothing for a record that stays as it is. */
+/** "Added", "Changed", or "Removed" in words and color; nothing for a record that stays as it is. */
 export function Change({ value }: { value?: Design['change'] }) {
   return value ? <span className="change" data-change={value}>{words(value)}</span> : null;
 }
@@ -92,7 +92,7 @@ export function Rows({ rows }: { rows: [string, ReactNode][] }) {
   const filled = rows.filter(([, value]) => value);
   return filled.length ? <dl>{filled.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl> : null;
 }
-/** A table whose first column names each row; a row with one cell is a heading across the table. On a narrow page each row stacks into labelled lines. */
+/** A table whose first column names each row; a row with one cell is a heading across the table. On a narrow page each row stacks into labeled lines. */
 export function Table({ columns, rows }: { columns: string[]; rows: ReactNode[][] }) {
   return <div className="tableScroll"><table className="designTable">
     <thead><tr>{columns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
@@ -109,21 +109,25 @@ export function Refs({ title, page, links = [] }: { title: string; page: Page; l
 }
 
 const kinds = { overview: 'section', flow: 'flow', step: 'step', mock: 'UI mock', architecture: 'component', code: 'file' };
-/** Everything recorded about the selected record: what all records share, then its page's `Facts`. Nothing when `selected` is not a design record. */
+/** The inspector keeps the summary, review gaps, and related records. Full details adds the rationale and technical facts. */
 export function Details({ page, selected, Facts, Title = 'h2', fullHref }: { page: Page; selected?: string; Facts: NonNullable<DesignPage['Facts']>; /** `h1` when the details are the page itself. */ Title?: 'h1' | 'h2';
-  /** Where the record has the whole page; the top line then ends in a link to it. */ fullHref?: string }) {
+  /** In the inspector, link to the body instead of squeezing it into the drawer. */ fullHref?: string }) {
   const shown = page.figure.find(({ record }) => record.id === selected);
   if (!shown) return null;
   const r = shown.record;
   return <section className="designDetails" aria-label={r.title}>
     <div className="eyebrow"><span>{words((r.view === 'architecture' && r.role) || kinds[r.view])}{r.change && <> · <Change value={r.change} /></>} · {shown.approved ? 'Approved' : 'Awaiting approval'}</span>
-      {fullHref && <a className="openFull" href={fullHref} aria-label="Open full page" title="Open full page"><Maximize2 size={14} aria-hidden="true" /></a>}</div>
+    </div>
     <Title>{r.title}</Title>
     {r.summary && <p>{r.summary}</p>}
-    <Prose>{r.body}</Prose>
-    {r.before && <><h3>Today</h3><p>{r.before}</p></>}
+    {fullHref ? <a className="openFull" href={fullHref}>View full details</a> : <>
+      <Prose>{r.body}</Prose>
+      {r.before && <><h3>Today</h3><p>{r.before}</p></>}
+    </>}
     <MockLinks page={page} record={r} />
-    <Facts page={page} record={r} />
+    <Facts page={page} record={r} compact={Boolean(fullHref)} />
+    {!fullHref && page.questions?.length > 0 && page.selected.record.id === r.id && <><h3>Decisions</h3>
+      <ul>{page.questions.map(({ record }) => <li key={record.id}><a href={`#item/${record.id}`}>{record.title}</a></li>)}</ul></>}
     {shown.gaps.length > 0 && <><h3>Missing before approval</h3><ul>{shown.gaps.map(gap => <li key={gap}>{gap.slice(gap.indexOf(': ') + 2)}</li>)}</ul></>}
   </section>;
 }
@@ -132,7 +136,7 @@ function MockLinks({ page, record }: { page: Page; record: Design }) {
   if (page.before || !record.references) return null;
   const flow = record.view === 'step' && page.figure.find(f => f.record.id === record.home)?.record;
   return every(page, 'mock').filter(m => record.references!.includes(m.id) && !(flow && flow.references?.includes(m.id))).map(m =>
-    <a className="tryMock" key={m.id} href={`#item/${m.id}`}>Try UI: {m.title}</a>);
+    <a className="tryMock" key={m.id} href={`#item/${m.id}`}>Try preview: {m.title}</a>);
 }
 
 export const mocks: DesignPage = {
@@ -227,10 +231,14 @@ export const flows: DesignPage = {
       </Frame>;
     })}</>;
   },
-  Facts({ page, record: r }) {
+  Facts({ page, record: r, compact }) {
+    if (r.view === 'flow') return <>
+      {!compact && r.example && <p>Example: {r.example}</p>}
+      <Refs title="Steps" page={page} links={stepsOf(page, r.id).map(({ id }) => ({ id }))} />
+    </>;
     return r.view === 'step' && <>
       <Rows rows={[['From', r.from && <Ref page={page} id={r.from} />], ['To', r.to && <Ref page={page} id={r.to} />],
-        ['Carries', r.carries], ['Result', r.outcome], ['If it fails', r.exceptions]]} />
+        ['Carries', !compact && r.carries], ['Result', !compact && r.outcome], ['If it fails', !compact && r.exceptions]]} />
       <Refs title="Happens after" page={page} links={r.after?.map(id => ({ id }))} />
     </>;
   },
@@ -297,12 +305,14 @@ export const code: DesignPage = {
       </div>}
       <Table columns={['Path', 'Change', 'Responsibility']} rows={rows(root, 0)} /></Frame>;
   },
-  Facts({ page, record: r }) {
+  Facts({ page, record: r, compact }) {
     return r.view === 'code' && <>
-      <Rows rows={[['Path', r.path && <code>{r.path}</code>], ['If it fails', r.failures]]} />
-      {r.interfaces && <h3>Interface</h3>}
-      {r.interfaces?.map(i => <div key={i.signature}><p><code>{i.signature}</code>{i.existing && ' (unchanged)'}</p>
-        {i.results && <Table columns={['Result', 'When']} rows={i.results.map(o => [o.result, o.when])} />}</div>)}
+      {!compact && <>
+        <Rows rows={[['Path', r.path && <code>{r.path}</code>], ['If it fails', r.failures]]} />
+        {Boolean(r.interfaces?.length) && <h3>Interface</h3>}
+        {r.interfaces?.map(i => <div key={i.signature}><p><code>{i.signature}</code>{i.existing && ' (unchanged)'}</p>
+          {i.results && <Table columns={['Result', 'When']} rows={i.results.map(o => [o.result, o.when])} />}</div>)}
+      </>}
       <Refs title="Uses" page={page} links={r.uses?.map(u => ({ id: u.to, after: u.label }))} />
       <Refs title="Used by" page={page} links={every(page, 'code').flatMap(o => (o.uses ?? []).filter(u => u.to === r.id).map(u => ({ id: o.id, after: u.label })))} />
       <Refs title="Part of" page={page} links={r.references?.map(id => ({ id }))} />

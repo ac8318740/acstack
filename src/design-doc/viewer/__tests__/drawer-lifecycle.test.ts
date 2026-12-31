@@ -6,7 +6,7 @@ import { DesignApproval, DesignApprovalProvider, ElementLock, useBlockerNavigati
 import { pack, usePackRevision, useReviewAnnotations } from '../pack.js';
 import { DesignQuestions, useQuestionCounts } from '../design-questions.js';
 import type { DesignAnswer } from '../../review.js';
-import { Decision } from '../map-workspace.js';
+import { Decision, MapWorkspace } from '../map-workspace.js';
 import { Frame } from '../map-design.js';
 import { MermaidDiagram } from '../sidebar-markdown.js';
 
@@ -57,6 +57,7 @@ class Host {
   removeEventListener() {}
   focus = vi.fn();
   scrollIntoView = vi.fn();
+  scrollTo = vi.fn();
   animate = vi.fn<(frames: Keyframe[], options: KeyframeAnimationOptions) => void>();
   getAnimations = vi.fn<() => { cancel: () => void }[]>(() => []);
   get parentElement() { return this.parentNode; }
@@ -102,6 +103,53 @@ it('expands the canvas within the tab without requesting device fullscreen', () 
   act(() => root.unmount());
 });
 
+it('shows the decision and returns to the selected step and reading position', async () => {
+  const { container, root } = mount();
+  const events = new EventTarget();
+  vi.stubGlobal('addEventListener', events.addEventListener.bind(events));
+  vi.stubGlobal('removeEventListener', events.removeEventListener.bind(events));
+  vi.stubGlobal('innerWidth', 1360);
+  vi.stubGlobal('location', { hash: '#item/S' });
+  const step = { record: { id: 'S', view: 'step', home: 'F', kind: 'design', title: 'Upload' }, gaps: [] };
+  const decision = { record: { id: 'Q', kind: 'question', title: 'Retry?', body: 'Compare the options' }, gaps: [], verified: true, review: { answers: ['Once'] } };
+  const mock = { record: { id: 'M', kind: 'design', view: 'mock', title: 'Preview' }, gaps: [] };
+  vi.stubGlobal('fetch', () => Promise.resolve({ ok: true, json: () => ({
+    views: ['flow'], revision: 'v1', items: [], issues: [], threads: [], external: [], links: [], decisions: [], objective: { title: 'Export' },
+    ...(location.hash === '#item/M/full' ? { selected: mock, questions: [], figure: [mock] } : location.hash === '#item/S' ? { selected: step, questions: [decision], figure: [step] } : { selected: decision, questions: [], figure: [] }),
+  }) }));
+  await act(() => Promise.resolve(root.render(createElement(MapWorkspace))));
+  const edge = all(container).find(n => n.attributes['aria-label'] === 'Navigation width')!;
+  const key = (key: string) => act(() => handlers(edge).onKeyDown!({ key, preventDefault: vi.fn(), stopPropagation: vi.fn() }));
+  key('ArrowRight');
+  expect(edge.attributes['aria-valuenow']).toBe('268');
+  key('Enter');
+  expect(edge.attributes['aria-valuenow']).toBe('248');
+  const article = () => all(container).find(n => n.tagName === 'ARTICLE')!;
+  Object.assign(article(), { scrollTop: 145, scrollLeft: 0 });
+  const navigate = async (hash: string) => { location.hash = hash.startsWith('#') ? hash : `#${hash}`; await act(() => { events.dispatchEvent(new Event('hashchange')); return Promise.resolve(); }); };
+  expect(all(container).some(n => n.attributes.href === '#item/Q')).toBe(true);
+  const text = (host: Host) => all(host).map(n => n.nodeValue ?? n.textContent).join('');
+  expect(text(container)).not.toContain('Compare the options');
+  await navigate('#item/Q');
+  expect(text(article())).toContain('Compare the options');
+  const back = all(article()).find(n => n.attributes.class === 'readingBack')!;
+  expect(back.attributes.href).toBe('#item/S');
+  await navigate(back.attributes.href);
+  expect(article().scrollTo).toHaveBeenLastCalledWith({ top: 145, left: 0 });
+  vi.stubGlobal('innerWidth', 600);
+  const question = all(container).find(n => n.attributes.class === 'decisionLink')!;
+  act(() => handlers(question).onClick!({ preventDefault: vi.fn(), stopPropagation: vi.fn() }));
+  await navigate(location.hash);
+  act(() => handlers(all(article()).find(n => n.textContent === 'Return to approval')!).onClick!());
+  await navigate(location.hash);
+  expect(all(container).find(n => n.textContent === 'Review')?.attributes['aria-pressed']).toBe('true');
+  expect(all(container).find(n => n.attributes['aria-label'] === 'Details, comments, and approval')?.attributes['aria-expanded']).toBe('true');
+  await navigate('#map/M');
+  await navigate('#item/M/full');
+  expect(all(article()).find(n => n.attributes.class === 'readingBack')?.attributes.href).toBe('#map/M');
+  act(() => root.unmount());
+});
+
 it('saves an inline decision without approval and keeps the draft on a stale write', async () => {
   const { container, root } = mount();
   const refresh = vi.fn();
@@ -111,11 +159,13 @@ it('saves an inline decision without approval and keeps the draft on a stale wri
   act(() => root.render(createElement(Decision, props)));
   const status = () => all(container).find(n => n.attributes.role === 'status');
   expect(status()).toBeUndefined();
-  const row = { ...props.row, review: { answers: ['Once'] } } as typeof props.row;
+  const row = { ...props.row, record: { ...props.row.record, summary: 'Consider the cost' }, review: { answers: ['Never', 'Once'] } } as typeof props.row;
   act(() => root.render(createElement(Decision, { ...props, row })));
   expect(status()?.textContent).toContain('changed since you answered');
   act(() => root.render(createElement(Decision, { ...props, row: { ...row, verified: true } })));
   expect(status()).toBeUndefined();
+  const text = all(container).map(n => n.nodeValue ?? n.textContent).join('');
+  expect(text).toMatch(/Your answer.*Once.*Consider the cost.*Earlier answers.*Never/);
   act(() => root.render(createElement(Decision, props)));
   const details = all(container).find(n => n.tagName === 'DETAILS')!;
   expect(details.attributes.open).toBeUndefined();
