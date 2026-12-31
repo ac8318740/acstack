@@ -63,7 +63,7 @@ export async function blockReason(repo, files) {
     'Judge each review item: fix it only if that clearly improves the UI. ' +
     'If a finding is a false positive, offer to file it at https://github.com/ac8318740/acstack/issues (public: ' +
     'ask first, and include only a minimal made-up reproduction, no names, paths, or code from this project). ' +
-    `This will not block again for these changes.\n${JSON.stringify({ findings: r.findings, review: r.review }, null, 1)}`;
+    `This will not block again for these changes.\n${JSON.stringify({ ...(r.notChecked && { notChecked: r.notChecked, skipped: r.skipped }), findings: r.findings, review: r.review }, null, 1)}`;
 }
 
 /**

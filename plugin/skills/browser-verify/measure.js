@@ -648,6 +648,69 @@
     return v;
   }
 
+  // Controls slightly off centre, whatever their tags: a row between two lines with uneven space above and below
+  // (up to 4px off; more is a heading set closer to its content), or a control beside a one-line text field (up to 8px). Either can be deliberate, so both are for a judge.
+  function offCentre(els) {
+    const v = [];
+    const add = (el, actual, expected) => v.push({ rule: 'misaligned', judge: true, selector: cssPath(el), actual, expected });
+    const slip = (d, max) => Math.abs(d) > 1 && Math.abs(d) <= max;
+    const TEXTBOX = `${FIELD},[contenteditable]:not([contenteditable=false])`;
+    const controls = els.filter((el) => el.matches(`${TEXTBOX},${MENU},button:not([role=tab]),[role=button]`) && getComputedStyle(el).position !== 'absolute')
+      .map((el) => ({ el, r: el.getBoundingClientRect() })).filter(({ r }) => r.height >= 16 && r.height <= 56);
+    if (!controls.length) return v;
+    const mid = (r) => (r.top + r.bottom) / 2;
+    const level = (a, b) => a.top < b.bottom && b.top < a.bottom;
+    /** Ancestors of el low enough to hold one row of controls, nearest first. */
+    const bandsOf = (el) => { const out = []; for (let n = el.parentElement; n && n !== document.body && n.getBoundingClientRect().height <= 88; n = n.parentElement) out.push(n); return out; };
+
+    const oneLineField = ({ el, r }) => {
+      if (!el.matches(TEXTBOX)) return false;
+      const s = getComputedStyle(el);
+      const text = r.height - px(s.paddingTop) - px(s.paddingBottom) - px(s.borderTopWidth) - px(s.borderBottomWidth);
+      return text < 2 * (parseFloat(s.lineHeight) || 1.2 * parseFloat(s.fontSize)); // else grown to several lines
+    };
+    const fields = controls.filter(oneLineField);
+    for (const field of fields) {
+      const { el, r } = field;
+      const beside = (o) => o.el !== el && level(o.r, r) && (o.r.left >= r.right - 1 || o.r.right <= r.left + 1) && o.r.height > 0.6 * r.height; // not a stepper's half
+      const row = bandsOf(el).find((n) => controls.some((o) => beside(o) && n.contains(o.el)));
+      for (const o of row ? controls.filter((x) => beside(x) && row.contains(x.el)) : []) {
+        if (o.el.matches(TEXTBOX) && fields.indexOf(o) < fields.indexOf(field)) continue; // a pair already compared, or a field of several lines
+        const d = px(mid(o.r) - mid(r));
+        if (slip(d, 8)) add(o.el, `centre ${Math.abs(d)}px ${d > 0 ? 'lower' : 'higher'} than the one-line field beside it`, `the centre line of ${cssPath(el)}`);
+      }
+    }
+
+    // Horizontal lines: drawn borders of wide boxes.
+    const lines = els.flatMap((el) => {
+      const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+      if (r.width < 48 || el.matches(INTERACTIVE)) return [];
+      return ['Top', 'Bottom'].flatMap((side) => {
+        const w = px(s[`border${side}Width`]);
+        if (!w || s[`border${side}Style`] === 'none' || rgba(s[`border${side}Color`])[3] === 0) return [];
+        const top = side === 'Top' ? r.top : r.bottom - w;
+        return [{ top, bottom: top + w, left: r.left, right: r.right }];
+      });
+    });
+    const judged = new Set();
+    for (const { el } of controls) for (const band of bandsOf(el)) {
+      const b = band.getBoundingClientRect();
+      const across = lines.filter((l) => l.left <= b.left + 1 && l.right >= b.right - 1);
+      const above = across.find((l) => l.bottom >= b.top - 1 && l.top <= b.top + 1); const below = across.find((l) => l.top <= b.bottom + 1 && l.bottom >= b.bottom - 1);
+      if (!above || !below || above === below) continue;
+      const inside = controls.filter((c) => band.contains(c.el));
+      const tall = inside.reduce((x, c) => (c.r.height > x.r.height ? c : x));
+      if (judged.has(tall.el)) break;
+      judged.add(tall.el);
+      const pieces = [...inside.map((c) => c.r), ...els.filter((x) => band.contains(x) && ownText(x)).flatMap(textRects)];
+      if (!pieces.every((p) => pieces.every((q) => level(p, q)))) break; // more than one row
+      const [over, under] = [px(tall.r.top - above.bottom), px(below.top - tall.r.bottom)];
+      if (over > 1 && under > 1 && slip((over - under) / 2, 4)) add(band, `${over}px above and ${under}px below its row of controls`, 'equal space between the lines above and below');
+      break;
+    }
+    return v;
+  }
+
   // Wrapped toolbars: a last item left alone on its line, room held by an invisible slot, and neighbours centred between lines.
   function wrapChecks(els) {
     const v = [];
@@ -1165,7 +1228,7 @@
     }
 
     v.push(...buttonSizes(els, new Set(v.filter((x) => x.rule === 'sibling-height').map((x) => x.selector))));
-    v.push(...hostRhythm(els, opts), ...stackedToolbars(els), ...highlights(els), ...iconChecks(els), ...scrollbars(els), ...groupAlign(els), ...wrapChecks(els), ...labelInsets(els), ...columnInsets(els));
+    v.push(...hostRhythm(els, opts), ...stackedToolbars(els), ...highlights(els), ...iconChecks(els), ...scrollbars(els), ...groupAlign(els), ...offCentre(els), ...wrapChecks(els), ...labelInsets(els), ...columnInsets(els));
 
     // 5. Wrapping. A lone last-line word is a copy problem. Wrapped text that stops short of a wider element
     // starting at its left edge, with nothing beside it, is held narrow by a width cap.

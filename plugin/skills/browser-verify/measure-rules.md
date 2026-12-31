@@ -27,7 +27,7 @@ What each `measure.js` rule reports. [SKILL.md](SKILL.md#on-a-running-page) expl
 | `scrollbar-hover` | A style rule that changes a scrollbar's width, height, thumb border, or `scrollbar-width` on hover, for a scroll container in scope |
 | `straddle` | A control that the border of a neighbouring box runs through, such as a toolbar button half over the edge of the panel below it. Marked `judge: true`, since a badge may sit on a corner on purpose |
 | `uneven-gap` | Three or more same-role siblings in one row or column with unequal gaps |
-| `misaligned` | Side-by-side same-role siblings where one sits up to 8px off the top, centre, or bottom line the others share, or stacked rows (such as a navigation group) where one row's leading icon sits up to 8px off the others' |
+| `misaligned` | Side-by-side same-role siblings where one sits up to 8px off the top, centre, or bottom line the others share, or stacked rows (such as a navigation group) where one row's leading icon sits up to 8px off the others'. For `review`: a one-row band of controls between two lines that sits up to 4px off the middle, or a control up to 8px off the centre of the one-line text field beside it |
 | `overlap`, `clipped` | Text drawn over other text, or cut off by its own box (ellipsis and line clamps are exempt). Text hidden under an opaque layer it is not part of, such as a sheet over the page, is not overlap |
 | `text-overflow` | Text that spills past the edge of its own painted box (a keycap, badge, or chip squeezed narrower than its text) |
 | `lone-word` | A wrapped text block whose last line holds one word; rewrite the copy, and change the font size only as a fallback |
