@@ -13,8 +13,27 @@
 .mapWorkspace { --edge-width: 32px; display: grid; height: 100dvh; grid-template: var(--bar) minmax(0, 1fr) / auto minmax(0, 1fr) auto; }
 .shell.mapWorkspace > main { grid-column: 2; }
 .mapDrawer { position: relative; grid-row: 2; width: var(--edge-width); overflow: clip; background: var(--wash); }
-.mapLeft { --panel: var(--rail); grid-column: 1; border-right: var(--line); }
-.mapRight { --panel: 400px; grid-column: 3; justify-self: end; border-left: var(--line); }
+.mapLeft { grid-column: 1; border-right: var(--line); }
+.mapRight { grid-column: 3; justify-self: end; border-left: var(--line); }
+.mapResize { position: absolute; inset-block: 0; margin-block: auto; width: var(--l); height: 48px; cursor: col-resize; touch-action: none; z-index: var(--layer-menu); }
+.mapLeft .mapResize { right: 0; }
+.mapRight .mapResize { left: 0; }
+.mapResize::before, .mapResize::after { content: ''; position: absolute; inset-block: 0; width: var(--s); }
+.mapResize::before { inset-block: -100dvh; }
+.mapLeft .mapResize::before, .mapLeft .mapResize::after { right: 0; }
+.mapResize:is(:hover, :focus-visible, :active)::after { background: var(--focus); }
+.mapWorkspace .mapLeft nav { scrollbar-gutter: stable; }
+.mapWorkspace:has(.mapResize:active) .mapDrawer { transition: none; user-select: none; }
+.mapWorkspace .mapTabs { overflow-x: auto; }
+.mapWorkspace .markdown :is(th, td) { min-width: 9ch; white-space: normal; overflow-wrap: break-word; word-break: normal; text-wrap: pretty; }
+.mapWorkspace .readingBack, .mapWorkspace .decisionLink, .designDetails .openFull { display: block; color: var(--focus); text-decoration: underline; text-underline-offset: 3px; }
+.readingBack { margin-bottom: var(--pad); width: fit-content; }
+.decisionLink { padding-block: var(--m); border-bottom: var(--line); }
+.decisionLink small { display: block; color: var(--secondary); }
+.decisionLink + .designDetails { margin-top: var(--pad); }
+.mapWorkspace .paper:has(> .readingBack) { max-width: 88ch; }
+.mapWorkspace .decisionCard details ol { padding-left: var(--l); }
+.mapWorkspace .decisionCard .markdown :is(p, li) { text-wrap: pretty; }
 .mapDrawer[data-open=true] { width: min(var(--panel), 100vw - var(--edge-width)); }
 .mapDrawer > button { position: absolute; top: 0; left: 0; z-index: var(--layer-menu); display: grid; place-items: center; width: calc(var(--edge-width) - 1px); height: 48px; color: var(--body); outline-offset: -2px; }
 .mapRight > button { left: auto; right: 0; }
@@ -635,9 +654,7 @@
 .mapWorkspace aside textarea { margin: var(--space-6) 0 0; font-weight: 400; resize: vertical; }
 .mapWorkspace aside textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
 .reviewState { color: var(--secondary); font-size: var(--size-sm); }
-.designDetails .openFull { flex: none; display: grid; place-items: center; width: var(--l); height: var(--l); }
-.designDetails .openFull svg { color: var(--focus); }
-.designDetails .openFull:hover { background: var(--tint); }
+.designDetails .openFull { margin-block: var(--m); }
 .reviewState b { margin-right: var(--s); color: var(--ink); }
 .reviewState[data-approved] b { color: var(--ok); }
 .reviewBlocker { padding: var(--s) var(--m); background: var(--tint); font-size: var(--size-sm); }
@@ -661,10 +678,6 @@
 .decisionLinks a { display: inline-block; min-height: var(--l); color: var(--focus); text-decoration: underline; text-underline-offset: 3px; }
 .mapWorkspace .decisionCard label { display: block; font-weight: 600; margin-top: var(--l); }
 .mapWorkspace .decisionCard textarea { margin-block: var(--s); resize: vertical; font-weight: 400; background: var(--bg); color: inherit; }
-.mapWorkspace aside .decisionCard { margin: var(--pad) 0; padding-bottom: var(--pad); border-bottom: var(--line); }
-.mapWorkspace aside .decisionCard + .decisionCard { padding-top: 0; border-top: 0; }
-.mapWorkspace aside .decisionCard h2 { font-size: var(--size-lg); }
-.mapWorkspace aside .decisionCard .decisionActions .btn { margin: 0; }
 .approvalFooter { display: grid; gap: var(--s); margin-top: var(--l); }
 .decisionCard .answerText { white-space: pre-wrap; overflow-wrap: anywhere; }
 .mockPreview { margin-inline: 0; }
@@ -708,7 +721,7 @@
 .roleKey { font-size: var(--size-xs); gap: var(--space-4) var(--pad); }
 .react-flow:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 /* Drawer tab lines run to the drawer's edge line, as the page bar's line does from the other side. */
-.mapWorkspace nav .mapTabs { margin-inline: calc(-1 * var(--s)); padding: 0 var(--s) 0 var(--edge-width); }
+.mapWorkspace nav .mapTabs { margin-inline: calc(-1 * var(--s)); padding: 0 0 0 var(--edge-width); }
 .mapWorkspace aside .mapTabs { margin-inline: calc(-1 * var(--pad)); padding: 0 var(--edge-width) 0 var(--pad); }
 /* The page bar and the drawer tabs beside it read as one strip, so they share a text size. */
 .pageBar, .pageBar .sides button { font-size: var(--size-md); }

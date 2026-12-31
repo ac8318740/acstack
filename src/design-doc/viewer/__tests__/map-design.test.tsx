@@ -1,6 +1,9 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { architecture } from '../map-architecture.js';
 import { code, codeTree, Details, flows, mocks, only, overview, type Page } from '../map-design.js';
+
+vi.mock('../pack.js', () => ({ pack: {} }));
 
 const part = (id: string, extra = {}) => ({ id, kind: 'design', view: 'architecture', title: id, ...extra });
 const step = (id: string, from: string, to: string, after?: string[]) => ({ id, kind: 'design', view: 'step', home: 'F', title: id, from, to, after });
@@ -16,6 +19,36 @@ const page = { name: 'demo', decisions: [{ id: 'Q', title: 'Pause or retry?' }],
 const draw = (Figure: typeof flows.Figure, selected?: string) => renderToStaticMarkup(<Figure page={page} selected={selected} select={() => {}} />);
 const rows = (html: string) => html.split('<tbody>')[1].split('</tr>').slice(0, -1);
 
+it('keeps the summary in the inspector and reserves the body for the reading page', () => {
+  const data = { ...page, figure: page.figure.map(row => ({ ...row, record: { ...row.record, summary: 'Overview text', body: 'Long explanation' } })) };
+  const render = (fullHref?: string) => renderToStaticMarkup(<Details page={data} selected="A" Facts={code.Facts!} fullHref={fullHref} />);
+  const drawer = render('#item/A/full');
+  expect(drawer).toContain('Overview text');
+  expect(drawer).toContain('href="#item/A/full"');
+  expect(drawer).not.toContain('Long explanation');
+  expect(render()).toContain('Long explanation');
+});
+
+it('shows the store rationale before the location and technology while keeping the drawer brief', () => {
+  const record = part('Store', { role: 'store', technology: 'Postgres', place: 'Orders schema', body: 'Both writes must succeed together.' });
+  const data = { ...page, figure: [{ record, approved: true, gaps: [] }] } as unknown as Page;
+  const render = (fullHref?: string) => renderToStaticMarkup(<Details page={data} selected="Store" Facts={architecture.Facts!} fullHref={fullHref} />);
+  expect(render('#item/Store/full')).not.toMatch(/Postgres|Orders schema|Both writes/);
+  expect(render()).toMatch(/Both writes.*Postgres.*Orders schema/);
+});
+
+it('offers the same details action with or without extra facts', () => {
+  const data = { ...page, figure: page.figure.map(row => row.record.id === 'Ask'
+    ? { ...row, record: { ...row.record, outcome: 'Ready', exceptions: 'Pause on timeout' } } : row) };
+  const render = (id: string, fullHref?: string) => renderToStaticMarkup(<Details page={data} selected={id} Facts={flows.Facts!} fullHref={fullHref} />);
+  const drawer = render('Ask', '#item/Ask/full');
+  expect(drawer).toContain('View full details');
+  expect(drawer).toContain('href="#item/Shop"');
+  expect(drawer).not.toContain('Pause on timeout');
+  expect(render('Ask')).toContain('Pause on timeout');
+  expect(render('Save', '#item/Save/full')).toContain('View full details');
+});
+
 it('orders steps by what they follow and draws each arrow from sender to receiver', () => {
   const [ask, save, reply, alone] = rows(draw(flows.Figure, 'Save'));
   expect(ask).toContain('>Ask</a>');
@@ -30,7 +63,7 @@ it('links a step to a sandboxed offline preview and back', () => {
   const data = { ...page, preview: '<button>Resume</button>', selected: { record: screen }, figure: [
     ...page.figure.map(row => row.record.id === 'Ask' ? { record: { ...row.record, references: ['M'] } } : row), { record: screen },
   ] } as unknown as Page;
-  expect(renderToStaticMarkup(<flows.Figure page={data} select={() => {}} />)).toContain('href="#item/M">Try UI: Resume screen');
+  expect(renderToStaticMarkup(<flows.Figure page={data} select={() => {}} />)).toContain('href="#item/M">Try preview: Resume screen');
   const html = renderToStaticMarkup(<mocks.Figure page={data} selected="M" select={() => {}} />);
   expect(html).toContain('sandbox="allow-scripts"');
   expect(html).toContain('default-src &#x27;none&#x27;');
@@ -40,8 +73,8 @@ it('links a step to a sandboxed offline preview and back', () => {
   expect(html).not.toContain('Back to');
   const shared = { ...data, figure: data.figure.map(row => row.record.id === 'F' ? { ...row, record: { ...row.record, references: ['M'] } } : row) };
   const flow = renderToStaticMarkup(<flows.Figure page={shared} select={() => {}} />);
-  expect(flow.match(/Try UI: Resume screen/g)).toHaveLength(1);
-  expect(flow.split('</figcaption>')[0]).toContain('Try UI: Resume screen');
+  expect(flow.match(/Try preview: Resume screen/g)).toHaveLength(1);
+  expect(flow.split('</figcaption>')[0]).toContain('Try preview: Resume screen');
 });
 
 it('draws files as a directory tree and lists what uses the selected file', () => {

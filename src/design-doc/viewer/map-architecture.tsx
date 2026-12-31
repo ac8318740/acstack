@@ -46,17 +46,19 @@ export const architecture: DesignPage = {
   sides: true,
   lead: page => `${count(only(page, 'architecture').length, 'component')}. Select one to see where it runs, what it stores, and what it connects to.`,
   Figure: Canvas,
-  Facts({ page, record: r }) {
+  Facts({ page, record: r, compact }) {
     if (r.view !== 'architecture') return null;
     const records = every(page, 'architecture');
     const incoming = records.flatMap(other => (other.connections ?? []).filter(c => c.to === r.id).map(c => ({ ...c, from: other.id })));
     return <>
-      <Rows rows={[['Platform', r.platform], ['Technology', r.technology], ['Place', r.place]]} />
-      {r.tables?.map(table => <div key={table.name}><h3>Table <code>{table.name}</code></h3>
-        {table.summary && <p>{table.summary}</p>}
-        <Table columns={['Column', 'Type', 'Notes']} rows={table.columns.map(c => [<code>{c.name}</code>, `${c.type}${c.nullable ? ', optional' : ''}`,
-          [c.key && 'Primary key', c.references && `Refers to ${c.references}`, c.notes].filter(Boolean).join('. ')])} /></div>)}
-      {r.objects && <><h3>Files</h3><ul>{r.objects.map(o => <li key={o.path}><code>{o.path}</code><br />{o.format}. {o.holds}</li>)}</ul></>}
+      {!compact && <>
+        <Rows rows={[['Platform', r.platform], ['Technology', r.technology], ['Place', r.place]]} />
+        {r.tables?.map(table => <div key={table.name}><h3>Table <code>{table.name}</code></h3>
+          {table.summary && <p>{table.summary}</p>}
+          <Table columns={['Column', 'Type', 'Notes']} rows={table.columns.map(c => [<code>{c.name}</code>, `${c.type}${c.nullable ? ', optional' : ''}`,
+            [c.key && 'Primary key', c.references && `Refers to ${c.references}`, c.notes].filter(Boolean).join('. ')])} /></div>)}
+        {r.objects && <><h3>Files</h3><ul>{r.objects.map(o => <li key={o.path}><code>{o.path}</code><br />{o.format}. {o.holds}</li>)}</ul></>}
+      </>}
       <Refs title="Connections" page={page} links={[
         ...(r.connections ?? []).map(c => ({ id: c.to, before: c.both ? 'Both ways with' : 'To', after: c.label })),
         ...incoming.map(c => ({ id: c.from, before: c.both ? 'Both ways with' : 'From', after: c.label }))]} />

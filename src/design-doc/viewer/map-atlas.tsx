@@ -3,7 +3,7 @@ import type { AlignmentGraph, AlignmentNode } from '../packs.js';
 import { DESIGN_ROOT_GROUP } from '../review-protocol.js';
 import { TYPES } from './element-metadata.js';
 import { GraphCanvas } from './map-architecture.js';
-import { Prose, Rows, type Page, type Select } from './map-design.js';
+import { Rows, type Page, type Select } from './map-design.js';
 
 type Status = NonNullable<AlignmentNode['progress']>[number]['status'];
 type Atlas = { nodes: { id: string; title: string; type: string; summary?: string; status?: Status; state?: string }[]; edges: NonNullable<Page['atlas']>['edges'] };
@@ -125,7 +125,7 @@ function value(v: unknown): ReactNode {
 }
 
 /**
- * Everything the selected card stores: a record's own fields by name, then its outgoing links (this card to another) and its incoming links (another card to this one).
+ * The selected card's summary and links. Expand Record fields to inspect the stored values.
  * A Design page's card has no record, so it shows the question the page answers and a link that opens the page.
  */
 export function RecordSheet({ page, atlas, selected }: { page: Page; atlas: Atlas; selected?: string }) {
@@ -139,7 +139,7 @@ export function RecordSheet({ page, atlas, selected }: { page: Page; atlas: Atla
   // A link reads from the record it starts at: "Needs X" among that record's outgoing links, "X needs this" among the incoming links of the record it reaches.
   // The linked record's type sits at the row's end, since two records of different types can share a title.
   const list = (heading: string, edges: Atlas['edges'], end: 'from' | 'to') => edges.length > 0 && <><h3>{heading}</h3>
-    <ul className="links">{edges.map((e, i) => <li key={i}><div>{end === 'to' && `${e.label} `}<a href={href(e[end])}>{node(e[end])?.title ?? e[end]}</a>{end === 'from' && ` ${e.label.toLowerCase()} this`}</div>
+    <ul className="links">{edges.map((e, i) => <li key={i}><div>{end === 'to' && `${e.label} `}<a href={node(e[end])?.type === 'question' ? `#item/${e[end]}` : href(e[end])}>{node(e[end])?.title ?? e[end]}</a>{end === 'from' && ` ${e.label.toLowerCase()} this`}</div>
       <small>{TYPES[node(e[end])?.type ?? '']}</small></li>)}</ul></>;
   return <section className="designDetails" aria-label={card?.title ?? r.title}>{card ? <>
     <div className="eyebrow">{TYPES.page}</div>
@@ -150,9 +150,11 @@ export function RecordSheet({ page, atlas, selected }: { page: Page; atlas: Atla
     <div className="eyebrow">{TYPES[r.kind === 'design' ? r.view : r.kind]} · {approved ? 'Approved' : 'Awaiting approval'}</div>
     <h2>{r.title}</h2>
     {r.summary && <p>{r.summary}</p>}
-    <Prose>{r.body}</Prose>
-    <Rows rows={[...Object.entries(r).filter(([field]) => !skip.has(field)).map(([field, v]) => [field, value(v)] as [string, ReactNode]),
-      ['state', [verified && 'Verified', owner && `Claimed by ${owner}`].filter(Boolean).join(' · ')]]} />
+    {r.kind === 'design' || r.body ? <a className="openFull" href={`#item/${r.id}/full`}>View full details</a> : null}
+    <Rows rows={[['State', [verified && 'Verified', owner && `Claimed by ${owner}`].filter(Boolean).join(' · ')]]} />
+    <details><summary>Record fields</summary>
+      <Rows rows={Object.entries(r).filter(([field]) => !skip.has(field)).map(([field, v]) => [field, value(v)])} />
+    </details>
   </>}
     {list('Outgoing links', out, 'to')}
     {list('Incoming links', into, 'from')}

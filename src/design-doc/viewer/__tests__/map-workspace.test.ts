@@ -1,5 +1,14 @@
 import { expect, it, vi } from 'vitest';
-import { gapText } from '../map-workspace.js';
+import { gapText, panelWidths } from '../map-workspace.js';
+
+it('keeps reading space when both drawers are open and restores widths when space returns', () => {
+  const preferred = { left: 420, right: 700 };
+  const { left, right } = panelWidths(850, true, true, preferred);
+  expect(left.width + right.width).toBeLessThanOrEqual(490);
+  expect(panelWidths(1200, false, true, preferred).right.width).toBe(700);
+  expect(panelWidths(1600, true, true, preferred).left.width).toBe(420);
+  expect(panelWidths(375, false, true, preferred).right.width).toBe(343);
+});
 
 // The workspace reads the page's embedded data when it loads; this test draws nothing.
 vi.mock('../pack.js', () => ({ pack: {} }));
