@@ -205,6 +205,28 @@ check('sourceFindings flags a literal font-family, not a token or its definition
   r = hook('Stop', { cwd: state });
   check('hook: outside a repository it passes', r.status === 0 && r.stdout === '', r.stdout);
   cli('--stop');
+  if (spawnSync(process.env.CHROME || 'google-chrome', ['--version']).status === 0 && spawnSync(process.execPath, ['-e', "require.resolve('esbuild')"], { cwd: root }).status === 0) {
+    symlinkSync(join(root, 'node_modules'), join(repo, 'node_modules'), 'dir');
+    mkdirSync(join(repo, 'src/editor'), { recursive: true });
+    writeFileSync(join(repo, 'src/editor/main.ts'), `import './theme.css'; import './Tools';`);
+    writeFileSync(join(repo, 'src/editor/theme.css'), '.grip { width: 32px; height: 40px } .tiny { width: 12px; height: 12px }');
+    writeFileSync(join(repo, 'src/editor/Tools.tsx'), `export function Tools() { return <>Tools<div className="grip" tabIndex={0}/><div className="tiny" tabIndex={0}/></> }`);
+    mkdirSync(join(repo, 'src/admin'));
+    writeFileSync(join(repo, 'src/admin/main.ts'), `import './theme.css'; import './Admin';`);
+    writeFileSync(join(repo, 'src/admin/theme.css'), '.tiny { min-width: 32px; min-height: 32px } .admin { width: 14px; height: 14px }');
+    writeFileSync(join(repo, 'src/admin/Admin.tsx'), `export function Admin() { return <>Settings<div className="admin" tabIndex={0}/></> }`);
+    const targets = (await uiCheck(repo, { limit: 100 })).findings.filter(x => x.rule === 'target-size');
+    check('another app uses its own stylesheet', targets.some(x => x.selector.includes('.admin') && x.actual === '14x14px'), targets);
+    check('an isolated component uses its nested entry stylesheet and still flags small targets',
+      targets.some(x => x.selector.includes('.tiny') && x.actual === '12x12px') && !targets.some(x => x.selector.includes('.grip')), targets);
+    mkdirSync(join(repo, 'src/styles'));
+    writeFileSync(join(repo, 'src/admin/main.ts'), `import '../styles/admin.css'; import './Admin';`);
+    writeFileSync(join(repo, 'src/styles/admin.css'), '@tailwind utilities; .tiny { min-width: 32px; min-height: 32px }');
+    const fallback = await uiCheck(repo, { limit: 100 });
+    check('a sibling Tailwind entry cannot affect the editor mount',
+      fallback.findings.some(x => x.rule === 'target-size' && x.selector.includes('.tiny') && x.actual === '12x12px'), fallback.findings);
+    cli('--stop');
+  }
   rmSync(state, { recursive: true, force: true });
   rmSync(repo, { recursive: true, force: true });
 }
