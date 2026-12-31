@@ -231,9 +231,106 @@ check('sourceFindings flags a literal font-family, not a token or its definition
   rmSync(repo, { recursive: true, force: true });
 }
 
+// Path aliases across tsconfig files, in a child process so that a loop fails the check instead of hanging the suite.
+{
+  const repo = mkdtempSync(join(tmpdir(), 'ui-check-paths-'));
+  const put = (file, value) => { mkdirSync(dirname(join(repo, file)), { recursive: true }); writeFileSync(join(repo, file), typeof value === 'string' ? value : JSON.stringify(value)); };
+  const refs = ['app', 'spec', 'e2e'].map((n) => `tsconfig.${n}.json`);
+  put('tsconfig.json', { extends: './tsconfig.base.json', references: refs.map((path) => ({ path: `./${path}` })), compilerOptions: { paths: { '@/*': ['web/src/*'] } } });
+  for (const r of refs) put(r, { extends: './tsconfig.json', compilerOptions: { paths: { '@/*': [`./${r.split('.')[1]}/*`] } } });
+  put('tsconfig.base.json', { compilerOptions: { baseUrl: './pkgs' } });
+  put('pkgs/web/src/A.ts', ''); put('pkgs/spec/B.ts', '');
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', `import { makeResolver } from ${JSON.stringify(join(root, 'plugin/skills/browser-verify/ui-check.mjs'))};
+    const r = makeResolver(${JSON.stringify(repo)}); console.log(JSON.stringify(['@/A', '@/B'].map((s) => r(s, ${JSON.stringify(join(repo, 'x.ts'))})))); process.exit(0);`], { encoding: 'utf8', timeout: 5000 });
+  const got = run.stdout.trim();
+  check('tsconfig files that reference each other resolve without looping, with an inherited baseUrl and fallback targets',
+    got === JSON.stringify([join(repo, 'pkgs/web/src/A.ts'), join(repo, 'pkgs/spec/B.ts')]), got || run.signal);
+  rmSync(repo, { recursive: true, force: true });
+}
+
+// A monorepo with React at the root, esbuild only in a nested package, and path aliases in tsconfig.base.json.
+if (spawnSync(process.env.CHROME || 'google-chrome', ['--version']).status === 0) {
+  const repo = mkdtempSync(join(tmpdir(), 'ui-check-mono-'));
+  const put = (file, text) => { mkdirSync(dirname(join(repo, file)), { recursive: true }); writeFileSync(join(repo, file), text); };
+  const link = (dir, ...names) => { mkdirSync(join(repo, dir), { recursive: true }); for (const n of names) symlinkSync(join(root, 'node_modules', n), join(repo, dir, n), 'dir'); };
+  const git = (...a) => spawnSync('git', a, { cwd: repo });
+  put('package.json', '{}'); put('.gitignore', 'node_modules\n');
+  put('tools/build/package.json', '{}');
+  put('tsconfig.base.json', JSON.stringify({ compilerOptions: { paths: { '@org/ui/*': ['libs/ui/src/*'], '@org/*': ['libs/*/src/index.ts'] } } }));
+  put('libs/ui/src/Small.tsx', 'export const Small = () => <button style={{ width: 12, height: 12, padding: 0 }}>x</button>;\n');
+  put('libs/panel/src/index.ts', "export const tall = 13;\n");
+  link('node_modules', 'react', 'react-dom');
+  git('init', '-q'); git('add', '.'); git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init');
+  put('web/Bar.tsx', "import { Small } from '@org/ui/Small';\nimport { tall } from '@org/panel';\nexport const Bar = () => <div><Small /><button style={{ width: tall, height: tall, padding: 0 }}>y</button></div>;\n");
+  let r = await uiCheck(repo);
+  check('a component change no browser check measured says so first', Object.keys(r)[0] === 'notChecked' && /not a pass/.test(r.notChecked) && r.skipped.some((n) => /no esbuild/.test(n)), r);
+  const stop = () => spawnSync(process.execPath, [join(root, 'plugin/skills/browser-verify/ui-check.mjs'), '--repo', repo, '--stop'], { timeout: 30000 });
+  stop();
+  link('tools/build/node_modules', 'esbuild');
+  r = await uiCheck(repo);
+  const sizes = r.findings.filter((x) => x.rule === 'target-size').map((x) => x.actual).sort().join();
+  check('esbuild in a nested package and tsconfig.base.json aliases still get components measured', sizes === '12x12px,13x13px' && !('notChecked' in r), r);
+  stop();
+
+  // A nested app with its own aliases, stylesheet, and page, and a library file only that app imports.
+  put('apps/web/package.json', JSON.stringify({ dependencies: { react: '*', next: '*' } }));
+  put('apps/web/tsconfig.json', JSON.stringify({ extends: '../../tsconfig.base.json', compilerOptions: { paths: { '@/*': ['./src/*'], '@org/ui/*': ['../../libs/ui/src/*'] } } }));
+  put('apps/web/src/app/layout.tsx', "import './globals.css';\nexport default function Layout({ children }) { return children; }\n");
+  put('apps/web/src/app/globals.css', '.tiny { width: 14px; height: 14px; padding: 0; }\n');
+  put('apps/web/src/Own.tsx', "import { Chip } from '@org/ui/Chip';\nexport const Own = () => <Chip item={{ name: 'x' }} />;\n");
+  put('apps/web/src/app/page.tsx', "import { Own } from '@/Own';\nexport default function Page() { return <main><Own /></main>; }\n");
+  git('add', '.'); git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'app');
+  put('libs/ui/src/Chip.tsx', 'export const Chip = ({ item }) => <button className="tiny">{item.name}</button>;\n');
+  r = await uiCheck(repo);
+  check('a library component is checked with the styles and pages of the nested app that imports it',
+    r.findings.some((x) => x.rule === 'target-size' && x.actual === '14x14px') && r.stats.inPage.includes('libs/ui/src/Chip.tsx') && !('notChecked' in r), r);
+  stop();
+
+  // The same app with React listed only at the root and no package.json of its own (Nx), beside a server whose entry
+  // imports the same file, and a template whose package.json is not valid JSON.
+  rmSync(join(repo, 'apps/web/package.json'));
+  put('apps/web/project.json', '{}');
+  put('package.json', JSON.stringify({ dependencies: { react: '*', next: '*' } }));
+  put('apps/long-named-api/project.json', '{}'); put('apps/long-named-api/src/main.ts', "import '@org/ui/Chip';\n");
+  put('apps/long-named-api/tsconfig.json', JSON.stringify({ extends: '../../tsconfig.base.json' }));
+  put('templates/x/package.json', '{ "name": {{name}} }');
+  git('add', 'apps', 'templates', 'package.json');
+  r = await uiCheck(repo);
+  check('an app with React only at the repo root is checked with its own aliases, styles, and pages',
+    r.findings.some((x) => x.rule === 'target-size' && x.actual === '14x14px') && r.stats.inPage.includes('libs/ui/src/Chip.tsx'), r);
+  stop();
+  rmSync(join(repo, 'templates'), { recursive: true }); rmSync(join(repo, 'apps/long-named-api'), { recursive: true });
+  put('apps/web/package.json', JSON.stringify({ dependencies: { react: '*', next: '*' } }));
+
+  // A root app keeps its own component when a nested app imports it too, and a file of hooks has no layout to check.
+  put('libs/ui/src/Chip.tsx', 'export const Chip = ({ item }) => <p>{item.name}</p>;\n');
+  put('package.json', JSON.stringify({ dependencies: { react: '*' } }));
+  put('src/app/layout.tsx', "import './root.css';\nexport default function Layout({ children }) { return children; }\n");
+  put('src/app/root.css', '.tiny { width: 15px; height: 15px; padding: 0; }\n');
+  put('src/app/page.tsx', "import { Chip } from '@org/ui/Chip';\nexport default function Page() { return <main><Chip item={{ name: 'x' }} /></main>; }\n");
+  git('add', '.'); git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'root app');
+  put('libs/ui/src/Chip.tsx', 'export const Chip = ({ item }) => <button className="tiny">{item.name}</button>;\n');
+  const mine = await uiCheck(repo);
+  check('a component that the root app and a nested app import is checked in the root app', mine.findings.some((x) => x.rule === 'target-size' && x.actual === '15x15px'), mine);
+  stop(); git('checkout', '-q', '.');
+  put('src/useThing.tsx', 'export function useThing() { return 1; }\n');
+  r = await uiCheck(repo);
+  check('a changed file that exports only hooks is not reported as unchecked layout', !('notChecked' in r), r);
+  stop();
+
+  // No package.json at the root.
+  rmSync(join(repo, 'src'), { recursive: true }); rmSync(join(repo, 'package.json'));
+  git('add', '-A'); git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'no root package');
+  put('apps/web/src/Tiny.tsx', 'export const Tiny = () => <button className="tiny">x</button>;\n');
+  r = await uiCheck(repo);
+  check('a nested app is checked when the repo root has no package.json', r.findings.some((x) => x.rule === 'target-size' && x.actual === '14x14px'), r);
+  stop();
+  rmSync(repo, { recursive: true, force: true });
+} else skip += 7;
+
 // measure.js in headless Chrome.
 if (spawnSync(process.env.CHROME || 'google-chrome', ['--version']).status !== 0) {
-  skip += 113; console.log('  SKIP browser checks: no google-chrome (set CHROME to its path)');
+  skip += 124; console.log('  SKIP browser checks: no google-chrome (set CHROME to its path)');
 } else {
   const chrome = launchChrome();
   const tab = await chrome.tab();
@@ -456,6 +553,32 @@ if (spawnSync(process.env.CHROME || 'google-chrome', ['--version']).status !== 0
     check('the same toolbar with a 24px icon button is not flagged', gv.length === 0, gv);
     gv = (await tab.evaluate(`acstackMeasure.run({scope: '#rg-tabs'})`)).violations.filter((x) => x.rule === 'group-align');
     check('a tab list beside a button is not a segmented control', gv.length === 0, gv);
+
+    // Controls off the centre of a band between two lines, or off the centre of the one-line field beside them.
+    const centre = async (style, html) => {
+      await tab.evaluate(`document.querySelector('#bands')?.remove(); document.body.insertAdjacentHTML('beforeend', ${JSON.stringify(`<style>#bands{width:360px;border:1px solid #999}
+        #bands>*{border-bottom:1px solid #999;padding:8px} #bands .strip{display:flex;gap:8px;align-items:center;${style}} #bands select,#bands button{box-sizing:border-box;height:32px}
+        #bands textarea{box-sizing:border-box;height:36px;padding:8px;border:0;font:14px/20px sans-serif;flex:1}</style><header>Title</header><div class="strip">${html}</div><footer>Text</footer>`)}.replace(/^/, '<div id="bands">') + '</div>')`);
+      return (await tab.evaluate(`acstackMeasure.run({scope: '#bands'})`)).violations.filter((x) => x.rule === 'misaligned');
+    };
+    const selects = '<select><option>A</option></select><select><option>B</option></select>';
+    let mv = await centre('padding-bottom:4px', selects);
+    check('a row of dropdowns 2px above the centre of its band goes to review once', mv.length === 1 && mv[0].judge && /8px above and 4px below/.test(mv[0].actual), mv);
+    const field = '<textarea rows="1"></textarea><button>Send</button>';
+    mv = await centre('align-items:flex-end', field);
+    check('a button 2px below the centre of the one-line field beside it goes to review', mv.length === 1 && mv[0].judge && /button/.test(mv[0].selector) && /2px lower/.test(mv[0].actual), mv);
+    mv = await centre('align-items:flex-end', '<input style="box-sizing:border-box;height:36px"><input style="box-sizing:border-box;height:32px">');
+    check('two fields off each other\'s centre are reported once', mv.length === 1, mv);
+    for (const [why, style, html] of [['an evenly padded row', '', selects], ['a centred field and button', '', field],
+      ['a field grown to three lines', 'align-items:flex-end', field.replace('<textarea', '<textarea style="height:76px"')],
+      ['a control flush with the line below it', 'padding-bottom:0', selects], ['controls above a line of help text', 'padding-bottom:4px;flex-wrap:wrap', `${selects}<p style="margin:0;width:100%">Help</p>`],
+      ['a close button at the top of a two-line message', 'align-items:flex-start;padding-bottom:14px', '<div>Saved<br>Just now</div><button>x</button>'],
+      ['a heading row set closer to its content', 'padding-top:20px;padding-bottom:10px', '<h2 style="margin:0;font-size:16px">Members</h2><button>Add</button>'],
+      ['stepper buttons stacked beside a field', '', '<input style="box-sizing:border-box;height:32px"><span style="display:grid"><button style="height:16px">+</button><button style="height:16px">-</button></span>']]) {
+      mv = await centre(style, html);
+      check(`${why} is not misaligned`, mv.length === 0, mv);
+    }
+    await tab.evaluate(`document.querySelector('#bands').remove()`);
 
     // Collapsing the last branch of a scrolled tree removes the overflow; the scroll clamps and the toggle jumps under the pointer.
     await tab.evaluate(`document.body.insertAdjacentHTML('beforeend', '<div id="tree" style="height:120px;overflow-y:auto;width:240px">' + '<div style="height:32px">Item</div>'.repeat(2) + '<button id="branch" aria-expanded="true" style="display:block;height:32px">Branch</button><div id="kids">' + '<div style="height:32px">Child</div>'.repeat(3) + '</div></div>'); document.querySelector('#branch').onclick = (e) => { document.querySelector('#kids').hidden = true; e.target.setAttribute('aria-expanded', 'false'); }; document.querySelector('#tree').scrollIntoView(); document.querySelector('#tree').scrollTop = 9999`);
