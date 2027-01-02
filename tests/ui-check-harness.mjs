@@ -330,7 +330,7 @@ if (spawnSync(process.env.CHROME || 'google-chrome', ['--version']).status === 0
 
 // measure.js in headless Chrome.
 if (spawnSync(process.env.CHROME || 'google-chrome', ['--version']).status !== 0) {
-  skip += 124; console.log('  SKIP browser checks: no google-chrome (set CHROME to its path)');
+  skip += 164; console.log('  SKIP browser checks: no google-chrome (set CHROME to its path)');
 } else {
   const chrome = launchChrome();
   const tab = await chrome.tab();
@@ -623,6 +623,46 @@ if (spawnSync(process.env.CHROME || 'google-chrome', ['--version']).status !== 0
     await tab.evaluate(`document.querySelector('#modal').close()`);
     lv = await layered();
     check('with the modal closed, the page behind it is checked again', lv.some((x) => x.selector.includes('#behind') && x.rule === 'overlap') && lv.some((x) => x.rule === 'straddle'), lv);
+
+    // Content inside a control's background: run into one side's padding, or uneven in a box that fits it.
+    await tab.goto(`${srv.origin}/ui-states.html`);
+    await tab.evaluate(readFileSync(join(root, 'plugin/skills/browser-verify/measure.js'), 'utf8'));
+    const only = async (rule, scope) => (await tab.evaluate(`acstackMeasure.run({scope: '${scope}'})`)).violations.filter((x) => x.rule === rule);
+    for (const [id, why, judge, actual] of [['#inset-hover', 'a toggle 3px too narrow for its content, painted by its card\'s hover', undefined, /sits 3px from the left edge, past its 6px padding, and 6px from the right/],
+      ['#inset-rest', 'the same toggle painted at rest', undefined, /3px from the left/], ['#inset-nested', 'the same toggle with a hover rule the check cannot read', true, /no background seen/],
+      ['#inset-right', 'a chip whose label runs past its right padding', undefined, /right edge, past its 6px padding/], ['#inset-strip', 'a strip that cuts its own content', true, /0px from the right edge/],
+      ['#inset-margin', 'a button whose last icon keeps an outer margin', true, /6px from the left edge and 12px from the right/]]) {
+      const uv = await only('uneven-inset', id);
+      check(`${why} is ${judge ? 'sent to review' : 'flagged'} once`, uv.length === 1 && uv[0].judge === judge && actual.test(uv[0].actual), uv);
+    }
+    check('a control with an uneven inset is not reported as flush text too', !(await only('flush-text', '#inset-rest')).length);
+    for (const [id, why] of [['#inset-even', 'content that fits, is centred, or reserves room for a hidden label'], ['#inset-wide', 'left-aligned content in a wider button'],
+      ['#inset-menu', 'a menu row a little wider than its label'], ['#inset-pulled', 'an icon pulled into the padding by a negative margin'], ['#inset-spinner', 'a turning spinner'],
+      ['#inset-ellipsis', 'a truncated label'], ['#inset-badge', 'a corner badge'], ['#inset-avatar', 'a chip with unequal declared padding'],
+      ['#inset-optical', 'an icon set closer to its edge than the label'], ['#inset-cells', 'a header cell as wide as its column'],
+      ['#inset-remove', 'a chip ending in a remove button'], ['#inset-pseudo', 'an arrow drawn by ::after'], ['#inset-zoomed', 'an icon and label on a zoomed-out canvas'],
+      ['#inset-moved', 'an icon, count, or strip moved by a relative offset or translate'], ['#inset-blank', 'a row in the colour of the page behind it'], ['#inset-marker', 'a summary with its marker']]) {
+      const uv = await only('uneven-inset', id);
+      check(`${why} is not an uneven inset`, uv.length === 0, uv);
+    }
+
+    // Overlays that follow an element in a scroll container, cut off where it is or not.
+    await tab.goto(`${srv.origin}/ui-overlay.html`);
+    await tab.evaluate(readFileSync(join(root, 'plugin/skills/browser-verify/measure.js'), 'utf8'));
+    for (const [id, why, judge, actual] of [['#escape', 'an outline painted over the bar above its card\'s scroller', undefined, /painted \d+px above the visible part/],
+      ['#escape-inside', 'a fixed outline inside the scroller, which does not clip it', undefined, /painted \d+px above/], ['#gone', 'an outline around a card scrolled away', undefined, /still shows while .*scrolled out of view/],
+      ['#escape-static', 'an absolute outline its unpositioned scroller does not clip', undefined, /painted \d+px above/], ['#labelled', 'an escaping overlay with its own text and clicks', true, /painted \d+px above/],
+      ['#popup-gone', 'a popup whose trigger scrolled away', true, /still shows while .*trigger/]]) {
+      const ov = await only('overlay-escape', id);
+      check(`${why} is ${judge ? 'sent to review' : 'flagged'}`, ov.length === 1 && ov[0].judge === judge && actual.test(ov[0].actual), ov);
+    }
+    for (const [id, why] of [['#whole-card', 'an outline around a card in full view'], ['#same-clip', 'an outline that scrolls with its card'], ['#cut', 'an outline cut to the visible part of its card'],
+      ['#clip-path', 'an outline cut by a clip-path'], ['#under-bar', 'an outline painted under the bar'], ['#held', 'a fixed outline its transformed scroller clips'],
+      ['#window', 'an outline around a card that runs off the window'], ['#popup-open', 'a popup beside a visible trigger'], ['#side-panel', 'a panel away from the scrolled-off button that controls it']]) {
+      const ov = await only('overlay-escape', id);
+      check(`${why} does not escape`, ov.length === 0, ov);
+    }
+    for (const id of ['#drawers-fixed', '#drawers-absolute']) check(`text in two closed drawers outside the window is not overlap (${id})`, !(await only('overlap', id)).length);
 
     // Scrollbars, in a Chrome whose bars take no room (as overlay bars do) and one with classic 15px bars.
     const classic = launchChrome(undefined, { scrollbars: true });
