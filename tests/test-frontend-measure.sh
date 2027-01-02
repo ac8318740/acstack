@@ -13,7 +13,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 MEASURE="${ROOT}/plugin/skills/browser-verify/measure.js"
 FIXTURE="${ROOT}/tests/fixtures/frontend-measure.html"
-CHECKS=22
+CHECKS=23
 
 pass=0
 fail=0
@@ -58,6 +58,7 @@ expect '#edges' 'edge' 'near-miss shared edge'
 expect '#contrast' 'contrast' 'low contrast'
 expect '#target' 'target-size' 'small target'
 expect '#gaps' 'uneven-gap' 'uneven sibling gaps'
+expect '#nested-gaps' 'nested-gap' 'uneven gaps across nested containers'
 expect '#overlap' 'overlap' 'overlapping text'
 expect '#clipped' 'clipped' 'clipped text'
 got="$(ab --json eval "acstackMeasure.run({scope: '#clean'}).contentCoverage")"
