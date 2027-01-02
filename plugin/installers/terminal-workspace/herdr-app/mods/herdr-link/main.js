@@ -8,7 +8,7 @@
 // the agent's terminal (strip toggle or palette), so nothing pops up mid-meeting.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Switch, Button } from "gpui-base";
-import { exec, hc, props, home, appHome, readTextFile, machines, terminals, focused, notify, theme, checking, window, openOverlay, closeOverlay, nextCommand } from "herdr";
+import { exec, hc, props, home, appHome, readTextFile, machines, terminals, focused, notify, theme, checking, window, openOverlay, closeOverlay, nextCommand, run } from "herdr";
 
 const LABEL = "herdr-link.forward";
 const MAX_ANSWER = 16000;
@@ -109,6 +109,14 @@ export function sharePath(roots, rel, sep) {
   return [roots[name], ...parts].join(sep);
 }
 
+// The terminal to show. Only the one the person is in may move them, so a background agent can't by accident.
+export function focusTarget(machine, req, current, list) {
+  if (!req.term || current !== `${machine}/${req.term}`) throw new Error("only the focused terminal can switch to another one");
+  const to = `${machine}/${req.to}`;
+  if (!list.some((t) => t.address === to && t.state === "live")) throw new Error(`${to} is not a live terminal`);
+  return to;
+}
+
 // Live tunnels this mod started: "machine:port" -> { address, local }.
 function forwards() {
   const out = {};
@@ -186,6 +194,11 @@ async function handle(cx, machine, req) {
     }
     // ok, so the agent carries on and shows the link in its output.
     return `Not opened: auto-open is off for this session. Give the user this link (it works on their desktop) and carry on: ${url}`;
+  }
+  if (req.op === "focus") {
+    const to = focusTarget(machine, req, focused()?.terminal, terminals());
+    run("agent.focus", { terminal: to });
+    return `Showing ${to}`;
   }
   const sep = isWindows() ? "\\" : "/";
   const roots = { ...(await shareRoots()), app: appHome() };
@@ -278,7 +291,7 @@ export default class HerdrLink extends View {
       try { res = { ok: true, message: await handle(cx, machine, req) }; }
       catch (e) { res = { ok: false, message: `herdr-link: ${e.message ?? e}` }; }
     }
-    if (req.op !== "open" || !res.ok) {
+    if (!["open", "focus"].includes(req.op) || !res.ok) {
       notify({ title: `herdr-link (${machine})`, body: res.message.split("\n")[0], level: res.ok ? "info" : "error", timeout: 4000 });
     }
     // The answer travels as one command-line argument, so keep it well under argument limits.

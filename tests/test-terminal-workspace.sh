@@ -4650,6 +4650,57 @@ else
 fi
 
 
+echo "herdr-link focus asks the desktop to show a terminal"
+LINK="$ROOT/plugin/installers/terminal-workspace/herdr-app/bin/herdr-link"
+LINKHOME="$WORK/link-home"
+mkdir -p "$LINKHOME"
+# Plays the desktop: keeps the request, then answers it.
+(
+  for _ in $(seq 50); do
+    for f in "$LINKHOME"/.herdr-link/queue/*.json; do
+      [ -e "$f" ] || continue
+      mv "$f" "$LINKHOME/request.json"
+      echo '{"ok":true,"message":"Showing vm/t7"}' >"$LINKHOME/.herdr-link/done/${f##*/}"
+      exit
+    done
+    sleep 0.1
+  done
+) &
+out=$(HOME="$LINKHOME" HC_TERMINAL_ID=t1 AC_TEAMS_MEMBER='' "$LINK" focus t7 2>&1); rc=$?
+wait $!
+if [ "$rc" = 0 ] && [ "$out" = "Showing vm/t7" ] && [ "$(jq -c '[.op,.to,.term]' "$LINKHOME/request.json")" = '["focus","t7","t1"]' ]; then
+  ok "herdr-link focus sends the target and the terminal it runs in"
+else
+  no "herdr-link focus sends the target and the terminal it runs in (rc=$rc; said: $(flat "$out"))"
+fi
+
+
+out=$(HOME="$LINKHOME" HC_TERMINAL_ID=t1 AC_TEAMS_MEMBER=helper "$LINK" focus t7 2>&1); rc=$?
+if [ "$rc" = 1 ] && [ -z "$(ls "$LINKHOME/.herdr-link/queue")" ]; then
+  ok "herdr-link focus refuses an ac-teams helper"
+else
+  no "herdr-link focus refuses an ac-teams helper (rc=$rc; said: $(flat "$out"))"
+fi
+
+# The mod imports modules only Herdr App has, so this runs the one function on its own.
+if out=$(node - "$ROOT/plugin/installers/terminal-workspace/herdr-app/mods/herdr-link/main.js" 2>&1 <<'JS'
+const assert = require("node:assert");
+const source = require("node:fs").readFileSync(process.argv[2], "utf8").match(/^export (function focusTarget[\s\S]*?\n})/m)[1];
+const focusTarget = new Function(`return ${source}`)();
+const list = [{ address: "vm/t7", state: "live" }, { address: "vm/t8", state: "exited" }];
+const ask = (term, to, current) => () => focusTarget("vm", { term, to }, current, list);
+assert.equal(ask("t1", "t7", "vm/t1")(), "vm/t7");
+for (const current of ["vm/t2", "other/t1", undefined]) assert.throws(ask("t1", "t7", current), /only the focused terminal/);
+assert.throws(ask("", "t7", "vm/"), /only the focused terminal/);
+for (const to of ["t8", "t9"]) assert.throws(ask("t1", to, "vm/t1"), /not a live terminal/);
+JS
+); then
+  ok "the herdr-link mod switches only from the focused terminal to a live one"
+else
+  no "the herdr-link mod switches only from the focused terminal to a live one (said: $(flat "$out"))"
+fi
+
+
 echo "the config example only documents keys setup.sh reads"
 # Both of these carry a comment admitting the script never reads them, which
 # makes the example config a place a user can change a number and see nothing
