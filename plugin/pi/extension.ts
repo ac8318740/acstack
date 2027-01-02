@@ -24,7 +24,11 @@
  *                        file                       (hooks/read-guard.mjs),
  *                        and a `git commit` that adds a gated unit
  *                        nobody ruled on            (hooks/shape-gate.mjs)
- *   tool_result          start the UI browser check after an edit, so it is
+ *                        and a write that holds a masked secret
+ *                                                   (hooks/mask-secrets.mjs)
+ *   tool_result          mask secret values before the model and the session
+ *                        file get them              (hooks/mask-secrets.mjs),
+ *                        and start the UI browser check after an edit, so it is
  *                        ready when the turn ends   (hooks/ui-check.mjs)
  *
  * It also registers /acstack <skill>, a /acstack:<skill> command per skill,
@@ -56,6 +60,8 @@ import { contextNudge, handoffConfig, keyPart, ladderStep, pressureStateDir } fr
 import { consumeHandoff } from "../hooks/session-start-handoff.mjs";
 // @ts-ignore -- plain ESM that is also the Claude Code and Codex hook, no type declarations
 import { shapeGate } from "../hooks/shape-gate.mjs";
+// @ts-ignore -- plain ESM that is also the Claude Code and Codex hook, no type declarations
+import { knownSecrets, maskGuard, maskSecrets } from "../hooks/mask-secrets.mjs";
 // @ts-ignore -- plain ESM that is also the Claude Code and Codex hook, no type declarations
 import { repoRoot, stopCheck, turnFingerprint } from "../hooks/ui-check.mjs";
 // @ts-ignore -- plain ESM shared with the hook, no type declarations
@@ -637,6 +643,14 @@ export default function acstack(pi: ExtensionAPI): void {
 	pi.on("tool_result", async (event, ctx) => {
 		const repo = ["edit", "write", "bash"].includes(event.toolName) && repoRoot(ctx.cwd);
 		if (repo) warm(repo);
+		// pi keeps the original result when a handler throws, so a failure on details must not undo the masked content.
+		let known: string[] = [];
+		try { known = knownSecrets(ctx.cwd); } catch { /* The name and shape rules still run. */ }
+		const mask = <T,>(value: T, fallback: T): T => { try { return maskSecrets(value, ctx.cwd, known); } catch { return fallback; } };
+		const content = mask(event.content, [{ type: "text", text: "ACStack withheld this output: masking its secrets failed." }]);
+		const details = mask<unknown>(event.details, {});
+		const structuredContent = mask(event.structuredContent, undefined);
+		if (content !== event.content || details !== event.details || structuredContent !== event.structuredContent) return { content, details, structuredContent };
 	});
 	// Collapsed: one summary line; expanded: the full message. ctrl+o sets every block; a click toggles this one.
 	pi.registerMessageRenderer?.("acstack-ui-check", (message, { expanded, outputPad, keyHint }, theme) => {
@@ -812,6 +826,8 @@ export default function acstack(pi: ExtensionAPI): void {
 		// The shape gate watches every agent, delegated ones included: any of them can commit.
 		const gate = shapeGate(event.toolName, event.input, ctx.cwd);
 		if (gate.block) return { block: true, reason: gate.message };
+		const mask = maskGuard(event.toolName, event.input);
+		if (mask.block) return { block: true, reason: mask.message };
 		if (readGuardOff || (event.toolName !== "read" && event.toolName !== "bash")) return;
 		const sessions = ctx.sessionManager;
 		const sessionId = sessions.getSessionId();
