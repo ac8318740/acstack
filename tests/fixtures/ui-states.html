@@ -150,5 +150,52 @@
 <div id="crumb-link"><a class="crumb-link" href="#parent"><svg width="15" height="15" viewBox="0 0 15 15"><rect width="15" height="15" fill="#888"/></svg>Parent task</a></div>
 <div id="crumb-hidden"><button class="crumb roomy" style="position:relative"><span>Save</span><span style="position:absolute;right:0;visibility:hidden">Saving</span><span style="position:absolute;left:0;opacity:0">Saved</span></button></div>
 <div id="crumb-ring"><button class="crumb-ring"><svg width="15" height="15" viewBox="0 0 15 15"><rect width="15" height="15" fill="#888"/></svg><span>Parent task</span></button></div>
+<!-- Content inside a control's background. Positive: a fixed width too narrow for an icon, a gap, and a label slot
+     held open by a hidden longer label, so the content runs into one side's padding; the same with its hover rule
+     nested (not readable) or cut at rest; and a last item with an outer margin. The others are even, aligned on
+     purpose in a wider box, or hold room a reader can explain. -->
+<style>
+  .fold { display: inline-flex; align-items: center; gap: 4px; box-sizing: border-box; height: 24px; padding: 0 6px; border: 0; border-radius: 4px; background: none; font: 13px/20px monospace; white-space: nowrap; }
+  .fold svg { flex: none; }
+  .fold .slot-l { display: grid; flex: none; width: 64px; text-align: right; }
+  .fold .slot-l > * { grid-area: 1 / 1; }
+  .fold .twin { visibility: hidden; }
+  .fold.cramped { width: 90px; justify-content: flex-end; }
+  .card-head:hover .fold.on-hover { background: #eee; }
+  .card-nested { &:hover .fold { @media (hover: hover) { background: #eee; } } }
+  .fill { background: #eee; }
+  .turn { animation: turn 1s linear infinite; }
+  @keyframes turn { from { transform: rotate(45deg); } to { transform: rotate(405deg); } }
+  .arrow::after { content: "v"; margin-left: 4px; }
+  .mrow { display: flex; width: 100%; height: 28px; padding: 0 8px; border: 0; background: none; font: 13px/20px monospace; transition: all 1s; }
+  .mrow:hover { background: #eee; }
+  .mrow span { flex: 1; text-align: left; }
+</style>
+<div id="inset-hover"><div class="card-head"><span class="fold on-hover cramped"><svg width="13" height="13" viewBox="0 0 13 13"><path d="M3 5l3 3 3-3" stroke="#333" fill="none"/></svg><span class="slot-l"><span>Show all</span><span class="twin">Collapse</span></span></span></div></div>
+<div id="inset-rest"><button class="fold fill cramped"><svg width="13" height="13" viewBox="0 0 13 13"><path d="M3 5l3 3 3-3" stroke="#333" fill="none"/></svg><span class="slot-l"><span>Show all</span><span class="twin">Collapse</span></span></button></div>
+<div id="inset-nested"><div class="card-nested"><button class="fold cramped"><svg width="13" height="13" viewBox="0 0 13 13"><path d="M3 5l3 3 3-3" stroke="#333" fill="none"/></svg><span class="slot-l"><span>Show all</span><span class="twin">Collapse</span></span></button></div></div>
+<div id="inset-right"><span class="fold fill" style="width:60px"><span>Archived</span></span></div>
+<div id="inset-margin"><button class="fold fill"><span>Filter</span><svg width="13" height="13" style="margin-right:6px" viewBox="0 0 13 13"><rect width="13" height="13"/></svg></button></div>
+<div id="inset-even">
+  <p><button class="fold fill"><svg width="13" height="13" viewBox="0 0 13 13"><path d="M3 5l3 3 3-3" stroke="#333" fill="none"/></svg><span class="slot-l"><span>Show all</span><span class="twin">Collapse</span></span></button></p>
+  <p><button class="fold fill" style="width:80px;justify-content:center">Show</button></p>
+  <p><button class="fold fill"><svg width="13" height="13" viewBox="0 0 13 13"><path d="M3 5l3 3 3-3" stroke="#333" fill="none"/></svg><span class="twin">Collapse</span></button> <button class="fold fill"><span>Save</span><span class="twin">Saving</span></button></p>
+</div>
+<div id="inset-wide"><button class="fold fill" style="width:160px"><svg width="13" height="13" viewBox="0 0 13 13"><path d="M3 5l3 3 3-3" stroke="#333" fill="none"/></svg> Show all</button></div>
+<div id="inset-menu"><div style="width:max-content"><button class="mrow"><span>Rename</span></button><button class="mrow"><span>Rename it</span></button></div></div>
+<div id="inset-pulled"><button class="fold fill" style="padding:0 16px"><svg width="13" height="13" style="margin-left:-4px" viewBox="0 0 13 13"><rect width="13" height="13"/></svg>Upload</button></div>
+<div id="inset-spinner"><button class="fold fill" style="padding:0 2px"><svg class="turn" width="20" height="20" viewBox="0 0 20 20"><rect width="20" height="20"/></svg>Saving</button></div>
+<div id="inset-ellipsis"><button class="fold fill" style="width:90px"><span style="overflow:hidden;text-overflow:ellipsis">A label that is far too long</span></button> <button class="fold fill" style="width:90px"><span style="position:relative;left:5px;overflow:hidden;text-overflow:ellipsis">A label that is far too long</span></button></div>
+<div id="inset-badge"><button class="fold fill" style="position:relative">Inbox<span style="position:absolute;right:-6px;top:-6px;background:#c00;color:#fff">3</span></button></div>
+<div id="inset-avatar"><span class="fold fill" style="padding:0 8px 0 2px"><img alt="" width="20" height="20" src="data:,">Robin</span></div>
+<div id="inset-optical"><button class="fold fill" style="padding:0 4px"><svg width="13" height="13" viewBox="0 0 13 13"><rect width="13" height="13"/></svg><span style="padding-right:8px">Upload</span></button></div>
+<div id="inset-cells"><table><tr><th class="fill" style="padding:4px 8px;text-align:left">Name</th></tr><tr><td>A longer cell value</td></tr></table></div>
+<div id="inset-remove"><span class="fold fill">Robin<button class="fold" aria-label="Remove" style="width:20px;padding:0 4px"><svg width="12" height="12" viewBox="0 0 13 13"><rect width="13" height="13"/></svg></button></span></div>
+<div id="inset-pseudo"><button class="fold fill arrow">Sort</button></div>
+<div id="inset-zoomed"><div style="transform:scale(.5);transform-origin:0 0"><button class="fold fill" style="padding:0 12px"><svg width="13" height="13" viewBox="0 0 13 13"><rect width="13" height="13"/></svg>Show</button></div></div>
+<div id="inset-moved"><button class="fold fill" style="padding:0 12px"><svg width="13" height="13" style="position:relative;left:-5px" viewBox="0 0 13 13"><rect width="13" height="13"/></svg>Upload</button> <button class="fold fill" style="padding:0 12px"><svg width="13" height="13" style="transform:translateX(-5px)" viewBox="0 0 13 13"><rect width="13" height="13"/></svg>Upload</button> <button class="fold fill" style="padding:0 12px">Inbox<span style="position:relative;top:-8px;right:-18px;background:#c00;color:#fff">3</span></button> <div class="fold fill" style="display:flex;width:120px"><div style="overflow:hidden;flex:1"><div style="display:flex;transform:translateX(-40px)"><span>First tab</span><span>Second tab</span><span>Third tab</span></div></div></div></div>
+<div id="inset-blank"><div style="width:200px;overflow-x:auto"><div style="display:flex;height:32px;background:#fff"><span style="flex:0 0 120px">First cell</span><span style="flex:0 0 120px">Second cell</span></div></div></div>
+<div id="inset-marker"><details><summary class="fill" style="width:fit-content;padding:4px 8px">Details</summary></details></div>
+<div id="inset-strip"><div class="fold fill" style="display:flex;width:120px;overflow:hidden"><span>First tab</span><span>Second tab</span></div></div>
 </body>
 </html>

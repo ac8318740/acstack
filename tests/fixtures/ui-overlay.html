@@ -1,0 +1,69 @@
+<!doctype html>
+<!-- Fixture for tests/ui-check-harness.mjs: boxes that follow an element inside a scroll container.
+     Each section is one case with its own scroller; the script scrolls it, then places the section's
+     overlay from its subject's rect, as a selection outline or a popup does. -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  /* A common reset: with the overflow of <html> left alone, this scrolls the window, and the short <body> cuts nothing. */
+ body { position: relative; height: 60px; overflow-x: hidden; margin: 0; font: 14px/20px sans-serif; color: #111; background: #fff; }
+  section { position: absolute; width: 200px; }
+  .bar { height: 40px; background: #eee; }
+  .scroller { height: 160px; overflow-y: auto; }
+  .card { height: 240px; margin: 8px; background: #f4f4f4; }
+  .trigger { display: block; margin: 8px; height: 32px; }
+  .mark { box-sizing: border-box; border: 2px solid #36c; pointer-events: none; z-index: 999; }
+  .drawer { right: 0; top: 0; width: 200px; transform: translateX(100%); }
+  .pop { width: 120px; height: 120px; background: #fff; border: 1px solid #999; }
+</style>
+</head>
+<body>
+  <!-- A fixed outline in <body> around a card scrolled partly under the bar, and one around a card scrolled away. -->
+  <section id="escape" data-scroll="100" style="left:0;top:0"><div class="bar">Tools</div><div class="scroller"><div class="card">Card</div><div class="card">Next</div></div></section>
+  <section id="gone" data-scroll="260" style="left:240px;top:0"><div class="bar">Tools</div><div class="scroller"><div class="card">Card</div><div class="card">Next</div></div></section>
+  <!-- A fixed outline written inside the scroller: the scroller does not clip it. -->
+  <section id="escape-inside" data-scroll="100" data-into=".scroller" style="left:480px;top:0"><div class="bar">Tools</div><div class="scroller"><div class="card">Card</div><div class="card">Next</div></div></section>
+  <!-- The same for an absolute outline whose scroller is not positioned, and for an overlay with its own text and clicks. -->
+  <section id="escape-static" data-scroll="100" data-position="absolute" data-into=".scroller" style="left:720px;top:480px"><div class="bar">Tools</div><div class="scroller"><div class="card">Card</div><div class="card">Next</div></div></section>
+  <section id="labelled" data-scroll="100" data-text="Edit" data-style="pointer-events: auto" style="left:960px;top:480px"><div class="bar">Tools</div><div class="scroller"><div class="card">Card</div><div class="card">Next</div></div></section>
+  <!-- Fine: the outline is cut by a clip-path, painted under the bar, or held by a transformed scroller that cuts it. -->
+  <section id="clip-path" data-scroll="100" data-style="clip-path: inset(94px 0 0)" style="left:240px;top:240px"><div class="bar">Tools</div><div class="scroller"><div class="card">Card</div><div class="card">Next</div></div></section>
+  <section id="under-bar" data-scroll="40" style="left:0;top:480px"><div class="bar" style="position:relative;z-index:1000">Tools</div><div class="scroller"><div class="card" style="height:120px">Card</div><div class="card">Next</div></div></section>
+  <section id="held" data-scroll="100" data-into=".scroller" style="left:480px;top:480px"><div class="bar">Tools</div><div class="scroller" style="transform:translate(0)"><div class="card">Card</div><div class="card">Next</div></div></section>
+  <!-- Fine: the whole card is in view; the outline scrolls with its card; the outline is clipped to the visible part;
+       the card only runs off the window, with no scroller to cut it. -->
+  <section id="whole-card" data-scroll="0" style="left:720px;top:0"><div class="bar">Tools</div><div class="scroller"><div class="card" style="height:120px">Card</div><div class="card">Next</div></div></section>
+  <section id="same-clip" data-scroll="100" data-position="absolute" data-into=".scroller" style="left:960px;top:0"><div class="bar">Tools</div><div class="scroller" style="position:relative"><div class="card">Card</div><div class="card">Next</div></div></section>
+  <section id="cut" data-scroll="100" data-clip style="left:0;top:240px"><div class="bar">Tools</div><div class="scroller"><div class="card">Card</div><div class="card">Next</div></div></section>
+  <section id="window" style="left:240px;top:700px"><div class="card">Card</div></section>
+  <!-- A popup beside its trigger: the trigger scrolled out of view, and still in view. A panel elsewhere is not a popup. -->
+  <section id="popup-gone" data-scroll="60" data-popup style="left:480px;top:240px"><div class="bar">Tools</div><div class="scroller"><button class="trigger" aria-controls="pop-a">Options</button><div class="card">Card</div><div class="card">Next</div></div></section>
+  <section id="popup-open" data-scroll="0" data-popup style="left:720px;top:240px"><div class="bar">Tools</div><div class="scroller"><button class="trigger" aria-controls="pop-b">Options</button><div class="card">Card</div><div class="card">Next</div></div></section>
+  <section id="side-panel" data-scroll="60" style="left:960px;top:240px"><div class="bar">Tools</div><div class="scroller"><button class="trigger" aria-controls="panel">Options</button><div class="card">Card</div><div class="card">Next</div></div></section>
+  <!-- Closed drawers parked outside the window: no one sees their text, so it does not overlap. -->
+  <div id="drawers-fixed"><div class="drawer" style="position:fixed">Filters</div><div class="drawer" style="position:fixed">Details</div></div>
+  <div id="drawers-absolute"><div class="drawer" style="position:absolute">Filters</div><div class="drawer" style="position:absolute">Details</div></div>
+  <div id="panel" class="pop" style="position:fixed;right:0;bottom:0">Panel</div>
+  <script>
+    for (const s of document.querySelectorAll('section')) {
+      const scroller = s.querySelector('.scroller');
+      if (scroller) scroller.scrollTop = +s.dataset.scroll;
+      const popup = 'popup' in s.dataset;
+      const r = s.querySelector(popup ? '.trigger' : '.card').getBoundingClientRect();
+      if (s.id === 'side-panel') continue;
+      const o = document.createElement('div');
+      o.className = popup ? 'pop' : 'mark';
+      if (popup) { o.id = s.querySelector('.trigger').getAttribute('aria-controls'); o.textContent = 'Rename'; }
+      if (s.dataset.text) o.textContent = s.dataset.text;
+      o.style.cssText = `position: ${s.dataset.position || 'fixed'}; left: 0; top: 0; ${s.dataset.style || ''}`;
+      (s.dataset.into ? s.querySelector(s.dataset.into) : document.body).append(o);
+      const place = popup ? { left: r.left, top: r.bottom + 4 } : { left: r.left - 2, top: r.top - 2, width: r.width + 4, height: r.height + 4 };
+      if ('clip' in s.dataset) { const b = scroller.getBoundingClientRect(); place.height = Math.min(r.bottom, b.bottom) - b.top; place.top = b.top; }
+      const origin = o.getBoundingClientRect(); // where left: 0 and top: 0 land, whatever box holds the overlay
+      place.left -= origin.left; place.top -= origin.top;
+      for (const [k, px] of Object.entries(place)) o.style[k] = `${px}px`;
+    }
+  </script>
+</body>
+</html>
