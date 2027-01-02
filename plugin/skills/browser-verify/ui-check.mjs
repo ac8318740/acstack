@@ -624,7 +624,7 @@ export function launchChrome(bin = process.env.CHROME || 'google-chrome', { scro
 
 // Objective breaks first, then the new interaction and cross-page checks, then inferred style rules.
 const RANK = ['overlap', 'clipped', 'text-overflow', 'mount-error', 'jiggle-control', 'drag-snapback', 'jiggle-transient', 'jiggle-above', 'jiggle-beside', 'jiggle-chrome',
-  'cross-page', 'scrollbar-overlap', 'scrollbar-shift', 'scrollbar-hover', 'native-control', 'raw-control', 'focus-ring', 'row-height', 'row-width', 'row-rhythm', 'control-match', 'misaligned', 'hidden-slot', 'wrap-centre', 'group-align', 'column-inset', 'label-inset', 'wrap-orphan', 'sibling-height', 'sibling-width', 'sibling-padding', 'edge', 'near-line', 'uneven-gap', 'heading-gap', 'z-index', 'color', 'type-size', 'type-family', 'italic',
+  'cross-page', 'scrollbar-overlap', 'scrollbar-shift', 'scrollbar-hover', 'native-control', 'raw-control', 'focus-ring', 'row-height', 'row-width', 'row-rhythm', 'control-match', 'misaligned', 'hidden-slot', 'wrap-centre', 'group-align', 'column-inset', 'label-inset', 'wrap-orphan', 'sibling-height', 'sibling-width', 'sibling-padding', 'edge', 'near-line', 'uneven-gap', 'nested-gap', 'heading-gap', 'z-index', 'color', 'type-size', 'type-family', 'italic',
   'spacing', 'contrast', 'target-size', 'type-weight', 'lone-word', 'narrow-text'];
 /** Dedupe by rule+selector+actual, collapse repeats of one rule+actual+expected, rank, cap. */
 export function rank(findings, limit = 10) {

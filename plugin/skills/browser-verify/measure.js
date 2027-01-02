@@ -270,6 +270,65 @@
     return violations;
   }
 
+  // Visually adjacent buttons that are not DOM siblings: nested flex/grid containers with different gaps
+  // create uneven spacing between controls that read as peers. Only near differences (within 2x) count;
+  // a much larger gap is a deliberate separator or group break.
+  function nestedGap(els) {
+    const violations = [];
+    // Find button-like controls with painted boxes.
+    const buttons = els.filter((el) => el.matches('button:not([role]), [role=button], a[href]:not([role])') && el.textContent.trim())
+      .map((el) => ({ el, r: el.getBoundingClientRect(), s: getComputedStyle(el) }))
+      .filter(({ s, r }) => s.display !== 'inline' && r.height > 0 && r.height <= 56 && painted(s))
+      .filter((b, _, all) => !all.some((o) => o !== b && b.el.contains(o.el)));
+    if (buttons.length < 3) return violations;
+
+    // Group into visual rows: buttons whose vertical centres are within 4px.
+    const rowOf = (b) => Math.round((b.r.top + b.r.bottom) / 8) * 4;
+    const byRow = new Map();
+    for (const b of buttons) { const k = rowOf(b); byRow.set(k, [...(byRow.get(k) || []), b]); }
+
+    for (const row of byRow.values()) {
+      if (row.length < 3) continue;
+      // Sort by left edge and check heights are similar (same-role peers).
+      const sorted = [...row].sort((a, b) => a.r.left - b.r.left);
+      const hs = sorted.map((b) => Math.round(b.r.height));
+      const hMode = hs.reduce((a, h) => (hs.filter((x) => x === h).length > hs.filter((x) => x === a).length ? h : a), hs[0]);
+      const peers = sorted.filter((b) => Math.abs(Math.round(b.r.height) - hMode) <= 4);
+      if (peers.length < 3) continue;
+
+      // Calculate visual gaps between all adjacent buttons in the row.
+      const gaps = [];
+      let hasNonSibling = false;
+      for (let i = 1; i < peers.length; i++) {
+        const a = peers[i - 1], b = peers[i];
+        const isSibling = a.el.parentElement === b.el.parentElement && a.el.nextElementSibling === b.el;
+        if (!isSibling) hasNonSibling = true;
+        const gap = Math.round(b.r.left - a.r.right);
+        // Only reasonable gaps, not overlapping and not a large deliberate separator (> 48px).
+        if (gap >= 4 && gap <= 48) gaps.push({ a, b, gap, isSibling });
+      }
+      // Only report if at least one pair is not DOM siblings (otherwise uneven-gap covers it).
+      if (gaps.length < 2 || !hasNonSibling) continue;
+
+      // Check for uneven gaps.
+      const gapVals = gaps.map((g) => g.gap);
+      const gMode = gapVals.reduce((a, g) => (gapVals.filter((x) => x === g).length > gapVals.filter((x) => x === a).length ? g : a), gapVals[0]);
+      for (const { a, b, gap, isSibling } of gaps) {
+        // Report the non-sibling pairs with uneven gaps. Sibling pairs are covered by uneven-gap.
+        // Only report near misses (within 2x), not deliberate breaks.
+        if (!isSibling && gap !== gMode && gap <= 2 * gMode + 4 && Math.abs(gap - gMode) >= 2) {
+          violations.push({
+            rule: 'nested-gap',
+            selector: cssPath(b.el),
+            actual: `${gap}px after ${cssPath(a.el)}`,
+            expected: `${gMode}px (the most common gap among visually adjacent controls)`
+          });
+        }
+      }
+    }
+    return violations;
+  }
+
   // Rows and controls against the host page around the scope: what the page already renders of the
   // same kind sets the row height, control size, radius, and focus ring that new work follows.
   const FIELD = 'input:not([type]),input[type=text],input[type=search],input[type=email],input[type=url],input[type=tel],input[type=number],input[type=password],input[type=date],textarea,[role=searchbox]';
@@ -1165,6 +1224,7 @@
     }
 
     v.push(...buttonSizes(els, new Set(v.filter((x) => x.rule === 'sibling-height').map((x) => x.selector))));
+    v.push(...nestedGap(els));
     v.push(...hostRhythm(els, opts), ...stackedToolbars(els), ...highlights(els), ...iconChecks(els), ...scrollbars(els), ...groupAlign(els), ...wrapChecks(els), ...labelInsets(els), ...columnInsets(els));
 
     // 5. Wrapping. A lone last-line word is a copy problem. Wrapped text that stops short of a wider element
