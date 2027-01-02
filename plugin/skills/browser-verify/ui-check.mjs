@@ -10,6 +10,7 @@
 //      esbuild, serve them on 127.0.0.1, run measure.js, use each control, compare instances across pages.
 // A mount that fails becomes a one-line note in `skipped`; nothing here throws to the caller.
 // Prints {findings, review, skipped}: findings ranked, deduped, and capped; review for a judge.
+// A leading `notChecked` says that components changed and none was measured.
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -152,19 +153,34 @@ function changedFiles(repo) {
 
 const stripJson = (s) => JSON.parse(s.replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (_, str) => str ?? '').replace(/,(\s*[}\]])/g, '$1'));
 
-// tsconfig `paths`, read from tsconfig.json and the files it references.
+// tsconfig `paths`, read from tsconfig.json and the files it extends or references, then tsconfig.base.json (Nx).
+// An alias defined twice tries the targets of the first file read, then the next. A target keeps its `*`.
 function aliases(repo) {
-  const out = [];
+  const out = []; const seen = new Set(); // Nx's tsconfig.json references files that extend it
+  const load = (f) => { try { return stripJson(readFileSync(f, 'utf8')); } catch { return {}; } };
+  /** The files cfg (read from f) extends, the one that wins first. */
+  const parents = (f, cfg) => [cfg.extends || []].flat().filter((e) => e.startsWith('.')).map((e) => resolve(dirname(f), e.endsWith('.json') ? e : `${e}.json`)).reverse();
+  /** The baseUrl directory set in f or inherited, else undefined. */
+  const baseUrl = (f, above = []) => {
+    if (above.includes(f)) return undefined;
+    const cfg = load(f); const own = cfg.compilerOptions?.baseUrl;
+    if (own) return resolve(dirname(f), own);
+    for (const p of parents(f, cfg)) { const b = baseUrl(p, [...above, f]); if (b) return b; }
+    return undefined;
+  };
   const read = (f) => {
-    if (!existsSync(f)) return;
-    let cfg; try { cfg = stripJson(readFileSync(f, 'utf8')); } catch { return; }
-    const base = resolve(dirname(f), cfg.compilerOptions?.baseUrl || '.');
+    if (seen.has(f)) return;
+    seen.add(f);
+    const cfg = load(f);
+    const base = baseUrl(f) || dirname(f);
     for (const [k, targets] of Object.entries(cfg.compilerOptions?.paths || {})) {
-      out.push({ prefix: k.replace(/\*$/, ''), wild: k.endsWith('*'), targets: targets.map((t) => resolve(base, t.replace(/\*$/, ''))) });
+      const paths = targets.map((t) => resolve(base, t)); const known = out.find((x) => x.key === k);
+      if (known) known.targets.push(...paths); else out.push({ key: k, prefix: k.replace(/\*$/, ''), wild: k.endsWith('*'), targets: paths });
     }
+    for (const p of parents(f, cfg)) read(p);
     for (const r of cfg.references || []) read(resolve(dirname(f), r.path.endsWith('.json') ? r.path : join(r.path, 'tsconfig.json')));
   };
-  read(join(repo, 'tsconfig.json'));
+  for (const f of ['tsconfig.json', 'tsconfig.base.json']) read(join(repo, f));
   return out.sort((a, b) => b.prefix.length - a.prefix.length);
 }
 
@@ -178,7 +194,7 @@ export function makeResolver(repo) {
     if (spec.startsWith('.')) return tryFile(resolve(dirname(from), spec));
     for (const a of al) {
       if (a.wild ? spec.startsWith(a.prefix) : spec === a.prefix) {
-        for (const t of a.targets) { const f = tryFile(a.wild ? join(t, spec.slice(a.prefix.length)) : t); if (f) return f; }
+        for (const t of a.targets) { const f = tryFile(a.wild ? t.replace('*', () => spec.slice(a.prefix.length)) : t); if (f) return f; }
       }
     }
     return null;
@@ -195,16 +211,17 @@ function walk(dir, acc = []) {
 }
 
 const IMPORT_RE = /(?:import|export)\s[^'";]*?from\s*['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)|import\s*['"]([^'"]+)['"]|require\(\s*['"]([^'"]+)['"]\s*\)/g;
-/** {files, imports: Map<file, Set<file>>, importers: Map<file, Set<file>>} over the repo's own files. */
+/** {files, imports: Map<file, Set<file>>, importers: Map<file, Set<file>>} over the files in repo and the project files outside it that they import. */
 export function importGraph(repo, resolveSpec) {
   const files = walk(repo);
-  const imports = new Map(); const importers = new Map();
+  const imports = new Map(); const importers = new Map(); const outside = new Set();
   for (const f of files) {
     if (!CODE.test(f)) continue;
     const deps = new Set();
     for (const m of readFileSync(f, 'utf8').matchAll(IMPORT_RE)) {
       const r = resolveSpec(m[1] || m[2] || m[3] || m[4], f);
       if (r) { deps.add(r); if (!importers.has(r)) importers.set(r, new Set()); importers.get(r).add(f); }
+      if (r && !r.startsWith(repo + sep) && !r.includes(`${sep}node_modules${sep}`) && !outside.has(r)) { outside.add(r); files.push(r); }
     }
     imports.set(f, deps);
   }
@@ -259,15 +276,39 @@ export function linkedCss(repo) {
 
 // ---------- Bundling ----------
 
-function loadFromRepo(repo, name) {
-  const req = createRequire(join(repo, 'package.json'));
-  try { return req(name); } catch { /* not hoisted */ }
+/** A package as app (a directory in repo) resolves it, else any copy installed in the repo, else null. */
+function loadFromRepo(repo, name, app = repo) {
+  try { return createRequire(join(app, 'package.json'))(name); } catch { /* not hoisted */ }
   const pnpm = join(repo, 'node_modules', '.pnpm');
   if (existsSync(pnpm)) {
     const dir = readdirSync(pnpm).filter((d) => d.startsWith(name.replace('/', '+') + '@')).sort().pop();
     if (dir) return createRequire(join(pnpm, dir, 'node_modules', name, 'package.json'))(name);
   }
+  for (const dir of nestedDirs(repo, 'package.json')) {
+    try { return createRequire(join(dir, 'package.json'))(name); } catch { /* not in this package */ }
+  }
   return null;
+}
+
+/** Directories below repo that hold a tracked file with one of these names. */
+const nestedDirs = (repo, ...names) => [...new Set(execFileSync('git', ['ls-files', '-z', '--', ...names.map((n) => `*/${n}`)], { cwd: repo, encoding: 'utf8' })
+  .split('\0').filter((f) => f && existsSync(join(repo, f))).map((f) => dirname(join(repo, f))))];
+
+const APP_ROOTS = ['app/layout', 'src/app/layout', 'pages/_app', 'src/pages/_app', 'src/main', 'src/index', 'index.html'];
+/**
+ * The changed files grouped by the app to check them in: [{app, files, graph}]. A file belongs to the nested React
+ * app that holds it, else to the repo when its root is an app, else to the first app that imports it, else to the repo.
+ */
+function appGroups(repo, changed) {
+  const isApp = (d) => depsOf(d).react && APP_ROOTS.some((r) => tryFile(join(d, r)));
+  // With React listed only at the root, src/index can be a library and a .ts entry a server.
+  const usesRoot = (d) => depsOf(repo).react && APP_ROOTS.some((r) => r !== 'src/index' && /\.(?:[jt]sx|js|html)$/.test(tryFile(join(d, r)) || ''));
+  const apps = nestedDirs(repo, 'package.json', 'project.json', 'tsconfig.json').filter((d) => isApp(d) || usesRoot(d)).sort((a, b) => b.length - a.length);
+  const rootApp = isApp(repo);
+  const graphs = new Map();
+  const graph = (d) => { if (!graphs.has(d)) graphs.set(d, importGraph(d, makeResolver(d))); return graphs.get(d); };
+  const owner = (f) => apps.find((d) => f.startsWith(d + sep)) || (!rootApp && apps.find((d) => graph(d).imports.has(f))) || repo;
+  return [...Map.groupBy(changed, owner)].map(([app, files]) => ({ app, files, graph: graph(app) }));
 }
 
 // Placeholder environment from example files only (never .env, .env.local, or .env.development, which can hold real values).
@@ -279,7 +320,8 @@ function envVars(repo) {
   }
   return env;
 }
-const depsOf = (repo) => { const p = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')); return { ...p.dependencies, ...p.devDependencies }; };
+/** dir's dependencies by name; {} without a readable package.json (a monorepo root can lack one, and a template's may not parse). */
+const depsOf = (dir) => { try { const p = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')); return { ...p.dependencies, ...p.devDependencies }; } catch { return {}; } };
 
 // Framework shims, chosen by which packages the repo depends on. A shim module replaces a
 // package that only works inside its framework's server or router; a wrapper provides a
@@ -336,11 +378,11 @@ const SERVER_ONLY = new Set([...builtinModules, 'server-only', 'next/headers', '
 // Incremental esbuild contexts, one per harness source, most recently used last.
 const builds = new Map(); // source -> {build, srv, notes, dir, missing, external}
 const MAX_BUILDS = 6;
-let cssCache = new Map(); // Tailwind output per CSS file; reset each check, since edits change the classes it finds
+let cssCache = new Map(); // Tailwind output per CSS file; reset for each check and app, since both change the classes it finds
 
 /** Build harness source entrySrc (rebuilding its kept context); resolves to {srv: {origin}, notes} with app.js and app.css served. */
 async function bundle(ctx, entrySrc) {
-  const key = (ctx.base ? `base\0${[...ctx.changed]}\0` : '') + entrySrc;
+  const key = `${ctx.repo}\0${ctx.base ? `base\0${[...ctx.changed]}\0` : ''}${entrySrc}`;
   let b = builds.get(key);
   if (b) builds.delete(key);
   else {
@@ -380,7 +422,7 @@ function buildOptions(ctx, entrySrc, { dir, missing, external }) {
     // The base revision: changed files load as committed, and a new file as an empty module.
     // shortcut: changed CSS and Tailwind's class scan still read the working tree; load them from HEAD too if that skews base results.
     if (ctx.base) b.onLoad({ filter: new RegExp(`^(?:${[...ctx.changed].map(esc).join('|')})$`) }, (args) => ({
-      contents: headSource(repo, args.path), loader: { '.ts': 'ts', '.tsx': 'tsx' }[extname(args.path)] || 'jsx', resolveDir: dirname(args.path) }));
+      contents: headSource(ctx.top, args.path), loader: { '.ts': 'ts', '.tsx': 'tsx' }[extname(args.path)] || 'jsx', resolveDir: dirname(args.path) }));
     b.onLoad({ filter: /.*/, namespace: 'acstack-missing' }, (args) => ({ contents: missingModule(...args.path.split('\0')), loader: 'js' }));
     b.onLoad({ filter: /\.css$/ }, async (args) => {
       if (STUB_DIR && args.path.startsWith(STUB_DIR)) return undefined;
@@ -398,8 +440,8 @@ function buildOptions(ctx, entrySrc, { dir, missing, external }) {
     stdin: { contents: entrySrc, resolveDir: repo, sourcefile: entry, loader: 'jsx' }, bundle: true, format: 'iife', platform: 'browser', outfile: join(dir, 'app.js'), write: true,
     jsx: 'automatic', loader: { '.js': 'jsx', ...asset }, logLevel: 'silent', absWorkingDir: repo, plugins: [plugin],
     // The repo's path aliases from every tsconfig it references; packages the shims import resolve from the repo.
-    tsconfigRaw: { compilerOptions: { baseUrl: repo, paths: Object.fromEntries(aliases(repo).map((x) => [x.prefix + (x.wild ? '*' : ''), x.targets.map((t) => t + (x.wild ? '/*' : ''))])) } },
-    nodePaths: [join(repo, 'node_modules')], external: [...external],
+    tsconfigRaw: { compilerOptions: { baseUrl: repo, paths: Object.fromEntries(aliases(repo).map((x) => [x.key, x.targets])) } },
+    nodePaths: [repo, ctx.top].map((d) => join(d, 'node_modules')), external: [...external],
     define: { global: 'globalThis', 'process.env.NODE_ENV': '"development"', 'import.meta.env': JSON.stringify({ DEV: true, PROD: false, MODE: 'development', BASE_URL: '/', SSR: false, ...ctx.env }) },
     banner: { js: `var process = globalThis.process || { env: ${JSON.stringify({ NODE_ENV: 'development', SKIP_ENV_VALIDATION: '1', ...ctx.env })}, browser: true, platform: "browser", cwd: () => "/" };` },
   };
@@ -409,17 +451,17 @@ function buildOptions(ctx, entrySrc, { dir, missing, external }) {
 async function tailwind(ctx, css, file) {
   const { repo } = ctx;
   if (/@import\s+['"]tailwindcss|@theme\b/.test(css)) {
-    const node = loadFromRepo(repo, '@tailwindcss/node'); const oxide = loadFromRepo(repo, '@tailwindcss/oxide');
+    const node = loadFromRepo(ctx.top, '@tailwindcss/node', repo); const oxide = loadFromRepo(ctx.top, '@tailwindcss/oxide', repo);
     if (!node || !oxide) throw new Error('Tailwind v4 CSS but no @tailwindcss/node in the repo');
     const compiler = await node.compile(css, { base: dirname(file), from: file, onDependency() {} });
     const sources = compiler.root === 'none' ? [] : compiler.root ? [{ ...compiler.root, negated: false }] : [{ base: repo, pattern: '**/*', negated: false }];
     const scanner = new oxide.Scanner({ sources: [...sources, ...compiler.sources] });
     return compiler.build(scanner.scan());
   }
-  const postcss = loadFromRepo(repo, 'postcss'); const tw = loadFromRepo(repo, 'tailwindcss');
+  const postcss = loadFromRepo(ctx.top, 'postcss', repo); const tw = loadFromRepo(ctx.top, 'tailwindcss', repo);
   if (!postcss || !tw) throw new Error('Tailwind CSS but no postcss/tailwindcss in the repo');
-  const cfg = ['js', 'cjs', 'mjs', 'ts'].map((e) => join(repo, `tailwind.config.${e}`)).find(existsSync);
-  const cwd = process.cwd(); process.chdir(repo); // v3 resolves content globs from cwd
+  const cfg = [repo, ctx.top].flatMap((d) => ['js', 'cjs', 'mjs', 'ts'].map((e) => join(d, `tailwind.config.${e}`))).find(existsSync);
+  const cwd = process.cwd(); process.chdir(cfg ? dirname(cfg) : repo); // v3 resolves content globs from cwd
   try { return (await postcss([tw(cfg)]).process(css, { from: file })).css; } finally { process.chdir(cwd); }
 }
 
@@ -623,8 +665,8 @@ export function launchChrome(bin = process.env.CHROME || 'google-chrome', { scro
 // ---------- Ranking ----------
 
 // Objective breaks first, then the new interaction and cross-page checks, then inferred style rules.
-const RANK = ['overlap', 'clipped', 'text-overflow', 'mount-error', 'jiggle-control', 'drag-snapback', 'jiggle-transient', 'jiggle-above', 'jiggle-beside', 'jiggle-chrome',
-  'cross-page', 'scrollbar-overlap', 'scrollbar-shift', 'scrollbar-hover', 'native-control', 'raw-control', 'focus-ring', 'row-height', 'row-width', 'row-rhythm', 'control-match', 'misaligned', 'hidden-slot', 'wrap-centre', 'group-align', 'column-inset', 'label-inset', 'wrap-orphan', 'sibling-height', 'sibling-width', 'sibling-padding', 'edge', 'near-line', 'uneven-gap', 'nested-gap', 'heading-gap', 'z-index', 'color', 'type-size', 'type-family', 'italic',
+const RANK = ['overlap', 'clipped', 'text-overflow', 'overlay-escape', 'mount-error', 'jiggle-control', 'drag-snapback', 'jiggle-transient', 'jiggle-above', 'jiggle-beside', 'jiggle-chrome',
+  'cross-page', 'scrollbar-overlap', 'scrollbar-shift', 'scrollbar-hover', 'native-control', 'raw-control', 'focus-ring', 'row-height', 'row-width', 'row-rhythm', 'control-match', 'misaligned', 'hidden-slot', 'wrap-centre', 'group-align', 'uneven-inset', 'column-inset', 'label-inset', 'wrap-orphan', 'sibling-height', 'sibling-width', 'sibling-padding', 'edge', 'near-line', 'uneven-gap', 'nested-gap', 'heading-gap', 'z-index', 'color', 'type-size', 'type-family', 'italic',
   'spacing', 'contrast', 'target-size', 'type-weight', 'lone-word', 'narrow-text'];
 /** Dedupe by rule+selector+actual, collapse repeats of one rule+actual+expected, rank, cap. */
 export function rank(findings, limit = 10) {
@@ -868,7 +910,7 @@ async function mountAlone(ctx, pool, comps, out) {
 }
 
 async function mountGroup(ctx, pool, comps, out, res) {
-  const targets = comps.map((file) => ({ label: relative(ctx.repo, file), file }));
+  const targets = comps.map((file) => ({ label: relative(ctx.top, file), file }));
   try {
     const t = performance.now();
     const b = await bundle(ctx, harness(ctx, targets));
@@ -950,7 +992,7 @@ async function pageChecks(ctx, pool, out, alone) {
     const d = distances(graph, file);
     const using = all.map((r) => ({ r, hops: Math.min(...r.files.map((f) => d.get(f) ?? Infinity)) }))
       .filter((x) => x.hops < Infinity).sort((a, b) => a.hops - b.hops);
-    return { file, label: relative(repo, file), using };
+    return { file, label: relative(ctx.top, file), using };
   };
   const own = [...changed].map(usage);
   const rendered = [...new Set(own.flatMap((c) => [...graph.imports.get(c.file) || []]))]
@@ -1011,6 +1053,20 @@ async function pageChecks(ctx, pool, out, alone) {
   return res;
 }
 
+// The browser checks for one app's changed files, added to out. In ctx, repo is the app's directory and top the repo root.
+async function appChecks(top, { app: repo, files: changed, graph }, pool, base, out) {
+  cssCache = new Map();
+  const esbuild = loadFromRepo(top, 'esbuild', repo);
+  if (!esbuild) throw new Error('no esbuild in the repo');
+  const deps = { ...depsOf(top), ...depsOf(repo) };
+  const roots = graph.files.filter((f) => /[\\/](app[\\/]layout|pages[\\/]_app|src[\\/]main|src[\\/]index)\.[jt]sx?$/.test(f));
+  let globalCss = roots.flatMap((f) => [...graph.imports.get(f) || []].filter((d) => d.endsWith('.css')));
+  if (!globalCss.length) globalCss = graph.files.filter((f) => f.endsWith('.css') && /@tailwind|@import\s+['"]tailwindcss/.test(readFileSync(f, 'utf8')));
+  const ctx = { top, repo, base, graph, esbuild, env: envVars(repo), changed: new Set(changed), globalCss, linkedCss: linkedCss(repo), adapters: ADAPTERS.filter((a) => deps[a.dep]) };
+  const alone = mountAlone(ctx, pool, changed.filter((f) => /\.(tsx|jsx)$/.test(f)), out);
+  for (const r of await Promise.all([alone, pageChecks(ctx, pool, out, alone)])) { out.findings.push(...r.findings); out.review.push(...r.review); }
+}
+
 /**
  * Browser checks on the repo's uncommitted code changes. Findings cover only what changed files
  * render: a changed component mounted alone, its instances inside pages, and its instances
@@ -1024,18 +1080,10 @@ export async function browserChecks(repo, pool, base = false) {
   try {
     const changed = changedFiles(repo).filter((f) => CODE.test(f));
     if (!changed.length) return out;
-    cssCache = new Map(); budget.left = MAX_INTERACTIONS; budget.drags = MAX_DRAGS;
-    const graph = importGraph(repo, makeResolver(repo));
+    budget.left = MAX_INTERACTIONS; budget.drags = MAX_DRAGS;
+    const groups = appGroups(repo, changed);
     out.stats.timings.graph = ms(t);
-    const esbuild = loadFromRepo(repo, 'esbuild');
-    if (!esbuild) throw new Error('no esbuild in the repo');
-    const deps = depsOf(repo);
-    const roots = graph.files.filter((f) => /[\\/](app[\\/]layout|pages[\\/]_app|src[\\/]main|src[\\/]index)\.[jt]sx?$/.test(f));
-    let globalCss = roots.flatMap((f) => [...graph.imports.get(f) || []].filter((d) => d.endsWith('.css')));
-    if (!globalCss.length) globalCss = graph.files.filter((f) => f.endsWith('.css') && /@tailwind|@import\s+['"]tailwindcss/.test(readFileSync(f, 'utf8')));
-    const ctx = { repo, base, graph, esbuild, env: envVars(repo), changed: new Set(changed), globalCss, linkedCss: linkedCss(repo), adapters: ADAPTERS.filter((a) => deps[a.dep]) };
-    const alone = mountAlone(ctx, pool, changed.filter((f) => /\.(tsx|jsx)$/.test(f)), out);
-    for (const r of await Promise.all([alone, pageChecks(ctx, pool, out, alone)])) { out.findings.push(...r.findings); out.review.push(...r.review); }
+    for (const g of groups) await appChecks(repo, g, pool, base, out).catch((e) => out.skipped.push(`browser checks skipped: ${short(e.message)}`));
     out.skipped = out.skipped.filter((n) => !out.stats.inPage.some((l) => n.startsWith(`${l}#`))); // measured in a page after all
   } catch (e) { out.skipped.push(`browser checks skipped: ${short(e.message)}`); }
   out.stats.timings.browser = ms(t);
@@ -1155,11 +1203,13 @@ async function fromDaemon(repo) {
 
 // The browser layer runs only when a React component file changed.
 const REACT = /\.(tsx|jsx)$/;
+const NOT_CHECKED = 'Layout was NOT checked: no changed component was measured in a browser (see skipped). Empty findings are not a pass; run measure.js on the running page.';
 
 /**
  * The check on repo's uncommitted changes: source findings at once, browser findings from the
  * daemon (started if needed). files (absolute paths) limits the source findings, and whether the
- * browser layer runs, to those changed files. Resolves to {findings, review, skipped, stats}; never rejects.
+ * browser layer runs, to those changed files. Resolves to {findings, review, skipped, stats}, led by
+ * notChecked when a component changed and none was measured; never rejects.
  */
 export async function check(repo, { limit = 10, browser = true, files } = {}) {
   const t = performance.now();
@@ -1179,9 +1229,12 @@ export async function check(repo, { limit = 10, browser = true, files } = {}) {
     });
   } catch (e) { none.skipped.push(`source checks skipped: ${short(e.message)}`); }
   const sourceMs = ms(t);
-  const b = browser && changed.some((f) => REACT.test(f))
+  const components = changed.some((f) => REACT.test(f));
+  const b = browser && components
     ? await fromDaemon(repo).catch((e) => ({ ...none, skipped: [`browser checks skipped: ${short(e.message)}`] })) : none;
-  return { findings: rank([...b.findings, ...src], limit), review: rank(b.review, 5), skipped: [...new Set(b.skipped)],
+  const measured = b.stats.mounts?.ok || b.stats.inPage?.length
+    || changed.filter((f) => REACT.test(f)).every((f) => b.skipped.includes(`${relative(repo, f)}: no component exports`));
+  return { ...(components && !measured && { notChecked: NOT_CHECKED }), findings: rank([...b.findings, ...src], limit), review: rank(b.review, 5), skipped: [...new Set(b.skipped)],
     stats: { ...b.stats, timings: { ...b.stats.timings, source: sourceMs, wall: ms(t) } } };
 }
 

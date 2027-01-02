@@ -6,7 +6,7 @@ The files live in `assets/terminal-workspace/herdr-app/`. "The desktop" is the c
 
 | File | Goes to | What it does |
 |---|---|---|
-| `bin/herdr-link` | `~/.local/bin/` on each dev machine | Lets agents open URLs and copy files on the desktop. Needs `jq` |
+| `bin/herdr-link` | `~/.local/bin/` on each dev machine | Lets agents open URLs and copy files on the desktop, and tools switch its visible tab. Needs `jq` |
 | `mods/herdr-link/` | `mods/` on the desktop | The desktop side of herdr-link, a strip at the bottom of the window |
 | `mods/acstack-keys/` | `mods/` | The workspace's `alt` tool keys (diff, dash, yazi, lazygit, db) as peeks or tabs, and `alt+a` for the last pane. Needs `apply` run on the dev machine, for `acstack-popup` |
 | `mods/wt-new/`, `mods/wt-remove/` | `mods/` | `alt+r` and `alt+shift+r` open Herdr's worktree dialogs |

@@ -16,6 +16,8 @@ usage: herdr-link open <url>           tunnel localhost ports, then open in your
                                        mod does and why, shown in the desktop's confirm dialog
        herdr-link get <path> [<dest>]  copy a file from the desktop to here
        herdr-link ls [<path>]          list a desktop folder; with no path, list the shared folders
+       herdr-link focus <terminal>     show a terminal of this machine, such as t7x; works only from the terminal
+                                       that has the focus in Herdr App
 "Desktop" is the computer running Herdr App. <path> starts with a shared
 folder's name, e.g. downloads/report.pdf. By default those are share
 (~/herdr-share) and downloads (~/Downloads). This machine must be enabled in
@@ -24,6 +26,7 @@ EOF
   exit 2
 }
 
+tries=1800 # 180 s: the mod long-polls (picked up in a second or two), but a mod write waits for a click there
 op=${1:-}
 shift || true
 case "$op" in
@@ -48,6 +51,12 @@ case "$op" in
   ls)
     [ $# -le 1 ] || usage
     req=$(jq -nc --arg path "${1:-}" '{op:"ls",path:$path}') ;;
+  focus)
+    [ $# -eq 1 ] || usage
+    # An ac-teams helper inherits its starter's HC_TERMINAL_ID, so the desktop can't tell them apart.
+    [ -z "${AC_TEAMS_MEMBER:-}" ] || { echo "herdr-link: a helper agent can't switch the user's tab" >&2; exit 1; }
+    tries=80 # a tab switch that arrives late would surprise the user
+    req=$(jq -nc --arg to "$1" --arg term "${HC_TERMINAL_ID:-}" '{op:"focus",to:$to,term:$term}') ;;
   *) usage ;;
 esac
 
@@ -55,7 +64,7 @@ id="$(date +%s%N)-$$"
 jq -c --arg id "$id" '. + {id:$id}' <<<"$req" >"$d/queue/.$id.tmp"
 mv "$d/queue/.$id.tmp" "$d/queue/$id.json"
 
-for _ in $(seq 1800); do # 180 s: the mod long-polls (picked up in a second or two), but a mod write waits for a click there
+for _ in $(seq "$tries"); do
   if [ -f "$d/done/$id.json" ]; then
     out=$(cat "$d/done/$id.json")
     rm -f "$d/done/$id.json"
@@ -69,6 +78,6 @@ done
 if rm "$d/queue/$id.json" 2>/dev/null; then
   echo "herdr-link: nothing picked this up. Is Herdr App open with the herdr-link mod, and this machine enabled in its strip?" >&2
 else
-  echo "herdr-link: Herdr App took the request but didn't answer within 180 s." >&2
+  echo "herdr-link: Herdr App took the request but didn't answer within $((tries / 10)) s." >&2
 fi
 exit 1

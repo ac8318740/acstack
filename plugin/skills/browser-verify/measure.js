@@ -567,6 +567,7 @@
     for (const sheet of document.styleSheets) { try { walk(sheet.cssRules); } catch { /* cross-origin sheet */ } }
     return out;
   }
+  const hovers = (el) => hoverBackgrounds().some(({ base }) => { try { return el.matches(base); } catch { return false; } });
   // The colour a background value paints on el, resolving var() in el's context.
   function paintOf(el, value) {
     const css = el.style.cssText;
@@ -677,8 +678,7 @@
   // Toolbars mixing control groups (segmented buttons) with standalone controls: every visible box shares one height and centre line.
   function groupAlign(els) {
     const v = [];
-    const rules = hoverBackgrounds();
-    const boxed = (el) => { const s = getComputedStyle(el); return painted(s) || px(s.borderTopWidth) > 0 || s.boxShadow !== 'none' || rules.some(({ base }) => { try { return el.matches(base); } catch { return false; } }); };
+    const boxed = (el) => { const s = getComputedStyle(el); return painted(s) || px(s.borderTopWidth) > 0 || s.boxShadow !== 'none' || hovers(el); };
     for (const bar of els) {
       const s = getComputedStyle(bar);
       if (!/flex/.test(s.display) || !/^row/.test(s.flexDirection) || /^wrap/.test(s.flexWrap)) continue;
@@ -703,6 +703,69 @@
         const off = [Math.abs(dh) > 1 && `${px(r.height)}px tall`, Math.abs(dy) > 1 && `centre ${Math.abs(dy)}px ${dy > 0 ? 'lower' : 'higher'}`].filter(Boolean);
         if (off.length) v.push({ rule: 'group-align', selector: cssPath(k), actual: `${off.join(', ')} beside ${h}px control groups`, expected: `${h}px tall on the groups' centre line` });
       }
+    }
+    return v;
+  }
+
+  // Controls slightly off centre, whatever their tags: a row between two lines with uneven space above and below
+  // (up to 4px off; more is a heading set closer to its content), or a control beside a one-line text field (up to 8px). Either can be deliberate, so both are for a judge.
+  function offCentre(els) {
+    const v = [];
+    const add = (el, actual, expected) => v.push({ rule: 'misaligned', judge: true, selector: cssPath(el), actual, expected });
+    const slip = (d, max) => Math.abs(d) > 1 && Math.abs(d) <= max;
+    const TEXTBOX = `${FIELD},[contenteditable]:not([contenteditable=false])`;
+    const controls = els.filter((el) => el.matches(`${TEXTBOX},${MENU},button:not([role=tab]),[role=button]`) && getComputedStyle(el).position !== 'absolute')
+      .map((el) => ({ el, r: el.getBoundingClientRect() })).filter(({ r }) => r.height >= 16 && r.height <= 56);
+    if (!controls.length) return v;
+    const mid = (r) => (r.top + r.bottom) / 2;
+    const level = (a, b) => a.top < b.bottom && b.top < a.bottom;
+    /** Ancestors of el low enough to hold one row of controls, nearest first. */
+    const bandsOf = (el) => { const out = []; for (let n = el.parentElement; n && n !== document.body && n.getBoundingClientRect().height <= 88; n = n.parentElement) out.push(n); return out; };
+
+    const oneLineField = ({ el, r }) => {
+      if (!el.matches(TEXTBOX)) return false;
+      const s = getComputedStyle(el);
+      const text = r.height - px(s.paddingTop) - px(s.paddingBottom) - px(s.borderTopWidth) - px(s.borderBottomWidth);
+      return text < 2 * (parseFloat(s.lineHeight) || 1.2 * parseFloat(s.fontSize)); // else grown to several lines
+    };
+    const fields = controls.filter(oneLineField);
+    for (const field of fields) {
+      const { el, r } = field;
+      const beside = (o) => o.el !== el && level(o.r, r) && (o.r.left >= r.right - 1 || o.r.right <= r.left + 1) && o.r.height > 0.6 * r.height; // not a stepper's half
+      const row = bandsOf(el).find((n) => controls.some((o) => beside(o) && n.contains(o.el)));
+      for (const o of row ? controls.filter((x) => beside(x) && row.contains(x.el)) : []) {
+        if (o.el.matches(TEXTBOX) && fields.indexOf(o) < fields.indexOf(field)) continue; // a pair already compared, or a field of several lines
+        const d = px(mid(o.r) - mid(r));
+        if (slip(d, 8)) add(o.el, `centre ${Math.abs(d)}px ${d > 0 ? 'lower' : 'higher'} than the one-line field beside it`, `the centre line of ${cssPath(el)}`);
+      }
+    }
+
+    // Horizontal lines: drawn borders of wide boxes.
+    const lines = els.flatMap((el) => {
+      const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+      if (r.width < 48 || el.matches(INTERACTIVE)) return [];
+      return ['Top', 'Bottom'].flatMap((side) => {
+        const w = px(s[`border${side}Width`]);
+        if (!w || s[`border${side}Style`] === 'none' || rgba(s[`border${side}Color`])[3] === 0) return [];
+        const top = side === 'Top' ? r.top : r.bottom - w;
+        return [{ top, bottom: top + w, left: r.left, right: r.right }];
+      });
+    });
+    const judged = new Set();
+    for (const { el } of controls) for (const band of bandsOf(el)) {
+      const b = band.getBoundingClientRect();
+      const across = lines.filter((l) => l.left <= b.left + 1 && l.right >= b.right - 1);
+      const above = across.find((l) => l.bottom >= b.top - 1 && l.top <= b.top + 1); const below = across.find((l) => l.top <= b.bottom + 1 && l.bottom >= b.bottom - 1);
+      if (!above || !below || above === below) continue;
+      const inside = controls.filter((c) => band.contains(c.el));
+      const tall = inside.reduce((x, c) => (c.r.height > x.r.height ? c : x));
+      if (judged.has(tall.el)) break;
+      judged.add(tall.el);
+      const pieces = [...inside.map((c) => c.r), ...els.filter((x) => band.contains(x) && ownText(x)).flatMap(textRects)];
+      if (!pieces.every((p) => pieces.every((q) => level(p, q)))) break; // more than one row
+      const [over, under] = [px(tall.r.top - above.bottom), px(below.top - tall.r.bottom)];
+      if (over > 1 && under > 1 && slip((over - under) / 2, 4)) add(band, `${over}px above and ${under}px below its row of controls`, 'equal space between the lines above and below');
+      break;
     }
     return v;
   }
@@ -851,8 +914,6 @@
   // Icon-only controls: the drawn icon sits on the control's centre, and the cursor follows the page.
   function iconChecks(els) {
     const v = [];
-    const rules = hoverBackgrounds();
-    const hovers = (el) => rules.some(({ base }) => { try { return el.matches(base); } catch { return false; } });
     const clickable = 'button,[role=button],a[href]';
     const icons = els.filter((e) => e.matches(clickable) && !e.innerText.trim() && e.querySelector('svg,img'));
     for (const el of icons) {
@@ -972,6 +1033,243 @@
     return v;
   }
 
+  // Drawn whole: larger than a pixel, not faded out, and no clip or clip-path cuts it or a box around it.
+  function seen(el) {
+    const r = el.getBoundingClientRect();
+    if (r.width <= 1 || r.height <= 1) return false;
+    for (let n = el; n; n = n.parentElement) {
+      const s = getComputedStyle(n);
+      if (+s.opacity === 0 || s.clipPath !== 'none' || (s.clip && s.clip !== 'auto')) return false;
+    }
+    return true;
+  }
+  // At this point, an opaque positioned layer (a sheet, a popover, a sticky bar) that does not contain el hides it.
+  // shortcut: elementsFromPoint sees only the viewport, so anything scrolled off screen is never treated as covered.
+  function behindLayer(el, at) {
+    const stack = document.elementsFromPoint(at.x, at.y);
+    const i = stack.findIndex((e) => el.contains(e));
+    return stack.slice(0, i < 0 ? stack.length : i).some((e) => {
+      if (e.contains(el) || rgba(getComputedStyle(e).backgroundColor)[3] < 0.9) return false;
+      let layer = e; while (layer && getComputedStyle(layer).position === 'static') layer = layer.parentElement;
+      return layer && !layer.contains(el); // an opaque box in a layer el is not part of
+    });
+  }
+
+  // A fixed box escapes every scroller up to an ancestor with one of these.
+  const holdsFixed = (s) => [s.transform, s.translate, s.scale, s.rotate, s.filter, s.backdropFilter, s.perspective].some((x) => x && x !== 'none')
+    || /paint|layout|strict|content/.test(s.contain) || /transform|filter|perspective/.test(s.willChange);
+  /** What remains visible of rect `r` of `el` once scroll and overflow boxes clip it. The window cuts only what scrolling it cannot show. */
+  function clipTo(el, r) {
+    let { left, top, right, bottom } = r;
+    const root = getComputedStyle(document.documentElement);
+    const page = root.overflowX === 'visible' && root.overflowY === 'visible' ? document.body : null; // its overflow scrolls the window and cuts nothing
+    let escapes = ''; // the position of the box being clipped, while the boxes that cannot clip it are passed
+    for (let n = el; n && n !== document.documentElement; n = n.parentElement) {
+      const s = getComputedStyle(n);
+      if (escapes && !holdsFixed(s) && (escapes === 'fixed' || s.position === 'static')) continue;
+      escapes = /^(fixed|absolute)$/.test(s.position) ? s.position : '';
+      if (n === page || s.overflowX === 'visible' && s.overflowY === 'visible') continue;
+      const c = n.getBoundingClientRect();
+      if (s.overflowX !== 'visible') { left = Math.max(left, c.left); right = Math.min(right, c.right); }
+      if (s.overflowY !== 'visible') { top = Math.max(top, c.top); bottom = Math.min(bottom, c.bottom); }
+    }
+    const hidesX = [root, page && getComputedStyle(page)].some((s) => s && /hidden|clip/.test(s.overflowX));
+    if (escapes === 'fixed' || hidesX) { left = Math.max(left, 0); right = Math.min(right, innerWidth); }
+    if (escapes === 'fixed') { top = Math.max(top, 0); bottom = Math.min(bottom, innerHeight); }
+    return { left, top, right, bottom };
+  }
+
+  // uneven-inset: the content of a button, chip, or toggle sits evenly inside the background or border around it.
+  // Unlike painted(), a line on one side only (an underlined tab) is no box to sit inside.
+  const sideLines = (s) => ['Left', 'Right'].every((d) => px(s[`border${d}Width`]) > 0 && rgba(s[`border${d}Color`])[3] > 0);
+  const filled = (s) => s.backgroundImage !== 'none' || rgba(s.backgroundColor)[3] > 0 || sideLines(s);
+  /** The edges of el's box can be seen: a white row on a white page has none. */
+  function edged(el, s) {
+    if (!filled(s)) return false;
+    if (sideLines(s) || s.boxShadow !== 'none') return true;
+    const [own, behind] = [background(el), background(el.parentElement)];
+    return !own || !behind || own.some((c, i) => Math.abs(c - behind[i]) > 1);
+  }
+  const MEDIA = 'svg,img,video,canvas,input,select,textarea';
+  // How far a child is moved right of its place in the flow, in CSS px.
+  const moved = (s) => (s.position === 'relative' ? parseFloat(s.left) || 0 : 0) + new DOMMatrixReadOnly(s.transform === 'none' ? '' : s.transform).e
+    + (parseFloat(s.translate) || 0) * (/^\S+%/.test(s.translate) ? (parseFloat(s.width) || 0) / 100 : 1);
+  /**
+   * The horizontal extents, on screen, of what el holds in its flow: text lines, icons, and boxes with their own paint or
+   * click area (flush-text looks inside those, at the glyphs). hidden marks room held for something unseen, such as the
+   * invisible copy of a longer label. A negative margin, relative offset, or translate is the author's own pull, so it is
+   * undone. Out-of-flow children (a corner badge) do not count. scale is screen px per CSS px.
+   */
+  function contentBoxes(el, scale) {
+    const out = [];
+    const len = (v) => px(v) * scale;
+    const walk = (n, clip, pull, faded) => {
+      const s = getComputedStyle(n);
+      const hide = (t) => faded || t.visibility === 'hidden' || +t.opacity === 0;
+      if (s.overflowX !== 'visible') {
+        const b = n.getBoundingClientRect(); const cut = s.textOverflow === 'ellipsis'; // an ellipsis ends the text at the padding
+        clip = [Math.max(clip[0], b.left + pull[0] + len(s.borderLeftWidth) + (cut ? len(s.paddingLeft) : 0)), Math.min(clip[1], b.right - pull[1] - len(s.borderRightWidth) - (cut ? len(s.paddingRight) : 0))];
+      }
+      const add = (left, right, by, hidden, text) => {
+        left = Math.max(left + by[0], clip[0]); right = Math.min(right - by[1], clip[1]);
+        if (right > left) out.push({ left, right, hidden, text });
+      };
+      if (px(s.textIndent) >= 0) for (const r of textRects(n)) add(r.left, r.right, pull, hide(s), true);
+      for (const k of n.children) {
+        const t = getComputedStyle(k);
+        if (t.display === 'none' || /^(absolute|fixed)$/.test(t.position)) continue;
+        const by = [pull[0] + Math.max(0, -len(t.marginLeft)) - len(moved(t)), pull[1] + Math.max(0, -len(t.marginRight)) + len(moved(t))];
+        const b = k.getBoundingClientRect(); const text = !!k.textContent.trim();
+        if (k.matches('svg,img')) { // at its layout width, so a turning spinner does not grow
+          const mid = (b.left + b.right) / 2; const half = (len(t.width) || b.width) / 2;
+          add(mid - half, mid + half, by, hide(t), false);
+        } else if (k.matches(MEDIA) || k.matches(INTERACTIVE) || filled(t)) add(b.left, b.right, by, hide(t), text);
+        else if (!text && !k.querySelector(MEDIA)) add(b.left, b.right, by, true, false); // an empty slot
+        else walk(k, clip, by, faded || +t.opacity === 0); // a hidden parent can hold a visible child; a faded one cannot
+      }
+    };
+    walk(el, [-Infinity, Infinity], [0, 0], false);
+    return out;
+  }
+  /**
+   * How far the content of a one-line box sits from its left and right padding-box edges, in the px its CSS declares.
+   * shown counts visible content, all adds the room held for hidden content, and closerIsText says whether the item
+   * nearer its edge holds text. Null for a box with nothing to judge: under 12px or over 56px tall, inline, media,
+   * scrolling, rotated, without visible text, or with neither paint nor padding.
+   */
+  function insetsOf(el, s) {
+    const r = el.getBoundingClientRect(); const pad = [px(s.paddingLeft), px(s.paddingRight)];
+    if (r.height < 12 || r.height > 56 || /^(inline|contents)$/.test(s.display) || /auto|scroll/.test(s.overflowX) || el.matches(MEDIA) || !el.textContent.trim()) return null;
+    if (!filled(s) && !(pad[0] + pad[1])) return null;
+    const zoom = (on, css) => (Math.abs(on - css) < 1 ? 1 : on / css); // offset sizes are whole px
+    const scale = zoom(r.width, el.offsetWidth); // a zoomed canvas draws its padding smaller than it declares
+    if (!(Math.abs(scale - zoom(r.height, el.offsetHeight)) <= 0.05)) return null; // rotated or stretched
+    const boxes = contentBoxes(el, scale); const lit = boxes.filter((b) => !b.hidden);
+    if (!lit.some((b) => b.text)) return null;
+    const first = (list) => list.reduce((a, b) => (b.left < a.left ? b : a)); const last = (list) => list.reduce((a, b) => (b.right > a.right ? b : a));
+    const inset = (list) => [px((first(list).left - r.left) / scale - px(s.borderLeftWidth)), px((r.right - last(list).right) / scale - px(s.borderRightWidth))];
+    const all = inset(boxes);
+    return { pad, shown: inset(lit), all, closerIsText: (all[0] > all[1] ? last(boxes) : first(boxes)).text };
+  }
+  const SIDES = ['left', 'right'];
+  /** Content that runs into or past the padding on one side, clearly further than on the other. */
+  function crowded({ pad, shown, all }) {
+    const i = [0, 1].find((k) => pad[k] - shown[k] > 2 && (pad[k] - shown[k]) - (pad[1 - k] - all[1 - k]) > 2);
+    return i === undefined ? null : {
+      cut: shown[i] <= 0.5 && shown[i] >= 0, // it reaches the edge exactly: el cuts it there
+      actual: `content ${shown[i] < 0 ? `runs ${px(-shown[i])}px past` : `sits ${shown[i]}px from`} the ${SIDES[i]} edge, past its ${pad[i]}px padding, and ${all[1 - i]}px from the ${SIDES[1 - i]} edge`,
+      expected: 'content inside its padding: a wider box, or one that grows with its content' };
+  }
+  /** Equal padding, unequal room. Over 24px is a wider box that aligns its content, not a stray margin. An icon or avatar set closer to its edge than the text at the other end is a common optical choice. */
+  function lopsided({ pad, all, closerIsText }) {
+    return !pad[0] || !near(pad[0], pad[1]) || Math.abs(all[0] - all[1]) <= 3 || Math.abs(all[0] - all[1]) > 24 || !closerIsText ? null : {
+      actual: `content sits ${all[0]}px from the left edge and ${all[1]}px from the right edge inside equal ${pad[0]}px padding`,
+      expected: 'equal room on both sides: no outer margin or padding on the first or last item' };
+  }
+  // A ::before or ::after in the flow takes room that no DOM box shows.
+  const flowPseudo = (el) => [el, ...el.querySelectorAll('*')].some((n) => ['::before', '::after'].some((p) => {
+    const s = getComputedStyle(n, p);
+    return !/^(none|normal)$/.test(s.content) && s.display !== 'none' && !/^(absolute|fixed)$/.test(s.position) && (s.content !== '""' || parseFloat(s.width) > 0);
+  }));
+  // The box is as wide as its content asks for. A wider one (a menu row, a field) aligns its content inside on purpose,
+  // a table column sets its cells' widths, and a list marker takes room that no DOM box shows.
+  const fitsContent = (el, s) => !/^(table|list-item)/.test(s.display) && styled(el, { transition: 'none' }, () => {
+    const width = () => el.getBoundingClientRect().width;
+    const own = styled(el, { flex: 'none', width: 'max-content', 'min-width': '0', 'max-width': 'none' }, width);
+    return near(own, width()); // this read also lays the box out again before its transition returns
+  });
+  /** reported: selectors whose text another rule already found cut off or spilling out. */
+  function contentInsets(els, reported) {
+    const hits = [];
+    for (const el of els) {
+      const s = getComputedStyle(el); const insets = insetsOf(el, s);
+      const crowd = insets && crowded(insets); const found = crowd || (insets && lopsided(insets));
+      if (!found) continue;
+      const shows = edged(el, s) || hovers(el);
+      const unread = !shows && crowd && el.closest(INTERACTIVE); // a control may have a hover rule this cannot read
+      if (!shows && !unread) continue;
+      if (reported.has(cssPath(el)) || flowPseudo(el)) continue;
+      if (!crowd && !fitsContent(el, s)) continue;
+      const firm = crowd && shows && !(crowd.cut && s.overflowX !== 'visible'); // a strip may cut its content on purpose
+      hits.push({ el, rule: 'uneven-inset', ...(!firm && { judge: true }), selector: cssPath(el),
+        actual: found.actual + (shows ? '' : ' (no background seen at rest or in a readable hover rule)'), expected: found.expected });
+    }
+    return hits.filter((h) => !hits.some((o) => o !== h && h.el.contains(o.el))).map(({ el, ...v }) => v); // the innermost box is the cause
+  }
+
+  // overlay-escape: a floating box that follows an element (a selection outline, a popup) is cut off where that element is.
+  const REACH = 8; // how far an outline may sit outside the element it follows
+  const floats = (el) => /^(fixed|absolute)$/.test(getComputedStyle(el).position);
+  const empty = (r) => r.right - r.left <= 1 || r.bottom - r.top <= 1;
+  const visiblePart = (el) => clipTo(el, el.getBoundingClientRect());
+  /** The part of el that shows in the window, or null. One cut by a clip-path counts as none: its author clipped it. */
+  function onScreen(el) {
+    if (!visible(el) || !seen(el)) return null;
+    const c = visiblePart(el);
+    const r = { left: Math.max(c.left, 0), top: Math.max(c.top, 0), right: Math.min(c.right, innerWidth), bottom: Math.min(c.bottom, innerHeight) };
+    return empty(r) ? null : r;
+  }
+  // shortcut: the middle of r stands for all of it, so a bar that covers half of it can hide or show the whole.
+  const covered = (el, r) => styled(el, { 'pointer-events': 'auto' }, () => behindLayer(el, { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }));
+  /** The element an outline follows: the one with its box, grown or shrunk by the same few px on every side. */
+  function followed({ el: o, r }, page) {
+    let best = null;
+    for (const { el, r: b } of page) {
+      if (Math.abs(b.left - r.left) > REACH) continue; // most of the page, before any other work
+      const d = [b.left - r.left, b.top - r.top, r.right - b.right, r.bottom - b.bottom];
+      if (Math.max(...d.map(Math.abs)) > REACH || Math.max(...d) - Math.min(...d) > 2 || o.contains(el) || el.contains(o)) continue;
+      if (!best || Math.abs(d[0]) < best.d) best = { el, d: Math.abs(d[0]) };
+    }
+    return best && best.el;
+  }
+  /** The parts of rect `out` more than REACH outside rect `room`, one per side. */
+  const strips = (out, room) => [
+    { side: 'above', by: room.top - out.top, r: { ...out, bottom: room.top } }, { side: 'below', by: out.bottom - room.bottom, r: { ...out, top: room.bottom } },
+    { side: 'left of', by: room.left - out.left, r: { ...out, right: room.left } }, { side: 'right of', by: out.right - room.right, r: { ...out, left: room.right } },
+  ].filter(({ by }) => by > REACH);
+  /** Outlines painted outside the visible part of the element they follow. */
+  function strayOutlines(page, inScope) {
+    const hits = [];
+    const outlined = (el) => { const s = getComputedStyle(el); return drawn(s) || s.outlineStyle !== 'none' && px(s.outlineWidth) > 0; };
+    for (const { el: o, r } of page) {
+      if (r.width < 16 || r.height < 16 || !floats(o) || ![o, ...o.children].some(outlined)) continue;
+      if (hits.some((h) => h.el.contains(o))) continue; // a part of an overlay already reported
+      const out = onScreen(o); const subject = out && followed({ el: o, r }, page);
+      if (!subject || !(inScope.has(o) || inScope.has(subject))) continue;
+      const room = visiblePart(subject); const gone = empty(room);
+      const stray = (gone ? [{ r: out }] : strips(out, room)).filter((part) => !covered(o, part.r));
+      if (!stray.length) continue;
+      const bare = getComputedStyle(o).pointerEvents === 'none' || !o.textContent.trim();
+      hits.push({ el: o, rule: 'overlay-escape', ...(!bare && { judge: true }), selector: cssPath(o),
+        actual: gone ? `still shows while ${cssPath(subject)}, which it follows, is scrolled out of view` : `painted ${stray.map(({ side, by }) => `${px(by)}px ${side}`).join(' and ')} the visible part of ${cssPath(subject)}, which it follows`,
+        expected: 'cut off where the element it follows is: placed inside the same scroll container, or clipped to its visible area' });
+    }
+    return hits.map(({ el, ...v }) => v);
+  }
+  /** Popups named by their trigger and still beside it after the trigger itself scrolled out of view. */
+  function strayPopups(page, inScope) {
+    const v = [];
+    for (const { el: t, r: a } of page) {
+      const ids = ['aria-controls', 'aria-describedby', 'aria-details'].flatMap((n) => (t.getAttribute(n) || '').split(/\s+/)).filter(Boolean);
+      if (!ids.length || empty(a) || !empty(visiblePart(t))) continue;
+      for (const o of ids.map((id) => document.getElementById(id))) {
+        const out = o && (inScope.has(t) || inScope.has(o)) && onScreen(o);
+        if (!out || covered(o, out)) continue;
+        let root = o; while (root && !floats(root)) root = root.parentElement;
+        if (!root || root.contains(t)) continue;
+        const b = o.getBoundingClientRect(); const apart = Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom);
+        if (apart > 16) continue; // elsewhere on the page, such as a side panel
+        v.push({ rule: 'overlay-escape', judge: true, selector: cssPath(o), actual: `still shows while ${cssPath(t)}, which opens it, is scrolled out of view`, expected: 'hidden or closed once its trigger leaves the visible area' });
+      }
+    }
+    return v;
+  }
+  function overlayEscapes(els) {
+    const inScope = new Set(els);
+    const page = elements(document.body).map((el) => ({ el, r: el.getBoundingClientRect() })); // an overlay often sits in <body>, outside the scope of what it follows
+    return [...strayOutlines(page, inScope), ...strayPopups(page, inScope)];
+  }
+
   let probes = {};
   function run(opts = {}) {
     hoverCache = null; probes = {};
@@ -1046,18 +1344,6 @@
     // Per direction: the two sides a line is drawn on, the two sides it runs between, its length, a crossing line's length and name.
     const AXES = [['Top', 'Bottom', 'Left', 'Right', 'width', 'height', 'vertical'], ['Left', 'Right', 'Top', 'Bottom', 'height', 'width', 'horizontal']];
     const low = (side) => side.toLowerCase();
-    /** What remains visible of rect `r` of `el` once scroll and overflow boxes clip it. */
-    const clipTo = (el, r) => {
-      let { left, top, right, bottom } = r;
-      for (let n = el; n && n !== document.documentElement; n = n.parentElement) {
-        const s = getComputedStyle(n);
-        if (s.overflowX === 'visible' && s.overflowY === 'visible') continue;
-        const c = n.getBoundingClientRect();
-        if (s.overflowX !== 'visible') { left = Math.max(left, c.left); right = Math.min(right, c.right); }
-        if (s.overflowY !== 'visible') { top = Math.max(top, c.top); bottom = Math.min(bottom, c.bottom); }
-      }
-      return { left, top, right, bottom };
-    };
     // A control sits inside a bordered box or clear of it. One that the border of a neighbouring box runs through looks misplaced.
     // A neighbour is a sibling of the control or of one of its ancestors, so a menu open over the page is not compared with the page under it.
     // A badge may sit on a corner on purpose, so this is for a judge.
@@ -1225,7 +1511,7 @@
 
     v.push(...buttonSizes(els, new Set(v.filter((x) => x.rule === 'sibling-height').map((x) => x.selector))));
     v.push(...nestedGap(els));
-    v.push(...hostRhythm(els, opts), ...stackedToolbars(els), ...highlights(els), ...iconChecks(els), ...scrollbars(els), ...groupAlign(els), ...wrapChecks(els), ...labelInsets(els), ...columnInsets(els));
+    v.push(...hostRhythm(els, opts), ...stackedToolbars(els), ...highlights(els), ...iconChecks(els), ...scrollbars(els), ...groupAlign(els), ...offCentre(els), ...wrapChecks(els), ...labelInsets(els), ...columnInsets(els));
 
     // 5. Wrapping. A lone last-line word is a copy problem. Wrapped text that stops short of a wider element
     // starting at its left edge, with nothing beside it, is held narrow by a width cap.
@@ -1282,28 +1568,6 @@
     }
 
     // 7. Overlapping and clipped text, skipping text no one sees (sr-only, clipped away, opacity 0).
-    const seen = (el) => {
-      const r = el.getBoundingClientRect();
-      if (r.width <= 1 || r.height <= 1) return false;
-      for (let n = el; n; n = n.parentElement) {
-        const s = getComputedStyle(n);
-        if (+s.opacity === 0 || s.clipPath !== 'none' || (s.clip && s.clip !== 'auto')) return false;
-      }
-      return true;
-    };
-    // Text under an opaque positioned layer (a sheet, a popover) that does not contain it is hidden, not overlapped.
-    // shortcut: elementsFromPoint sees only the viewport, so text scrolled off screen is never treated as covered.
-    const behindLayer = (a, b, at) => {
-      const stack = document.elementsFromPoint(at.x, at.y);
-      return [a, b].some((low) => {
-        const i = stack.findIndex((e) => low.contains(e));
-        return stack.slice(0, i < 0 ? stack.length : i).some((e) => {
-          if (e.contains(low) || rgba(getComputedStyle(e).backgroundColor)[3] < 0.9) return false;
-          let layer = e; while (layer && getComputedStyle(layer).position === 'static') layer = layer.parentElement;
-          return layer && !layer.contains(low); // an opaque box in a layer the text is not part of
-        });
-      });
-    };
     const lines = textEls.filter(seen).map((el) => [el, textRects(el)]);
     const shown = lines.map(([el, rects]) => [el, rects.map((r) => clipTo(el, r))]);
     for (let i = 0; i < shown.length; i++) for (let j = i + 1; j < shown.length; j++) {
@@ -1313,7 +1577,7 @@
       for (const p of ra) for (const q of rb) if (!hit && Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1) {
         hit = { x: (Math.max(p.left, q.left) + Math.min(p.right, q.right)) / 2, y: (Math.max(p.top, q.top) + Math.min(p.bottom, q.bottom)) / 2 };
       }
-      if (hit && !behindLayer(a, b, hit)) add('overlap', b, `text overlaps ${cssPath(a)}`, 'no overlapping text');
+      if (hit && !behindLayer(a, hit) && !behindLayer(b, hit)) add('overlap', b, `text overlaps ${cssPath(a)}`, 'no overlapping text');
     }
     for (const [el, rects] of lines) {
       const s = style.get(el);
@@ -1332,6 +1596,11 @@
       const out = rects.some((r) => (cutX && (r.left < box.left - 1 || r.right > box.right + 1)) || (cutY && (r.top < box.top - 1 || r.bottom > box.bottom + 1)));
       if (out) add('clipped', el, `text runs past its ${el.clientWidth}x${el.clientHeight}px box`, 'text fits its box');
     }
+
+    // An inset finding names the cause, so flush-text does not repeat it.
+    const insets = contentInsets(els, new Set(v.filter((x) => /^(text-overflow|clipped)$/.test(x.rule)).map((x) => x.selector)));
+    const uneven = new Set(insets.map((x) => x.selector));
+    const found = [...v.filter((x) => x.rule !== 'flush-text' || !uneven.has(x.selector)), ...insets, ...overlayEscapes(els)];
 
     // 8. Whitespace: share of the region covered by text, media, and controls, on an 8px grid.
     const area = els[0].getBoundingClientRect();
@@ -1352,7 +1621,7 @@
       scale: { fontSize: sizeScale, spacing: spaceScale, family: famScale, weight: weightScale, fromTokens: !!(sc.fontSize || sc.spacing) },
       distinctFontSizes: [...new Set(sizes)].sort((a, b) => a - b),
       probes: { ...probes, hoverRules: hoverCache ? hoverCache.length : 'not read', ms: Math.round(performance.now() - t0) },
-      violations: v,
+      violations: found,
     };
   }
 
