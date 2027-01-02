@@ -849,5 +849,12 @@ for (const [variable, value] of [['PI_SUBAGENT_CHILD', '1'], ['PI_SUBAGENTS_HERD
   const memory = ctxFor({ sessionId: 'sg-memory', file: null });
   const commit = await fire(reg, 'tool_call', call({ command: 'git commit -m x' }, 'bash'), memory);
   check('shape gate: a commit that adds an unruled table is blocked', commit?.block === true && /table:db#notes/.test(commit.reason));
+  // The secret mask's Pi handlers, which also run in every session.
+  fs.writeFileSync(path.join(cwd, '.env'), 'ACME_API_KEY=zzz111zzz\n');
+  const result = (text) => ({ type: 'tool_result', toolName: 'custom', toolCallId: 't', input: {}, content: [{ type: 'text', text }], details: { raw: text }, isError: false });
+  const masked = await fire(reg, 'tool_result', result('got zzz111zzz'), memory);
+  check('secret mask: a tool result is masked in content and details', /masked/.test(masked?.content[0].text) && !JSON.stringify(masked).includes('zzz111zzz'));
+  check('secret mask: a clean tool result is unchanged', (await fire(reg, 'tool_result', result('hello'), memory)) === undefined);
+  check('secret mask: writing the placeholder is blocked', (await fire(reg, 'tool_call', call({ path: '.env', content: masked.content[0].text }, 'write'), memory))?.block === true);
   check('shape gate: another git command passes', (await fire(reg, 'tool_call', call({ command: 'git status' }, 'bash'), memory)) === undefined);
 }

@@ -318,6 +318,36 @@ How a boolean reads:
     - The counts come from patterns, so the gate misses a table or route written in a form no row describes
 - Any error inside the gate lets the commit through, and so does a check that runs longer than 20 seconds
 
+### The secret mask
+
+*The mask replaces secret values in tool output before the model sees them, so printing a `.env` file or a process environment does not put a key into the conversation.*
+
+- It has no `project.yaml` key and is always on
+- It runs on pi in the extension's `tool_result` handler, and on Claude Code as a `PostToolUse` hook (`hooks/mask-secrets.mjs`)
+    - On pi the session file gets the masked text too
+    - It watches every agent, including delegated ones
+- It masks three things
+    - Values of 8 or more characters that sit under a secret-looking name in your secret files or the host's own environment, wherever they appear in the output
+        - A short lowercase word or a plain number is left out, because masking `postgres` everywhere would hide ordinary text
+        - A file that holds one token and nothing else counts too
+        - Values are read from `NAME=value`, `name: value`, JSON, and HCL lines; a YAML block, an HCL heredoc, and a `.netrc` file are not understood
+    - Text in a known key format, such as an `sk-` key, a JSON Web Token, a private key, or the password in a URL
+    - The value beside a secret-looking name, such as `ACME_API_KEY=...`, when it looks real
+        - After a capitalized `NAME=`, that means 8 or more characters with a digit or mixed case, or any 16
+        - Elsewhere the text may be code, so a quoted value needs a letter and a digit, and a bare one needs 12 characters with digits in two places
+- Secret files are the `.env` files in the working directory and at the repository root, plus the ones you list
+    - List more in `~/.acstack/secret-files`, one file or folder per line, as an absolute path or one that starts with `~/`; a line that starts with `#` is a comment
+    - A folder covers the files directly inside it, and a file over 1 MB is skipped
+    - The mask reads the files on each tool call and stores no copy
+- It blocks a write, edit, or shell command that contains the placeholder, because running it could overwrite the real value
+    - The mask can hide a made-up value, such as a test password, and then an edit that quotes that line is blocked too
+- It prevents accidents and is not a security boundary
+    - **Claude Code does not mask a command that fails.** Claude Code gives hooks no way to change the output of a tool call that ends in an error
+    - Codex is not covered, because its hooks cannot replace tool output this way
+    - If the mask itself fails on Claude Code, the output passes unmasked; on pi the output is withheld
+    - An encoded or split secret passes, and so does a multi-line YAML or heredoc value
+    - So does a secret you paste or print with pi's `!` command
+
 ## workflow.maps
 
 For new maps use `acstack project-data location <category> [choice]`. Categories are `settings`, `maps`, `reviews`, `snapshots`, `decisions`, and `glossary`. Omit the choice to inspect. `global` uses the shared project folder, `repository:<checkout>` uses `.acstack/` on a designated branch, and `custom:<folder>` uses an existing folder. Existing categories require separate migration. A missing directory or changed checkout blocks writes. Never put credentials or private coordination files in Git. Editable review copies cannot grant approval.
